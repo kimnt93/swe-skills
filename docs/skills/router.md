@@ -202,10 +202,10 @@ change only if it is not worse on any case that matters.
 skill path) to Claude Code, oh-my-pi and Codex. Which harness, model and effort an agent runs on is not here: only
 the team's agent table says it.
 
-## Playbooks: nine pipelines
+## Playbooks: ten pipelines
 
 They use the `write-issue`, `write-comment` and `work-package` formats; the role each playbook names merges, under the
-merge rules. There is no tenth playbook, and every one that builds ends with the merge. A request that names one follows
+merge rules. There is no eleventh playbook, and every one that builds ends with the merge. A request that names one follows
 it; with none named, the CTO/CEO uses `playbook-build`. Nobody picks `playbook-quick` or `playbook-solo` by itself. The CTO/CEO only
 orchestrates: it never plans, codes, tests, deploys or reviews code. By default the owner approves and reviews no code:
 the weight is on the plan, and the reviewer checks the code against it. Every reviewed pull request also gets the
@@ -293,3 +293,16 @@ proven findings, what was not checked and issues ready to file. The CTO/CEO runs
 is changed, no verdict posted, nothing merged; issues are filed only when asked. **When.** Audit, check for leaks or
 vulnerabilities, or list what a project sends out. **Files.** An example run, its messages, an example report and a
 ready-to-file issue.
+
+### playbook-design
+
+**What it is.** Design first. The CTO/CEO writes a design card on the design repository and sends it to the designer,
+whose agent writes the design as a running React + TypeScript + CSS app on mock data (`ui-design`, `mock-data`) and opens
+a design PR with every state of every screen screenshotted at desktop, tablet and mobile in CI (`design-handoff`). The
+owner, or the CEO for them, answers on the card; the designer pushes each new version to the same PR until the owner
+accepts one by its SHA. The design is frozen at that head: a reviewer judges it (the checks, the security and
+outbound-data check, the head is the accepted one) without judging the look or fixing anything, and the CTO/CEO merges
+it through the usual gate. Then `playbook-build` builds the real UI from the merged commit. One design per request, no
+variants; the designer never calls a real API and never merges. **When.** A design is asked for, or the look of new
+screens is not settled. **Files.** An example run with its commands, the card, the briefs, the report, the design PR,
+the acceptance and the merge comment.

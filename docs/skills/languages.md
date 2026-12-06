@@ -98,3 +98,37 @@ because `typescript-eslint` does not yet support 7. **References.** `stack`, `ne
 `api-client`, `testing`, `readable-code`, `deploy`. **Files.** `assets/vite-react` and `assets/nextjs`:
 complete templates that install from their lockfile and pass typecheck, lint, unit tests, build, Playwright,
 and build into Docker images that answer `/healthz` on port 3000.
+
+### ui-design
+
+**What it is.** Design by writing it: a React 19 + TypeScript + CSS app (Vite 8) on mock data is the design the owner
+judges and the reference the developers port to Next.js or Vite, Tauri and React Native. No design tool. **Use it when**
+a screen, a flow, a feature's UI or a design system is to be designed or changed. **Say.**
+`/swe:ui-design design the order screens for the support team`.
+
+**What happens.** A brief, then the flow written into `design.json` (every screen, every state, the widths, the mock
+clock), then one design system first (tokens in TypeScript rendered as CSS custom properties; primitives that own every
+HTML element and take props a React Native component can take), the contract and mock data, the screens as pure views
+plus reducer hooks, every state in a gallery (`/gallery/<screen>/<state>`) and a clickable prototype on named scenarios
+(`/?scenario=<name>`). Then a look in a real browser with agent-browser at every width, and the handoff.
+
+**Rules.** One design per request, iterated with the owner; mock data only (no `fetch`, socket or environment value);
+tokens only; screens portable; every state (loading, empty, error, slow, large, realtime) or `none:` with the reason;
+the same pixels every run (seeded data, fixed clock, reduced motion); WCAG 2.2 AA with zero lint errors and zero axe
+violations; the designer never merges. **References.** `workflow`, `design-system`, `states`, `responsive-a11y`,
+`browser-check`. **Files.** `assets/design-app`: the template with two example screens and every state, its unit tests,
+Playwright screenshots of every state at desktop, tablet and mobile with the axe audit, the flows, a CI workflow and
+`make verify`.
+
+### mock-data
+
+**What it is.** The data of a design or a frontend without an API: the data contract as TypeScript types that match
+the future API, seeded fixtures, a mock API and realtime simulators. **Use it when** a design or a prototype needs data
+or states, or an API still to be built needs a contract. **Say.** `/swe:mock-data add a live feed of new orders`.
+
+**What happens.** The contract first (the API's names, ids and money as strings, ISO times, cursor pages, a typed error,
+live messages with a sequence number); builders on a seeded faker with its clock at the design's `now`; the ready,
+edge-case and large sets; a mock API with latency, failures decided at answer time and cancellation; a live feed on
+timers that opens, sends, repeats, drops and reopens; one named scenario per state. **Rules.** Never a real API or
+real data; deterministic and pinned by a test; totals that add up; screens never import mocks. **References.**
+`contract`, `fixtures`, `realtime`.

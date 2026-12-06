@@ -1,8 +1,8 @@
 # Playbooks
 
-There are **nine pipelines**. They use the `work-package` formats and the `github` rules, and run in Orca. Every pipeline
+There are **ten pipelines**. They use the `work-package` formats and the `github` rules, and run in Orca. Every pipeline
 that builds ends with the merge; `plan` (it stops at the accepted plan), `refactor-plan` (it stops at the posted issues)
-`review` (it only comments), `test` and `security` (they only report) merge nothing. Nothing is built or merged unless the [merge rules](../src/skills/github/references/pull-requests.md#merge-rules) allow it, and no
+`review` (it only comments), `test` and `security` (they only report) merge nothing; `design` merges the accepted design, and the real UI is built under `build`. Nothing is built or merged unless the [merge rules](../src/skills/github/references/pull-requests.md#merge-rules) allow it, and no
 PR's author merges it, except in `solo`, which runs only when a request names it.
 
 | Shortcut | Pipeline | Use it for | Inputs |
@@ -16,11 +16,12 @@ PR's author merges it, except in `solo`, which runs only when a request names it
 | `/swe:playbook-ship` | **Ship** | take one existing PR to `main` and close its issue | a PR |
 | `/swe:playbook-test` | **Test** | test software as its user does and report pass or fail with evidence; fixes nothing | a target, its environment, the functions and accounts |
 | `/swe:playbook-security` | **Security** | audit a PR or a repository on request: proven findings, every outbound path, issues ready to file; changes nothing | a PR, or a repository at a branch or SHA |
+| `/swe:playbook-design` | **Design** | a design asked for: the designer's design PR on mock data, every state at desktop, tablet and mobile; the owner iterates and accepts one version; a reviewer judges that head; merged; then `build` | a request, the users and the data |
 
 **Choosing.** A request that names a playbook follows it. A CTO/CEO told none uses `build`; `review` or `ship` for an
 existing PR; `plan` when you want only a plan; `refactor-plan` when a refactoring plan is asked for; `test` when you
 want software tested and nothing changed; `security` when you
-want an audit for leaks and vulnerabilities. A question is
+want an audit for leaks and vulnerabilities; `design` when you want screens designed, or their look is not settled. A question is
 answered read-only. Nobody picks `quick` by itself; named
 for work with an open design question, the CTO/CEO says so and asks. Nobody picks `solo` by itself either.
 

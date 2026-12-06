@@ -172,14 +172,16 @@ in `AGENTS.md`. **You get** each class with its evidence and the level chosen.
 
 **What it is.** A test of a web app as its user does it. **Use it when** a UI must be checked or a UI bug needs
 evidence. **Say.** `/swe:web-testing test that a customer can get a price on staging` **What happens.** You write a plan
-of steps with realistic inputs and the expected result of each; `scripts/web_test.py` runs it in Chromium through
-Playwright with real clicks and keystrokes. **You get** per step the input, expected and observed output and a
-screenshot; per click a video from the action until the answer arrived, key frames named by time (no video player
-needed) and an analysis: timing, console errors, failed requests, slow or missing answers. Dead, broken and slow
-controls fail. On production, steps that change something are held unless approved one by one; credentials come from
-the environment; evidence stays outside every repository. **Needs** `uv` and `ffmpeg`. **Files.** `scripts/` the web
-runner and the shared safety and report code (`testkit.py`), `references/` safety, plan, analysis, `assets/` an
-example plan.
+of steps with realistic inputs and the expected result of each. By default the tester drives a real browser with
+agent-browser: a snapshot of the page, an action on a control's ref, a snapshot again, a video of each click and a
+screenshot of each step, limited to the plan's hosts; `scripts/record_step.py` records each step's verdict.
+`scripts/web_test.py` runs the same plan through Playwright with no one at the keys: on production, where it holds every
+step that changes something until it is approved one by one, and for a run to repeat unchanged. **You get** per step the
+input, expected and observed output and a screenshot; per click a video from the action until the answer arrived with
+its frames and times, console errors and failed requests. Dead, broken and slow controls fail. Credentials come from
+the environment; evidence stays outside every repository. **Needs** agent-browser, or `uv` and `ffmpeg` for the
+script. **Files.** `scripts/` the step recorder, the scripted runner and the shared safety and report code
+(`testkit.py`), `references/` safety, plan, agent-browser, analysis, `assets/` an example plan.
 
 ### api-cli-testing
 
@@ -188,6 +190,21 @@ screen. **Say.** `/swe:api-cli-testing smoke-test the orders API on staging` **W
 sends the plan's requests and runs its allowed commands without a shell. **You get** the input, expected result,
 observed status and body or exit code and output, the time, a verdict and one report; wrong, slow and missing answers
 fail. **Files.** `references/` the plan format, `assets/` an example plan. It shares the safety rules of `web-testing`.
+
+### design-handoff
+
+**What it is.** The design pull request and its checks. **Use it when** a design is ready for the owner or the
+developers, to check a design PR, or to build the real UI from an accepted design. **What happens.** The design PR fills
+the one PR template for a design: the version and its head, every screen and state, what changed since the last
+version, the data contract and its gaps, the porting notes. CI runs `make verify`: unit tests, the Playwright
+screenshots of every state at every width in the pinned image, the axe audit and `scripts/design_check.py`, which fails
+a missing state or screenshot, a stale or wrong-sized one, sideways overflow, an axe violation, a console error, a colour
+outside the tokens, an accessibility-lint error or weakened rule, a screen that cannot port, a network call or an
+environment read, and mismatched Playwright versions; the screenshots are the `design-shots` artifact.
+`scripts/browse_states.py` drives agent-browser over every state at every width (screenshots, axe, console and page
+errors, Web Vitals) and diffs each against the last version. **Rules.** Mock data only; the designer never merges and
+never touches a product repository; rounds are commits, never a force-push. **References.** `pr`, `checks`, `porting`
+(what moves unchanged to Next.js or Vite, Tauri and React Native, and what each rewrites).
 
 ## Keeping track
 
