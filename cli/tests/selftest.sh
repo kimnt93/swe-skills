@@ -17,10 +17,10 @@ pass "cli: name outputs plugin name"
 # 2. Playbooks listing
 out="$("$cli" playbooks)"
 grep -q "playbook-plan" <<<"$out" || fail "playbooks list missing playbook-plan"
-for name in build plan quick solo refactor-plan review ship test security; do
+for name in build plan quick solo refactor-plan review ship test security design; do
   grep -q "/swe:playbook-$name" <<<"$out" || fail "playbooks list missing /swe:playbook-$name"
 done
-[ "$(grep -c '| /swe:playbook-' <<<"$out")" = 9 ] || fail "playbooks list must show exactly nine pipelines"
+[ "$(grep -c '| /swe:playbook-' <<<"$out")" = 10 ] || fail "playbooks list must show exactly ten pipelines"
 grep -q "^playbook-build .*DEFAULT" <<<"$out" || fail "playbooks list must mark playbook-build as the default"
 grep -q "^playbook-quick .*Only when named" <<<"$out" || fail "playbooks list must say quick runs only when named"
 ! grep -qE "/swe:playbook( |$)" <<<"$out" || fail "playbooks list still shows the removed dispatcher"
@@ -31,7 +31,8 @@ grep -q "^playbook-solo .*no review" <<<"$out" || fail "playbooks list must say 
 grep -q "^playbook-test .*fixes nothing" <<<"$out" || fail "playbooks list must say the test pipeline fixes nothing"
 grep -q "^playbook-quick .*no review" <<<"$out" || fail "playbooks list must say quick has no review"
 grep -q "^playbook-security .*changes nothing" <<<"$out" || fail "playbooks list must say the security audit changes nothing"
-pass "cli: playbooks lists the nine pipelines, build as the default, quick and solo only when named"
+grep -q "^playbook-design .*owner iterates and accepts" <<<"$out" || fail "playbooks list must say the owner accepts the design"
+pass "cli: playbooks lists the ten pipelines, build as the default, quick and solo only when named"
 
 # 3. Config management
 cfg_file="$tmp/test_config.json"
