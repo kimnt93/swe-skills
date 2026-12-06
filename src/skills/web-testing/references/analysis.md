@@ -8,7 +8,7 @@
 | `FAIL` | the app did not do what was expected; the reasons say how |
 | `NOT RUN` | the step was refused, held back by the guard, or its evidence could not be made. Not a pass, not a bug |
 
-| Reason starts with | What the browser saw |
+| Reason starts with (the runner writes it; with agent-browser, you do) | What the browser saw |
 |---|---|
 | `no response:` | a click sent no request and changed no text: a dead control |
 | `expected result not seen` | something happened, or nothing visible did, but not what was expected |
@@ -30,15 +30,17 @@ So is a page that left the allowed hosts. `favicon.ico` is not judged.
 <out>/results.json                 every step: input, expected, observed, requests, console, timing
 <out>/<function>/03-click.png      the page after the step (the whole page when it did not pass)
 <out>/<function>/03-click.webm     from just before the click until the answer arrived, or the timeout
-<out>/<function>/03-click.analysis.md    timeline after the click, and the frames
-<out>/<function>/03-click-frames/  t004320ms.png: the frame 4320 ms into the video; frames.json
+<out>/<function>/03-click.analysis.md    web_test.py: the timeline after the click, and the frames
+<out>/<function>/03-click-frames/  web_test.py: t004320ms.png, the frame 4320 ms into the video; frames.json
+<out>/<function>/03-click.contact-sheet.png   agent-browser: the frames where much changed, with their times
 ```
 
 ## Reading a video without playing it
 
-The runner decodes each whole video, so a video listed as `opens` did decode. It keeps the first frame, the last, the
-frame at the answer (or at giving up) and frames where the picture changed, at most 10. Each name is its time in the
-video; `analysis.md` also gives the time after the click.
+With agent-browser, open the step's contact sheet, then its screenshot: a small change can be missing from the sheet.
+With `web_test.py`, the runner decodes each whole video, so a video listed as `opens` did decode. It keeps the first
+frame, the last, the frame at the answer (or at giving up) and frames where the picture changed, at most 10. Each
+name is its time in the video; `analysis.md` also gives the time after the click.
 
 Open the frames in order and check:
 
