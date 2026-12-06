@@ -1,0 +1,49 @@
+name: Verify
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # The required check: the same `make verify` the designer runs. Same-repository PRs and manual runs only: never run
+    # fork code on self-hosted runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, local, builder]
+    timeout-minutes: 30
+    steps:
+      # Pin to a full commit SHA with the version as a comment; keep dependabot for github-actions.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      - name: make verify
+        run: make verify
+
+      # Every state at every width, for the owner and the developers who port it. Kept even when a check failed.
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-shots
+          path: |
+            shots/
+            .design/
+          if-no-files-found: ignore
+          retention-days: 30
