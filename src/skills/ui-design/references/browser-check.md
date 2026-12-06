@@ -50,18 +50,22 @@ marks the changed pixels in red. A change you did not mean is a bug; list the on
 
 ## Click through the prototype
 
-The loop the tool is built for: snapshot, act on a ref, snapshot again.
+The loop the tool is built for: snapshot, act on a ref, snapshot again. **Wait for the state before you look:** the
+prototype shows its loading state first, so a snapshot or screenshot taken right after `open` or a click shows that.
 
 ```bash
-agent-browser --session "$s" --allowed-domains 127.0.0.1 set viewport 360 800
-agent-browser --session "$s" --allowed-domains 127.0.0.1 open "http://127.0.0.1:3000/?scenario=error"
-agent-browser --session "$s" --allowed-domains 127.0.0.1 snapshot -i       # interactive elements, each with a ref
-agent-browser --session "$s" --allowed-domains 127.0.0.1 click @e2         # a ref of the latest snapshot only
-agent-browser --session "$s" --allowed-domains 127.0.0.1 snapshot -i       # refs change after every action
-agent-browser --session "$s" --allowed-domains 127.0.0.1 press Tab         # walk it with the keyboard too
-agent-browser --session "$s" --allowed-domains 127.0.0.1 screenshot --full .design/flow/02-retried.png
-agent-browser --session "$s" --allowed-domains 127.0.0.1 errors --json     # what the page threw
-agent-browser --session "$s" --allowed-domains 127.0.0.1 close
+ab() { agent-browser --session "$s" --allowed-domains 127.0.0.1 "$@"; }
+ab set viewport 360 800
+ab open "http://127.0.0.1:3000/?scenario=error"
+ab wait --text "Orders did not load"           # the error state, not the loading one before it
+ab snapshot -i                                 # interactive elements, each with a ref
+ab click @e3                                   # "Try again", by the ref the latest snapshot gave it
+ab wait --text "24 orders"                     # the state the click leads to
+ab snapshot -i                                 # the page changed: take its refs again
+ab press Tab                                   # walk it with the keyboard too
+ab screenshot --full .design/flow/02-retried.png
+ab errors --json                               # what the page threw
+ab close
 ```
 
 `snapshot` without `-i` prints the whole accessibility tree: read it for each state as a screen reader user meets it.
