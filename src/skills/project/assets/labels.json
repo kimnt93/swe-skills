@@ -45,6 +45,11 @@
     "description": "Web, desktop and mobile UI"
   },
   {
+    "name": "design",
+    "color": "d876e3",
+    "description": "Designs on mock data: screens, flows, the design system"
+  },
+  {
     "name": "data",
     "color": "006b75",
     "description": "Pipelines, schemas, datasets"

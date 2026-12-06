@@ -11,7 +11,7 @@ Which bot holds which role is your team's own mapping skill, kept outside this p
 the bot list:
 
 ```bash
-ORCA bot list                                # which bots hold architect, developer, tester, devops, reviewer
+ORCA bot list                                # which bots hold architect, designer, developer, tester, devops, reviewer
 ORCA bot chats                               # "(this chat)": your return chat; its title is your chat's name
 ORCA worktree ps --since 2h                  # is somebody already on these files?
 ```

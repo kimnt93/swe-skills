@@ -11,6 +11,7 @@
   "lanes": {
     "backend": {"color": "1d76db", "description": "Server, services, libraries, CLI"},
     "frontend": {"color": "5319e7", "description": "Web, desktop and mobile UI"},
+    "design": {"color": "d876e3", "description": "Designs on mock data: screens, flows, the design system"},
     "data": {"color": "006b75", "description": "Pipelines, schemas, datasets"},
     "ops": {"color": "0e8a16", "description": "Deployment, CI, infrastructure"},
     "docs": {"color": "c2e0c6", "description": "Documentation work"},

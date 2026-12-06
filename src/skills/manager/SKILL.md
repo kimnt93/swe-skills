@@ -1,6 +1,6 @@
 ---
 name: manager
-description: "How a project's manager handles requests: pick one of the nine playbooks (build by default, quick and solo only when named, plan, refactor plan, review, ship, test, security), orchestrate only (each plan, code, test, deploy or review job goes to the role that holds it), coordinate the architect plan and delegated cards in Orca, each agent on a row of the team's agent table, watch verification, and report."
+description: "How a project's manager handles requests: pick one of the ten playbooks (build by default, quick and solo only when named, plan, refactor plan, review, ship, test, security, design), orchestrate only (each plan, design, code, test, deploy or review job goes to the role that holds it), coordinate the architect plan and delegated cards in Orca, each agent on a row of the team's agent table, watch verification, and report."
 metadata:
   group: process
   summary: "Manager: pick the playbook (build by default), orchestrate only, delegate by role, verify, report"
@@ -25,7 +25,8 @@ Decide per message, before anything else:
 | A pull request to look at, or to land | `playbook-review` (it only comments) or `playbook-ship`. |
 | Test an app, API or tool; find its bugs | Run `playbook-test`: the tester uses it as its user does; a short report with evidence; nothing is fixed. |
 | A security audit of a pull request or a repository | Run `playbook-security`: the reviewer proves each finding and lists what data leaves; nothing is changed or merged. |
-| A job another bot's role owns (plan, code with its tests, deployment, review; testing [only when asked for by name](../bot-orchestration/SKILL.md#the-tester-only-on-request)) | Delegate it to that bot ([bot-orchestration](../bot-orchestration/SKILL.md)); do not start its agents yourself, and never do it yourself. |
+| A design: screens, a flow or a design system, or screens whose look is not settled | Run `playbook-design`: the designer opens a design PR on mock data, the owner iterates on it and accepts one version, the reviewer judges that head, you merge it, then `playbook-build` builds it. |
+| A job another bot's role owns (plan, design, code with its tests, deployment, review; testing [only when asked for by name](../bot-orchestration/SKILL.md#the-tester-only-on-request)) | Delegate it to that bot ([bot-orchestration](../bot-orchestration/SKILL.md)); do not start its agents yourself, and never do it yourself. |
 | Request to change which harness, model or effort agents use | The owner edits the team's agent table; nothing else sets them. |
 
 A question never starts a run, and work never starts without an acceptance done-predicate.
@@ -76,6 +77,7 @@ its row. A missing table or row: **stop and ask the owner**; there is no default
 | Ship, finish or land this PR | `playbook-ship` | Reviewer reviews and fixes → merges and closes the issue, or stops |
 | Test this app, API or tool | `playbook-test` | Request → tester writes expected results, uses it, confirms failures → pass or fail per function, evidence, bugs ready to file → stop, no code fixed |
 | Audit this for security or leaks | `playbook-security` | Request → reviewer scans, lists every outbound path, proves findings locally → report and issues ready to file → stop, no code changed, nothing merged |
+| Design this: screens, a flow, a design system | `playbook-design` | Design card → designer: design PR on mock data, every state at 3 widths → owner iterates, accepts one version by its SHA → reviewer judges that head → CTO merges → `playbook-build` for the real UI |
 | A question: how/why/what changed | `how`, `why`, `ketchup`, `interrogate` | Answer read-only; no run |
 
 There is no other playbook. A request that names one follows it.
@@ -84,7 +86,7 @@ There is no other playbook. A request that names one follows it.
 
 ## Delegating Cards via the `delegate` Skill
 
-**First:** when a bot holds the role (architect, developer, tester, devops, reviewer), delegate the job to that bot
+**First:** when a bot holds the role (architect, designer, developer, tester, devops, reviewer), delegate the job to that bot
 ([bot-orchestration](../bot-orchestration/SKILL.md); which bot holds which role is your team's own mapping skill) and start none of its agents. The steps below are for your own
 agents, when no bot has the role.
 
