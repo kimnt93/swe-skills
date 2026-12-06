@@ -1,0 +1,36 @@
+{
+  "now": "2026-03-02T09:00:00Z",
+  "widths": {
+    "desktop": { "width": 1440, "height": 900 },
+    "tablet": { "width": 768, "height": 1024 },
+    "mobile": { "width": 360, "height": 800 }
+  },
+  "screens": {
+    "order-list": {
+      "title": "Orders",
+      "states": {
+        "ready": "a normal day: 24 orders in every status, the live feed open",
+        "loading": "the first load, before any answer: rows as placeholders",
+        "empty": "no orders yet: what will appear here and that it appears live",
+        "error": "the list did not load: what happened and a retry",
+        "slow": "no answer after 3 seconds: the placeholders say it is still loading",
+        "large": "2,000 orders: long, right-to-left and unbroken names, huge and zero totals, the first page of 50",
+        "realtime": "two new orders arrived and one changed while the list was open: highlighted, counted once",
+        "reconnecting": "the live feed dropped: the list keeps its rows and says it is reconnecting"
+      }
+    },
+    "order-detail": {
+      "title": "Order",
+      "states": {
+        "ready": "one order: its lines, the customer, the address and a note, the live feed open",
+        "loading": "the order is loading: placeholders under the title",
+        "empty": "none: an order always has at least one line; an order that does not exist is the missing state",
+        "error": "the order did not load: what happened, a retry and the way back",
+        "missing": "the link names an order that does not exist: says so and leads back to the list",
+        "slow": "no answer after 3 seconds: the placeholders say it is still loading",
+        "large": "40 lines, a long note and a long address",
+        "realtime": "the order was paid while it was open: the new status is shown and announced"
+      }
+    }
+  }
+}

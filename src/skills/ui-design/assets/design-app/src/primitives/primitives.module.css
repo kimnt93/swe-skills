@@ -1,0 +1,325 @@
+/* The only CSS of the design system. Every value comes from a token (var(--...)); the numbers in
+   @media and @container are the breakpoints of tokens.ts, which CSS cannot read there. */
+
+.screen {
+  margin-inline: auto;
+  max-width: var(--layout-content);
+  padding: var(--space-4) var(--space-3) var(--space-7);
+}
+
+.header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+}
+
+.title {
+  flex: 1 1 auto;
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-tight);
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.aside {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+@media (min-width: 600px) {
+  .screen {
+    padding-inline: var(--space-5);
+  }
+
+  .title {
+    font-size: var(--font-size-xxl);
+  }
+}
+
+.stack {
+  display: flex;
+  min-width: 0;
+}
+
+.columns {
+  container-type: inline-size;
+}
+
+.columnsInner {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 1024px) {
+  .columnsInner {
+    align-items: start;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+.card {
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  min-width: 0;
+}
+
+.text {
+  font-size: var(--font-size-md);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text[data-variant="small"] {
+  font-size: var(--font-size-sm);
+}
+
+.text[data-variant="number"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.text[data-weight="medium"] {
+  font-weight: var(--font-weight-medium);
+}
+
+.text[data-weight="bold"] {
+  font-weight: var(--font-weight-bold);
+}
+
+.text[data-lines] {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  overflow: hidden;
+}
+
+[data-tone="muted"] {
+  color: var(--color-text-muted);
+}
+
+.heading {
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+  margin: 0;
+}
+
+.button {
+  align-items: center;
+  border: var(--border-width-thin) solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  gap: var(--space-2);
+  justify-content: center;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  padding: var(--space-2) var(--space-4);
+  transition: background-color var(--duration-fast);
+}
+
+.button[data-variant="primary"] {
+  background: var(--color-action-primary);
+  color: var(--color-text-on-action);
+}
+
+.button[data-variant="primary"]:hover,
+.button[data-variant="primary"]:active {
+  background: var(--color-action-primary-active);
+}
+
+.button[data-variant="secondary"] {
+  background: var(--color-action-secondary);
+  border-color: var(--color-border-strong);
+  color: var(--color-text-default);
+}
+
+.button[data-variant="secondary"]:hover,
+.button[data-variant="secondary"]:active {
+  background: var(--color-action-secondary-active);
+}
+
+.button[data-variant="ghost"] {
+  background: transparent;
+  color: var(--color-text-link);
+  padding-inline: var(--space-2);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+@media (pointer: coarse) {
+  .button,
+  .row {
+    min-height: var(--target-touch);
+  }
+}
+
+.badge {
+  background: var(--color-bg-sunken);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-default);
+  display: inline-block;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-normal);
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.badge[data-tone="success"],
+.notice[data-tone="success"] {
+  background: var(--color-status-success-bg);
+  color: var(--color-status-success);
+}
+
+.badge[data-tone="warning"],
+.notice[data-tone="warning"] {
+  background: var(--color-status-warning-bg);
+  color: var(--color-status-warning);
+}
+
+.badge[data-tone="danger"],
+.notice[data-tone="danger"] {
+  background: var(--color-status-danger-bg);
+  color: var(--color-status-danger);
+}
+
+.badge[data-tone="info"],
+.notice[data-tone="info"] {
+  background: var(--color-status-info-bg);
+  color: var(--color-status-info);
+}
+
+.notice {
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+
+.noticeTitle {
+  font-weight: var(--font-weight-bold);
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skeletonRow {
+  animation: pulse 1.2s ease-in-out infinite;
+  background: var(--color-bg-sunken);
+  border-radius: var(--radius-md);
+  height: var(--space-7);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonRow {
+    animation: none;
+  }
+}
+
+.list {
+  background: var(--color-bg-surface);
+  border: var(--border-width-thin) solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  list-style: none;
+  margin: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.item {
+  container-type: inline-size;
+}
+
+.item + .item {
+  border-top: var(--border-width-thin) solid var(--color-border-default);
+}
+
+.row {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  display: grid;
+  font: inherit;
+  gap: var(--space-1) var(--space-3);
+  grid-template-areas: "main trailing" "meta meta";
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+  width: 100%;
+}
+
+button.row {
+  cursor: pointer;
+}
+
+button.row:hover {
+  background: var(--color-bg-canvas);
+}
+
+.row[data-highlight] {
+  background: var(--color-bg-highlight);
+  box-shadow: inset var(--space-1) 0 0 var(--color-border-focus);
+}
+
+@container (min-width: 600px) {
+  .row {
+    align-items: center;
+    grid-template-areas: "main meta trailing";
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+.rowMain {
+  display: flex;
+  flex-direction: column;
+  grid-area: main;
+  min-width: 0;
+}
+
+.rowTitle {
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.rowSubtitle,
+.rowMeta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.rowMeta {
+  font-variant-numeric: tabular-nums;
+  grid-area: meta;
+}
+
+.rowTrailing {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  grid-area: trailing;
+  justify-content: end;
+}
