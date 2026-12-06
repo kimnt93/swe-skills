@@ -15,9 +15,12 @@ The owner asks the CTO bot to test a shop on staging before a release. The names
 ```bash
 run=/home/example/test-evidence/shop-stg
 mkdir -p "$run/plans"                      # write web.json and api.json here, before anything runs
-uv run <web-testing skill>/scripts/web_test.py "$run/plans/web.json" --out "$run/web-1"
+# web, on staging: each step driven with agent-browser as web-testing says, then recorded; the coupon fails
+python3 <web-testing skill>/scripts/record_step.py "$run/plans/web.json" --out "$run/web-1" --step coupon/3 \
+    --verdict FAIL --observed "No coupon applied" --reason "failed request: POST /api/coupon -> 500" \
+    --evidence "$run/web-1/coupon/03-click.png" "$run/web-1/coupon/03-click.webm"
 python3 <api-cli-testing skill>/scripts/io_test.py "$run/plans/api.json" --out "$run/api-1"
-# the second run of what failed, from a plan that holds only those functions
+# the second run of what failed, unchanged, from a plan that holds only those functions
 uv run <web-testing skill>/scripts/web_test.py "$run/plans/web-failed.json" --out "$run/web-2"
 python3 <web-testing skill>/scripts/testkit.py report --out "$run/report.md" \
     "$run/web-1/results.json" "$run/web-2/results.json" "$run/api-1/results.json"
