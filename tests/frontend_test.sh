@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# frontend_test: the ts-code templates install from their lockfiles, typecheck, lint, pass their
-# unit tests and build for production. Each runs in a scratch copy: nothing lands in src/.
+# frontend_test: the ts-code templates and the ui-design template install from their lockfiles, typecheck, lint, pass
+# their unit tests and build for production; the design also passes the static handoff check. Each runs in a scratch
+# copy: nothing lands in src/.
 #
-#   tests/frontend_test.sh            npm ci, typecheck, lint, test, build (both templates)
-#   tests/frontend_test.sh --e2e      also Playwright against the production build (installs chromium once)
-#   tests/frontend_test.sh --docker   also build the deployment-setup images for both
+#   tests/frontend_test.sh            npm ci, typecheck, lint, test, build (all three templates)
+#   tests/frontend_test.sh --e2e      also Playwright against the production build (installs chromium once); for the
+#                                     design, every state at every width, its flows and the full handoff check
+#   tests/frontend_test.sh --docker   also build the deployment-setup images for both ts-code templates
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +45,26 @@ for app in vite-react nextjs; do
     || fail "$app: the build rewrote tsconfig.json; copy the build's version into the template"
 done
 pass "templates: tsconfig.json stable across a build"
+
+# the design template, with the handoff scripts copied in as a design repository has them (CI runs its screenshots in
+# the pinned Playwright image; here they run on this machine's browser)
+cp -r "$root/src/skills/ui-design/assets/design-app" "$tmp/design-app"
+mkdir -p "$tmp/design-app/tools/skills/design-handoff"
+cp -r "$root/src/skills/design-handoff/scripts" "$tmp/design-app/tools/skills/design-handoff/scripts"
+cd "$tmp/design-app"
+npm ci --no-audit --no-fund >"$tmp/design.install.log" 2>&1 || { tail -20 "$tmp/design.install.log"; fail "design-app: npm ci"; }
+for step in typecheck lint test build lint:report; do
+  npm run -s "$step" >"$tmp/design.$step.log" 2>&1 || { tail -30 "$tmp/design.$step.log"; fail "design-app: npm run $step"; }
+done
+check=(python3 tools/skills/design-handoff/scripts/design_check.py .)
+[ "$e2e" = yes ] || check+=(--static)
+if [ "$e2e" = yes ]; then
+  npx playwright install chromium >/dev/null 2>&1
+  CI=1 npx playwright test >"$tmp/design.e2e.log" 2>&1 || { tail -30 "$tmp/design.e2e.log"; fail "design-app: playwright"; }
+fi
+"${check[@]}" >"$tmp/design.check.log" 2>&1 || { tail -30 "$tmp/design.check.log"; fail "design-app: ${check[*]}"; }
+pass "design-app: npm ci, typecheck, lint, test, build, the $([ "$e2e" = yes ] && echo 'screenshots, flows and full' || echo static) handoff check"
+cd "$root"
 
 if [ "$docker" = yes ]; then
   cp "$templates/Dockerfile.nextjs" "$tmp/nextjs/Dockerfile"

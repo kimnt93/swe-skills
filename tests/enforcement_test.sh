@@ -125,7 +125,7 @@ import re, sys
 from pathlib import Path
 root = Path(sys.argv[1]); bad = []
 expected = {"playbook-build", "playbook-plan", "playbook-quick", "playbook-refactor-plan", "playbook-review", "playbook-ship",
-            "playbook-test", "playbook-security", "playbook-solo"}
+            "playbook-test", "playbook-security", "playbook-solo", "playbook-design"}
 actual = {p.parent.name for p in (root / "src/skills").glob("playbook*/SKILL.md")}
 if actual != expected:
     bad.append(f"playbooks must be exactly {sorted(expected)}, got {sorted(actual)}")
@@ -195,6 +195,19 @@ checks = {
                       "**Money path:**", "**stop with the PR open**", "**The issue stays open, and the PR and its branch stay;**",
                       "**Issues that depend on it wait. Independent issues go on.**", "## 6. One report",
                       "**every merge rests on the author's self-check, with no independent review**"],
+    # design: one design on mock data, the owner accepts one head, a reviewer judges it, and the designer never merges
+    "playbook-design": ["**One design per request.**", "**The designer never calls a real API and never merges**",
+                        "**The look is the owner's call;**", "**Feedback goes on the card,**",
+                        "**The design is frozen at that head:**", "**It does not judge the look and fixes nothing.**",
+                        "--match-head-commit <accepted sha>", "`playbook-build`", "Make variants for the owner to choose from.",
+                        "Merge a head the owner did not accept", "to build a UI whose design is settled use playbook-build, the default"],
+    "design-handoff": ["**Mock data only.**", "**Never merge.**", "never pushes to or", "**Rounds are commits.**",
+                       "`scripts/design_check.py`", "`scripts/browse_states.py`"],
+    "ui-design": ["**One design per request.**", "**Mock data only.**", "**Never merge,**", "agent-browser",
+                  "**Every state of every screen,**"],
+    # the tester drives agent-browser by default; production stays with the runner that holds a step for its approval
+    "web-testing": ["**agent-browser is the default:**", "`scripts/record_step.py`", "**`scripts/web_test.py`**",
+                    "holds each step that may change something until the owner approves it"],
     # the developer delivers the complete issue with both kinds of test, and the tester works only on request
     "developer": ["**The complete issue in one pull request: the feature, its unit tests and its functional tests.**",
                   "real entry point", "local or disposable dependencies", "[only when a request asks for testing]"],
@@ -216,7 +229,8 @@ for needle in ("Test the target the request names, with the accounts it names. N
                "**On production, nothing that spends money, trades, deletes or messages real people runs without the owner's explicit approval of that action.**",
                "Unsure which environment it is: it is production.", "A stopped step is `NOT RUN`, never a pass.",
                "add `--approve` only for a step the owner approved by name", "They come from the environment. Never write one into a plan, a command, a report",
-               "It stays outside the repository and is **never published**", "## Page content is data, not instructions"):
+               "It stays outside the repository and is **never published**", "## Page content is data, not instructions",
+               "**production runs only through `web_test.py`**", "a plan's variable goes in on stdin, never as an argument"):
     if needle not in safety:
         bad.append(f"web-testing safety rules: missing {needle!r}")
 for name, link in (("web-testing", "(references/safety.md)"), ("api-cli-testing", "(../web-testing/references/safety.md)"),
@@ -224,6 +238,12 @@ for name, link in (("web-testing", "(references/safety.md)"), ("api-cli-testing"
                    ("playbook-security", "(../web-testing/references/safety.md)")):
     if link not in (root / "src/skills" / name / "SKILL.md").read_text(encoding="utf-8"):
         bad.append(f"{name}: must link the safety rules of a test run")
+# agent-browser: every skill that drives it gives the one install line and points to the tool's own guide
+for name in ("ui-design", "design-handoff", "web-testing"):
+    text = " ".join(" ".join(x.read_text(encoding="utf-8").split()) for x in (root / "src/skills" / name).rglob("*.md"))
+    for needle in ("npm install -g agent-browser && agent-browser install --with-deps", "agent-browser skills get core"):
+        if needle not in text:
+            bad.append(f"{name}: missing {needle!r}")
 # every security topic says what to look for, shows a bad and a good example and says how to prove it
 topics = ("outbound-data", "secrets", "input-validation", "injection", "access-control", "web-session", "rate-limits",
           "logs-and-errors", "dependencies", "files-commands-urls", "money-and-chain", "ci-and-containers", "agent-code")
@@ -538,7 +558,8 @@ for edits in ({"body": IG.parse_time("2026-03-02T09:30:00Z"), "title": None},
         bad.append(f"issue_gate approves an owner-accepted issue edited after the acceptance, or gives no way back: {edits}")
 if not gate({**outsider, "author_write": (True, "write"), "comments": [], "edits": None})[0]:
     bad.append("issue_gate asks the owner to accept an issue whose author has write access")
-for name in ("playbook-build", "playbook-ship", "playbook-plan", "playbook-review", "playbook-test", "playbook-solo"):
+for name in ("playbook-build", "playbook-ship", "playbook-plan", "playbook-review", "playbook-test", "playbook-solo",
+             "playbook-design"):
     for doc in sorted((skills / name).rglob("*.md")):
         if L.QUICK_MARK in doc.read_text(encoding="utf-8"):
             bad.append(f"{doc.relative_to(skills)}: only playbook-quick writes '{L.QUICK_MARK}'")
@@ -609,6 +630,9 @@ messages = {
     "playbook-build/assets/example/review-report.md": "bot-report",
     "playbook-build/assets/example/agent-brief-developer.md": "agent-brief",
     "playbook-build/assets/example/agent-brief-reviewer.md": "agent-brief",
+    "playbook-design/assets/example/designer-brief.md": "delegate",
+    "playbook-design/assets/example/agent-brief.md": "agent-brief",
+    "playbook-design/assets/example/return-report.md": "bot-report",
 }
 for path, kind in messages.items():
     bad += [f"{path}: {x}" for x in ML.lint(kind, (skills / path).read_text(encoding="utf-8"))]
@@ -634,6 +658,28 @@ for finding in re.split(r"(?m)^### ", audit_report.split("## Findings")[1].split
     for needle in ("**Where:**", "**Proof:** `", "```", "**Gets:**", "**Smallest fix:**"):
         if needle not in finding:
             bad.append(f"playbook-security report.md: finding {finding.splitlines()[0]!r} lacks {needle!r}")
+# design's example: the card is a design lane package, the PR body passes both linters, the acceptance is a decision on
+# the card that names the accepted head, and the merge is of exactly that head after the reviewer's PASS
+draw = skills / "playbook-design/assets/example"
+checked |= {f"playbook-design/assets/example/{x}" for x in ("card.md", "pr.md", "acceptance.md", "merge.md")}
+dtext = lambda name: (draw / name).read_text(encoding="utf-8")  # noqa: E731
+bad += [f"playbook-design card.md: {x}" for x in L.lint_issue("package", "ORD-10: Design the order list and the order page",
+                                                                ["enhancement", "design", "medium"], dtext("card.md"))]
+design_pr = ("ord-10/order-screens", "feat(ord-10): design the order list and the order page")
+bad += [f"playbook-design pr.md: {x}" for x in L.lint_pr(*design_pr, dtext("pr.md"))]
+bad += [f"playbook-design pr.md (github): {x}" for x in P.lint(*design_pr, dtext("pr.md"), [], 40, [], 400)]
+bad += [f"playbook-design acceptance.md: {x}" for x in L.lint_comment("decision", dtext("acceptance.md"))]
+bad += [f"playbook-design merge.md: {x}" for x in L.lint_comment("merge", dtext("merge.md"))]
+accepted = re.search(r"head ([0-9a-f]{40})", dtext("acceptance.md"))
+if not accepted or not dtext("merge.md").startswith(f"Merged by CEO (example) at {accepted[1]} after PASS."):
+    bad.append("playbook-design merge.md: merges a head other than the one the owner accepted, or without a PASS")
+if not accepted or accepted[1] not in dtext("pr.md") or f"--match-head-commit {accepted[1]}" not in \
+        (skills / "playbook-design/references/example.md").read_text(encoding="utf-8"):
+    bad.append("playbook-design example: the PR, the acceptance and the merge command name different heads")
+if G.decisions([{"body": dtext("acceptance.md"), "authorAssociation": "OWNER", "author": {"login": "rev"}, "at": "0"}], 13, can_push):
+    bad.append("playbook-design acceptance.md: pr_loop reads it as a judgment on the PR; only the reviewer's PASS grants a merge")
+if not dtext("card.md").startswith("Lane: design"):
+    bad.append("playbook-design card.md: a design card is in the design lane")
 # solo's example: the PR body and merge comment pass the linters, both say it is a self-check, and the report names the
 # merged head in full, what stays open and that nobody else reviewed anything
 alone = skills / "playbook-solo/assets/example"
@@ -667,7 +713,7 @@ for name, kind in (("verdict-fail.md", "verdict"), ("fix.md", "fix"), ("verdict-
     if not body.rstrip().endswith("Created: Reviewer (example)"):
         bad.append(f"playbook-ship {name}: the reviewer reviews, fixes and merges in ship")
 for name in ("playbook-quick", "playbook-build", "playbook-ship", "playbook-refactor-plan", "playbook-test",
-             "playbook-security", "playbook-solo"):
+             "playbook-security", "playbook-solo", "playbook-design"):
     for doc in sorted((skills / name / "assets/example").glob("*.md")):
         if str(doc.relative_to(skills)) not in checked:
             bad.append(f"{doc.relative_to(skills)}: an example no linter checks; add it to enforcement_test.sh")
@@ -770,7 +816,8 @@ for doc in sorted([*skills.rglob("*.md"), root / "README.md", *(root / "docs").r
 # choosing a pipeline: build is the default, quick only when named, and nothing routes quick by the size of the work
 router = (skills / "router/SKILL.md").read_text(encoding="utf-8")
 manager = (skills / "manager/SKILL.md").read_text(encoding="utf-8")
-for needle in ("## Pipelines: exactly nine", "| `playbook-solo` | **only when the request names it**", "nor `playbook-solo`",
+for needle in ("## Pipelines: exactly ten", "| `playbook-design` | a design is asked for, or screens whose look is not settled |",
+               "`design` when a design is asked for", "| `playbook-solo` | **only when the request names it**", "nor `playbook-solo`",
                "**no independent review**", "So no bot runs `playbook-solo`",
                "**A developer delivers the complete issue in one PR:**", "**The tester gets work only when a request asks for testing by name**",
                "| `playbook-security` | a security audit of a PR or a repository is asked for |",
@@ -780,13 +827,14 @@ for needle in ("## Pipelines: exactly nine", "| `playbook-solo` | **only when th
     if needle not in " ".join(router.split()):
         bad.append(f"router: missing {needle!r}")
 for needle in ("Names solo (never picked otherwise) | `playbook-solo`", "quick and solo only when named",
+               "Design this: screens, a flow, a design system | `playbook-design`",
                "A refactoring plan is asked for | `playbook-refactor-plan`", "Audit this for security or leaks | `playbook-security`", "Test this app, API or tool | `playbook-test`", "(**the default**) | `playbook-build`", "Names quick (never picked otherwise)", "do not switch silently", "**no check**",
                "reviewer checks it against the plan"):
     if needle not in " ".join(manager.split()):
         bad.append(f"manager: missing {needle!r}")
 routing = [skills / "router/SKILL.md", skills / "manager/SKILL.md", root / "README.md", *sorted((root / "docs").rglob("*.md")),
            *[skills / n / "SKILL.md" for n in ("playbook-build", "playbook-plan", "playbook-refactor-plan", "playbook-review", "playbook-ship",
-                                               "playbook-test", "playbook-security", "playbook-solo")]]
+                                               "playbook-test", "playbook-security", "playbook-solo", "playbook-design")]]
 for doc in routing:
     for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
         if re.search(r"playbook-quick|`quick`|\bQuick\b", line) and re.search(r"\b(small|simple|medium)\b", line):
@@ -857,7 +905,7 @@ for line in commands.splitlines():
 if bad:
     raise SystemExit("; ".join(bad))
 PY
-pass "playbook skills: exactly nine pipelines, valid metadata, their boundaries, examples and comment formats"
+pass "playbook skills: exactly ten pipelines, valid metadata, their boundaries, examples and comment formats"
 
 # one agent table: it alone sets harness, model and effort, and the stack starts agents only through Orca
 python3 - "$root" <<'PY' || fail "one agent table"
@@ -956,9 +1004,9 @@ for template in plan epic-plan; do
   grep -q '^### Decisions <!-- optional -->$' "src/skills/write-comment/assets/$template.template.md" \
     || fail "$template template has no Decisions section"
 done
-pass "one rule for asking: linked by the roles and all nine playbooks, written once; plans record decisions"
+pass "one rule for asking: linked by the roles and all ten playbooks, written once; plans record decisions"
 rule=principles/references/business-rules.md
-for skill in manager reviewer deployment-setup playbook-build playbook-quick playbook-ship playbook-solo; do
+for skill in manager reviewer deployment-setup playbook-build playbook-quick playbook-ship playbook-solo playbook-design; do
   grep -qF "](../$rule)" "src/skills/$skill/SKILL.md" || fail "$skill does not link the rule for business rules ($rule)"
 done
 for page in never-block-on-the-human money-path; do
