@@ -5,9 +5,9 @@ when to use it, what to say, what happens, what you get, and its files.
 
 | Page | Covers |
 |---|---|
-| [router.md](router.md) | `/swe` and its engineering methods (bug-fix, feature, refactoring, migration, perf-issue, ...), plus the nine playbooks |
-| [process.md](process.md) | how, why, architect, principles, tdd, deslop, blast-radius, interrogate, security-review, verify-create, verify-maintain, replay-test, formal-verify, correct, ketchup, reflect, github, project |
-| [languages.md](languages.md) | go-code, py-code, rust-code, ts-code |
+| [router.md](router.md) | `/swe` and its engineering methods (bug-fix, feature, refactoring, migration, perf-issue, ...), plus the ten playbooks |
+| [process.md](process.md) | how, why, architect, principles, tdd, deslop, blast-radius, interrogate, security-review, verify-create, verify-maintain, replay-test, formal-verify, correct, ketchup, reflect, github, project, design-handoff |
+| [languages.md](languages.md) | go-code, py-code, rust-code, ts-code, ui-design, mock-data |
 | [data-platform.md](data-platform.md) | db-migrations, db-orm, api-contract, deployment-setup |
 | [observability.md](observability.md) | service-logging, service-tracing, service-errors |
 | [principles.md](principles.md) | the 23 principles, one paragraph each |
@@ -15,13 +15,14 @@ when to use it, what to say, what happens, what you get, and its files.
 ## Skills
 
 <!-- skills:start -->
-61 skills in 6 groups. Click a skill for its detail.
+65 skills in 6 groups. Click a skill for its detail.
 
 ### Start here
 
 | Skill | Description |
 |---|---|
 | [playbook-build](router.md#playbook-build) | Build (the default): issue, architect plan, package PRs, reviewer fixes and passes, CTO merges |
+| [playbook-design](router.md#playbook-design) | Design first: a design PR on mock data, iterated with the owner until accepted, then build |
 | [playbook-plan](router.md#playbook-plan) | Plan only: CTO card, architect analysis comment, back to the CTO to accept, then stop |
 | [playbook-quick](router.md#playbook-quick) | Quick, only when named: CTO issues, developer PRs, CTO merges on mechanical checks only; no review |
 | [playbook-refactor-plan](router.md#playbook-refactor-plan) | Refactoring plan only: the architect writes the issues, the CTO/CEO posts them unchanged |
@@ -45,6 +46,7 @@ when to use it, what to say, what happens, what you get, and its files.
 | [ci-fixer](process.md#ci-fixer) | CI fixer: reproduce a red check locally, fix the cause in the card's files, never weaken the check |
 | [correct](process.md#correct) | Make a repeated agent mistake impossible with a check, not a sentence |
 | [delegate](process.md#delegate) | One task to one Orca worker, on a row of the team's agent table; check before landing |
+| [design-handoff](process.md#design-handoff) | The design PR: every state at 3 widths in CI, a check that fails gaps, notes for porting it |
 | [deslop](process.md#deslop) | Clean a diff before review: debug output, dead code, noisy comments |
 | [developer](process.md#developer) | Developer: one card in one worktree, test first, verify on the head, push and open the PR |
 | [docs-sync](process.md#docs-sync) | Docs sync: compare a change with docs/, update the README index and references, hand back |
@@ -79,9 +81,11 @@ when to use it, what to say, what happens, what you get, and its files.
 | Skill | Description |
 |---|---|
 | [go-code](languages.md#go-code) | Default for APIs, services and Kafka consumers: Go with Fiber v3, Postgres, Redis, S3 |
+| [mock-data](languages.md#mock-data) | Seeded, typed mock data: the API contract, a mock API, realtime simulators, edge-case sets |
 | [py-code](languages.md#py-code) | ML and data in Python: polars, msgspec, and Litestar to serve a model |
 | [rust-code](languages.md#rust-code) | Performance: hot paths, Rust cores for Python via PyO3, low-latency services |
 | [ts-code](languages.md#ts-code) | Frontends: Next.js (App Router) or Vite + React + TypeScript, with tested templates |
+| [ui-design](languages.md#ui-design) | Design by writing it: a Vite + React app on mock data, tokens first, every state at every width |
 
 ### Data
 

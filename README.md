@@ -1,7 +1,7 @@
 # swe-skills
 
 A software-engineering plugin for coding agents. One entry command (`/swe`) picks the language for the job, routes the task to
-tested skills and engineering principles, and does not finish until the project's `make verify` passes. Nine **playbooks**
+tested skills and engineering principles, and does not finish until the project's `make verify` passes. Ten **playbooks**
 (`/swe:playbook-<name>`) cover the path from a problem or a pull request to its end, testing running software and
 auditing its security, run by a team of bots in **Orca**.
 
@@ -10,7 +10,7 @@ auditing its security, run by a team of bots in **Orca**.
 | Layer | What it is |
 |---|---|
 | **Orca** | where every agent runs: workspaces, one git worktree per task, and orchestration (who started whom, messages, waiting) |
-| **Orca bots** | standing role holders (CTO/CEO, architect, developer, tester, devops, reviewer) that orchestrate: they hand each task to an agent or another bot |
+| **Orca bots** | standing role holders (CTO/CEO, architect, designer, developer, tester, devops, reviewer) that orchestrate: they hand each task to an agent or another bot |
 | **Harnesses** | the coding CLIs that Orca runs agents in; the plugin installs into each (`make harness` lists them) |
 
 Which harness, model and reasoning effort an agent runs on comes from one place, the team's
@@ -47,7 +47,7 @@ make cli
 
 ### 1. Playbooks (`/swe:playbook-<name>`)
 
-Exactly nine. A request that names one follows it; with none named, the CTO/CEO uses **`build`**. Every one that
+Exactly ten. A request that names one follows it; with none named, the CTO/CEO uses **`build`**. Every one that
 builds ends with the merge.
 
 | You have | Playbook | What happens | Ends |
@@ -61,6 +61,7 @@ builds ends with the merge.
 | a PR you want on `main` | [`ship`](src/skills/playbook-ship/SKILL.md) ([example](src/skills/playbook-ship/references/example.md)) | one reviewer reviews, fixes and re-reviews, at most 3 rounds, then merges | merged and issue closed, or stopped |
 | software you want tested | [`test`](src/skills/playbook-test/SKILL.md) ([example](src/skills/playbook-test/references/example.md)) | the tester writes the expected results, uses it as its user does (a real browser with screenshots and a video of every click; real inputs for an API or CLI) and runs each failure again | at a short report: pass or fail per function, evidence, bugs ready to file; no code fixed |
 | code you want audited for security | [`security`](src/skills/playbook-security/SKILL.md) ([example](src/skills/playbook-security/references/example.md)) | the reviewer's agent scans a PR or a repository, lists every path data leaves by and proves each finding locally | at a report: proven findings and issues ready to file; no code changed, nothing merged |
+| screens you want designed | [`design`](src/skills/playbook-design/SKILL.md) ([example](src/skills/playbook-design/references/example.md)) | the designer writes the design as a running app on mock data and opens a design PR with every state screenshotted at desktop, tablet and mobile → the owner iterates with the designer and accepts one version → a reviewer judges that head → the CTO/CEO merges it | merged design, then `build` builds the real UI |
 
 ```text
 /swe:playbook-build limit requests per API key
@@ -72,6 +73,7 @@ builds ends with the merge.
 /swe:playbook-ship ship PR 54
 /swe:playbook-test test that a customer can sign in and get a price on staging
 /swe:playbook-security audit the orders service for leaks and vulnerabilities
+/swe:playbook-design design the order screens for the support team
 ```
 
 **Every reviewed pull request gets a security check** besides the check that it is correct
@@ -177,7 +179,7 @@ and runs the check before anything lands ([delegate](src/skills/delegate/SKILL.m
 
 ```bash
 swe-cli update        # pull the latest code, rebuild the plugin, reinstall it into harnesses
-swe-cli playbooks     # list the nine playbooks and their slash commands
+swe-cli playbooks     # list the ten playbooks and their slash commands
 swe-cli agents        # check the team's agent table (also: path, row <row>, init)
 swe-cli delegate      # start one Orca worker for a brief, on a row of the agent table
 swe-cli config show   # show config.json
@@ -192,7 +194,7 @@ All commands and `config.json`: [cli/README.md](cli/README.md). `make cli` links
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | install, first task, troubleshooting |
 | [docs/usage.md](docs/usage.md) | what to say for each kind of task |
-| [docs/playbooks.md](docs/playbooks.md) | the nine playbooks, their gates and rules |
+| [docs/playbooks.md](docs/playbooks.md) | the ten playbooks, their gates and rules |
 | [docs/skills/](docs/skills/README.md) | each skill in detail |
 | [docs/harnesses.md](docs/harnesses.md) | every supported harness and how it installs |
 | [docs/runbooks.md](docs/runbooks.md) | the steps that need you: agent table, local install, publish |
