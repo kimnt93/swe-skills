@@ -176,6 +176,7 @@ def cmd_playbooks() -> int:
         ("playbook-ship", "One PR: review and fix (3 rounds), merge and close its issue, or stop"),
         ("playbook-test", "Test as a user: pass or fail per function, evidence, bugs; fixes nothing"),
         ("playbook-security", "Security audit: proven findings, outbound paths, issues; changes nothing"),
+        ("playbook-design", "Design PR on mock data, owner iterates and accepts, reviewer, merge, then build"),
     ]
     name = get_plugin_name()
     print(f"=== Available Playbooks (invoke via /{name}:<playbook>) ===")

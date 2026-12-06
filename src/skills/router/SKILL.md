@@ -22,6 +22,7 @@ Follow what an existing repo already uses. For new code, pick by the job:
 | a hot path: tight loops, numeric kernels, parsers, anything Python or Go is too slow for; Rust cores for Python packages | **Rust** | `rust-code` |
 | a web app with server rendering, SEO, or server-side data fetching | **Next.js** (App Router, TypeScript) | `ts-code` (its `nextjs` reference) |
 | a dashboard or internal tool as a single-page app | **Vite + React + TypeScript** | `ts-code` (its `vite-react` reference) |
+| a design: screens, a flow or a design system to settle before the real UI is built | **React + TypeScript + CSS (Vite) on mock data** | `ui-design`, with `mock-data` and `design-handoff` |
 
 Serve a Python model behind a Go API, or from a small Litestar service when the model must run in
 process. Move a measured hot path to Rust, called from Python through PyO3 or run as its own service.
@@ -32,7 +33,7 @@ Never start a new HTTP API in Python or Rust without a reason written in the PR.
 1. **In your own words first.** Before any edit, state the goal, the smallest change you expect to
    meet it, and the **done-predicate**: a command and its expected output. Don't wait for
    confirmation. If the evidence rules out the requested change, show it and stop.
-2. **Pick one pipeline** (`build`, `quick`, `solo`, `plan`, `refactor-plan`, `review`, `ship`, `test` or `security`) from the table below: the
+2. **Pick one pipeline** (`build`, `quick`, `solo`, `plan`, `refactor-plan`, `review`, `ship`, `test`, `security` or `design`) from the table below: the
    one the request names, else `build`. Open a todo list whose first items are its steps.
 3. **Load the domain skill** before you write code. It carries the code standard and tested templates.
 4. **Principles.** Read the `principles` index; open each one whose "applies" line matches; name in
@@ -54,9 +55,9 @@ Never start a new HTTP API in Python or Rust without a reason written in the PR.
     comment and PR body; branch from `main`, small Conventional Commits, a PR linked to
     its issue, merge only through the gate (the `github` skill).
 
-## Pipelines: exactly nine
+## Pipelines: exactly ten
 
-Every request that plans, builds, judges, tests or audits is one of these; there is no tenth. Every one that builds ends with
+Every request that plans, designs, builds, judges, tests or audits is one of these; there is no eleventh. Every one that builds ends with
 the merge.
 
 | Pipeline | Use it for | Flow |
@@ -70,9 +71,10 @@ the merge.
 | `playbook-ship` | take one existing PR to `main` | reviewer reviews and fixes, ≤3 rounds → merges and closes the issue, or stops |
 | `playbook-test` | test software as its user does | request → tester writes the expected results, uses the app, API or CLI, confirms each failure → short report: pass or fail per function, evidence, bugs ready to file → stop, no code fixed, nothing merged |
 | `playbook-security` | a security audit of a PR or a repository is asked for | request → the reviewer's agent scans, lists every outbound path, proves each finding locally → report: proven findings, issues ready to file → stop, no code changed, no verdict, nothing merged |
+| `playbook-design` | a design is asked for, or screens whose look is not settled | issue → designer: a design PR on mock data, every state at desktop, tablet and mobile → the owner iterates with the designer and accepts one version → the reviewer judges that head → CTO/CEO merges → `playbook-build` builds the real UI from it |
 
 **Choosing.** A request that names a playbook follows it. A CTO/CEO told none uses `playbook-build`; `ship` or `review`
-for an existing PR; `plan` when only a plan is wanted; `refactor-plan` when a refactoring plan is asked for; `test` when the request is to test or find bugs, not to change anything; `security` when an audit for leaks or vulnerabilities is asked for. A question is answered read-only, with no pipeline. Nobody picks
+for an existing PR; `plan` when only a plan is wanted; `refactor-plan` when a refactoring plan is asked for; `test` when the request is to test or find bugs, not to change anything; `security` when an audit for leaks or vulnerabilities is asked for; `design` when a design is asked for, or the look of new screens is not settled. A question is answered read-only, with no pipeline. Nobody picks
 `playbook-quick` by itself, nor `playbook-solo`. Quick named for work with an open design question, or not safe for it (hard, security, a
 money path): say so and ask; do not switch silently.
 
@@ -91,7 +93,7 @@ against the accepted plan; a departure from it is a finding. A `risk:money-path`
 and a project's own approval rules still apply. A project's [business rules](../principles/references/business-rules.md),
 such as blocked windows and extra high-risk paths, are read before a merge or a deploy.
 
-The CTO/CEO only orchestrates: it never plans, codes, tests, deploys or reviews code, in any pipeline; each of those jobs
+The CTO/CEO only orchestrates: it never plans, designs, codes, tests, deploys or reviews code, in any pipeline; each of those jobs
 goes to the role that holds it ([bot-orchestration](../bot-orchestration/SKILL.md)). So no bot runs `playbook-solo`:
 one agent a person asked directly does. Issues are written with
 `write-issue`, comments with `write-comment`, PRs with `work-package`. Anything built or merged passes the

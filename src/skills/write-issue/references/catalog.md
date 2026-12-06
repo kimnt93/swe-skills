@@ -32,6 +32,7 @@ A package promoted from a plan keeps the plan's ID, which may end in one letter 
 |---|---|
 | `backend` | server, services, libraries, CLI |
 | `frontend` | web, desktop and mobile UI |
+| `design` | a design on mock data: screens, flows, the design system (`playbook-design`) |
 | `data` | pipelines, schemas, datasets |
 | `ops` | deployment, CI, infrastructure |
 | `docs` | documentation work |
