@@ -40,8 +40,8 @@ grep -q 'qa' dist/qa/agents/adversary.md || fail "adversary not rendered"
 [ -f dist/qa/CHANGELOG.md ] || fail "CHANGELOG in the plugin"
 pass "agents: shipped without a model; LICENSE, README, CHANGELOG shipped, no config.json"
 
-# 1c. the owner's rule: no org name and no vq anywhere in the source, docs or build
-hits="$(grep -rIniE 'vietquant|viet-quant|\bvq\b|vq-|VQ_' --exclude-dir=.git --exclude-dir=dist . dist/qa | grep -v '^./tests/build_test.sh:' || true)"
+# 1c. the owner's rule: no org name and no vq anywhere in the source, docs or build (a lockfile's hashes are random text)
+hits="$(grep -rIniE 'vietquant|viet-quant|\bvq\b|vq-|VQ_' --exclude-dir=.git --exclude-dir=dist --exclude=package-lock.json . dist/qa | grep -v '^./tests/build_test.sh:' || true)"
 [ -z "$hits" ] || { echo "$hits" | head -20; fail "org name or vq found"; }
 pass "no org name or vq in source, docs or build"
 
