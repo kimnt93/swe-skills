@@ -7,6 +7,7 @@
     ios.py device --kind phone|tablet                  make and boot YOUR simulator; prints its UDID
     ios.py build [<project dir>] --udid U [--scheme S] [--workspace W] [--action build|test]
     ios.py install|launch|shot|logs|pull|down|clean ...      (see --help of each)
+    ios.py awake                                       what keeps the Mac awake for this skill (caffeinate, time-limited)
     ios.py list                                        what this run made on the Mac and still owes: simulators, folders
     ios.py cleanup [--yes]                             delete all of it from the claims (after a lost connection, later)
     ios.py --self-test
@@ -36,6 +37,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -46,6 +48,7 @@ BASE = "mobile-builds"  # the one parent on the Mac, relative to the Mac user's 
 FOLDER_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR"]
 MIN_FREE_GB, SLOT_WAIT_SECONDS = 20, 1800
+HOLD_MINUTES, BUILD_HOLD_MINUTES = 30, 120  # the Mac stays awake this long after the last command, at most
 PREAMBLE = """set -eu
 PATH="{extra}/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$HOME/.local/bin:$PATH"
 export PATH
@@ -79,6 +82,47 @@ SLOT = """acquire_slot() {
 """
 
 
+# A Mac that sleeps drops the connection and stops the simulators. A run keeps it awake with `caffeinate -i`, the
+# system's own tool: no sudo, no setting changed, and the hold ends with its process, so it always has a time limit.
+AWAKE = r"""awake_stop() {
+  f="$BASE/.awake/$1.pid"
+  if [ -f "$f" ]; then
+    p="$(cat "$f" 2>/dev/null || true)"
+    case "$(ps -p "$p" -o comm= 2>/dev/null || true)" in *caffeinate) kill "$p" 2>/dev/null || true;; esac
+    rm -f "$f"
+  fi
+}
+awake_hold() {
+  command -v caffeinate >/dev/null 2>&1 || { echo "note: no caffeinate on this Mac: it may sleep" >&2; return 0; }
+  mkdir -p "$BASE/.awake"
+  awake_stop "$1"
+  nohup caffeinate -i -t "$2" >/dev/null 2>&1 </dev/null &
+  echo "$!" > "$BASE/.awake/$1.pid"
+}
+awake_stop_all() {
+  for f in "$BASE/.awake"/*.pid; do
+    [ -f "$f" ] || continue
+    awake_stop "$(basename "$f" .pid)"
+  done
+}
+"""
+AWAKE_STATUS_BODY = r"""
+echo "## holds"
+for f in "$BASE/.awake"/*.pid; do
+  [ -f "$f" ] || continue
+  p="$(cat "$f" 2>/dev/null || true)"
+  echo "$(basename "$f" .pid) $p $(ps -p "$p" -o etime=,args= 2>/dev/null || echo gone)"
+done
+echo "## assertions"
+pmset -g assertions 2>/dev/null | grep -E 'PreventUserIdleSystemSleep|caffeinate' || echo none
+"""
+
+
+def hold_seconds(scoped: bool = False) -> int:
+    minutes = int(os.environ.get("MOBILE_MAC_AWAKE_MINUTES") or HOLD_MINUTES)
+    return (BUILD_HOLD_MINUTES if scoped else minutes) * 60
+
+
 # ---------------------------------------------------------------------------------------------------- the Mac
 
 def mac_host() -> str:
@@ -106,11 +150,33 @@ def assigns(values: dict) -> str:
     return "".join(f"{key}={shlex.quote(str(value))}\n" for key, value in values.items())
 
 
-def make_script(body: str, values: dict, library: str = "") -> str:
+def hold_key(key: str) -> str:
+    if not (C.NAME_RE.fullmatch(key) or FOLDER_RE.fullmatch(key)):
+        raise C.Stop(f"{key!r} is not a name this skill makes: no hold is kept for it", 4)
+    return key
+
+
+def make_script(body: str, values: dict, library: str = "", hold: str = "", scoped: bool = False,
+                release: str = "") -> str:
     """The text sent on stdin: the PATH preamble, the values, the body as one function (so a command that reads stdin
-    cannot eat the rest of the script), run with an empty stdin."""
-    return (PREAMBLE.format(extra=extra_path(), base=BASE) + assigns(values) + library
-            + "main() {\n" + body + "\n}\nmain </dev/null\nexit $?\n")
+    cannot eat the rest of the script), run with an empty stdin.
+
+    hold=KEY keeps the Mac awake for a device (renewed by every command); with scoped, only while the script runs (a
+    build); release=KEY ends the hold when the script succeeded ('*' ends every hold). Every hold has a time limit."""
+    head = PREAMBLE.format(extra=extra_path(), base=BASE) + assigns(values) + library
+    if hold or release:
+        head += AWAKE
+    tail = "main </dev/null\nexit $?\n"
+    if hold:
+        key, seconds = hold_key(hold), hold_seconds(scoped)
+        if scoped:
+            tail = f"awake_hold {key} {seconds}\ncode=0\n( main ) </dev/null || code=$?\nawake_stop {key}\nexit $code\n"
+        else:
+            tail = f"awake_hold {key} {seconds}\n" + tail
+    elif release:
+        stop = "awake_stop_all" if release == "*" else f"awake_stop {hold_key(release)}"
+        tail = f"code=0\n( main ) </dev/null || code=$?\n[ \"$code\" -ne 0 ] || {stop}\nexit $code\n"
+    return head + "main() {\n" + body + "\n}\n" + tail
 
 
 def ssh_command(host: str) -> list:
@@ -121,9 +187,13 @@ def remote(host: str, script: str, timeout: int = 600, binary: bool = False, che
     """Run a script on the Mac. Returns the output (text, or bytes). ssh could not connect = exit 255 = Stop(255)."""
     run = subprocess.run(ssh_command(host), input=script.encode(), capture_output=True, timeout=timeout)
     if run.returncode == 255:
-        raise C.Stop(f"ssh could not reach the Mac '{host}': {run.stderr.decode(errors='replace').strip()[-300:]}. "
-                     f"Stop and say so: this skill does not fix SSH. What this run made there is still owed: `ios.py list` names "
-                     f"it, `ios.py cleanup` removes it once the Mac answers.", 255)
+        why = run.stderr.decode(errors="replace").strip()[-300:]
+        asleep = (" A Mac that went to sleep drops the connection and times out: sleep is the likely cause when this says "
+                  "'timed out'. `ios.py check` shows its sleep setting; a run keeps it awake only while it holds a device "
+                  "or builds, so wake it (touch it) and run again.") if re.search(r"timed out|timeout", why, re.I) else ""
+        raise C.Stop(f"ssh could not reach the Mac '{host}': {why}.{asleep} Stop and say so: this skill does not fix SSH. "
+                     f"What this run made there is still owed: `ios.py list` names it, `ios.py cleanup` removes it once the "
+                     f"Mac answers.", 255)
     if check and run.returncode:
         message = (run.stderr + b"\n" + run.stdout[-2000:]).decode(errors="replace").strip()[-1500:]
         raise C.Stop(f"the Mac's script exited {run.returncode}: {message}", 2 if run.returncode < 64 else run.returncode)
@@ -155,6 +225,8 @@ echo "## macos"; sw_vers -productVersion 2>/dev/null || echo none
 echo "## xcode"; xcodebuild -version 2>/dev/null | head -1 || echo none
 echo "## runtimes"; xcrun simctl list runtimes available -j 2>/dev/null || echo '{"runtimes":[]}'
 echo "## free_kb"; df -Pk "$HOME" | awk 'NR==2{print $4}'
+echo "## sleep"; pmset -g 2>/dev/null | awk '$1=="sleep"{print $2}'
+echo "## caffeinate"; command -v caffeinate || echo none
 for tool in node npm npx pod rsync git watchman; do
   echo "## $tool"; "$tool" --version 2>/dev/null | head -1 || echo none
 done
@@ -193,7 +265,16 @@ def judge(facts: dict, need_node: bool = True) -> dict:
         problems.append("rsync is missing")
     if need_node and facts.get("node", "none") in ("", "none"):
         problems.append("node is missing (an Expo or React Native build needs it)")
-    return {"ok": not problems, "problems": problems, "xcode": xcode, "ios_runtimes": [r["name"] for r in runtimes],
+    warnings = []
+    asleep = (facts.get("sleep") or "").strip()
+    limit = int(os.environ.get("MOBILE_MAC_AWAKE_MINUTES") or HOLD_MINUTES)
+    if asleep.isdigit() and 0 < int(asleep) < limit:
+        warnings.append(f"the Mac sleeps after {asleep} minute(s) idle: a run keeps it awake with caffeinate while it holds a "
+                        f"simulator or builds (up to {limit} minutes after its last command), but cannot wake a Mac that is "
+                        f"already asleep; a pause longer than that, or a closed lid, still ends the connection")
+    if facts.get("caffeinate", "none") in ("", "none"):
+        warnings.append("caffeinate is not on this Mac: it cannot be kept awake")
+    return {"ok": not problems, "problems": problems, "warnings": warnings, "sleep_minutes": asleep or None, "xcode": xcode, "ios_runtimes": [r["name"] for r in runtimes],
             "free_gb": free_gb, "arch": facts.get("arch"), "macos": facts.get("macos"),
             "node": facts.get("node"), "pods": facts.get("pod"), "watchman": facts.get("watchman")}
 
@@ -337,7 +418,8 @@ def deps(host: str, project: Path, slots: int) -> dict:
     name = folder_name(project)
     steps = "\n".join(shlex.join(c) for c in plan_deps(project))
     body = DEPS_BODY.replace("@STEPS@", steps)
-    out = remote(host, make_script(body, {"NAME": name, "SLOTS": slots, "WAIT": SLOT_WAIT_SECONDS}, SLOT), timeout=3600)
+    out = remote(host, make_script(body, {"NAME": name, "SLOTS": slots, "WAIT": SLOT_WAIT_SECONDS}, SLOT,
+                                   hold=f"deps-{name}", scoped=True), timeout=3600)
     return {"folder": f"~/{BASE}/{name}", "log": out.strip()[-1500:]}
 
 
@@ -438,7 +520,7 @@ def build(host: str, project: Path, udid: str, scheme: str, workspace: str, acti
     values = {"NAME": name, "KIND": kind, "ITEM": item, "SCHEME": chosen, "UDID": udid, "ACTION": action, "STAMP": stamp,
               "CONFIG": configuration,
               "SLOTS": slots, "WAIT": SLOT_WAIT_SECONDS}
-    out = remote(host, make_script(BUILD_BODY, values, SLOT), timeout=3600, check=False)
+    out = remote(host, make_script(BUILD_BODY, values, SLOT, hold=f"build-{name}", scoped=True), timeout=3600, check=False)
     facts = dict(line.split("=", 1) for line in out.splitlines() if re.match(r"(app|bundle|log|results)=", line))
     if "app" not in facts and action == "build":
         raise C.Stop(f"the build did not produce an app; the last lines of its log:\n{out[-1500:]}", 2)
@@ -518,7 +600,8 @@ def device(host: str, kind: str, want_type: str, want_runtime: str) -> dict:
     name = f"{C.MARK}{run}-{kind}"
     C.claim("ios", name, {"name": name, "kind": kind, "run": run, "udid": "", "type": type_id, "runtime": runtime_id})
     try:
-        out = remote(host, make_script(CREATE_BODY, {"SIMNAME": name, "TYPE": type_id, "RUNTIME": runtime_id}), timeout=600)
+        out = remote(host, make_script(CREATE_BODY, {"SIMNAME": name, "TYPE": type_id, "RUNTIME": runtime_id}, hold=name),
+                     timeout=600)
         facts = dict(line.split("=", 1) for line in out.splitlines() if re.match(r"(udid|booted)=", line))
         udid = facts.get("udid", "")
         if not C.UDID_RE.fullmatch(udid):
@@ -535,7 +618,7 @@ def down(host: str, udid: str) -> dict:
     mine = own(udid)
     if not C.NAME_RE.fullmatch(mine["name"]):
         raise C.Stop(f"claim {mine['name']} is not a name this skill makes: not deleted", 4)
-    remote(host, make_script(DOWN_BODY, {"UDID": udid, "SIMNAME": mine["name"]}), timeout=120)
+    remote(host, make_script(DOWN_BODY, {"UDID": udid, "SIMNAME": mine["name"]}, release=mine["name"]), timeout=120)
     C.release("ios", mine["name"])
     return {"deleted": mine["name"], "udid": udid}
 
@@ -560,7 +643,16 @@ def cleanup(host: str, yes: bool) -> dict:
         done["simulators"].append(down(host, mine["udid"]) if mine.get("udid") else release_unfinished(mine))
     for path in sorted(C.runs_dir(FOLDERS).glob("*.json")):
         done["folders"].append({"name": path.stem, "result": clean(host, path.stem)})
+    remote(host, make_script("true", {}, release="*"), timeout=60)  # nothing is left holding the Mac awake
+    done["awake_holds_released"] = True
     return done
+
+
+def awake(host: str) -> dict:
+    """What keeps the Mac awake for this skill, and what the system says about idle-sleep assertions."""
+    parts = sections(remote(host, make_script(AWAKE_STATUS_BODY, {}), timeout=60))
+    holds = [line for line in parts.get("holds", "").splitlines() if line.strip()]
+    return {"holds": holds, "system_assertions": parts.get("assertions", "").splitlines()}
 
 
 def release_unfinished(mine: dict) -> dict:
@@ -618,7 +710,7 @@ while [ $# -gt 0 ]; do
   case "$1" in -o) shift 2;; -T|-n) shift;; --) shift; break;; -*) shift;; *) break;; esac
 done
 host="$1"; shift
-[ -z "${FAKE_SSH_DOWN:-}" ] || { echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255; }
+[ -z "${FAKE_SSH_DOWN:-}" ] || { echo "ssh: connect to host $host port 22: ${FAKE_SSH_ERR:-Connection refused}" >&2; exit 255; }
 echo "host=$host" >> "$FAKE_LOG.hosts"
 cd "$FAKE_MAC_HOME" && HOME="$FAKE_MAC_HOME" exec sh -c "$*"
 """
@@ -640,12 +732,28 @@ case "$1" in
   spawn) echo "2026-01-01 error: something broke in $5";;
 esac
 """
+FAKE_CAFFEINATE = r"""#!/bin/sh
+# holds for the -t seconds (at most a minute here, so a failed test leaves nothing behind)
+echo "caffeinate $*" >> "$FAKE_LOG"
+for last; do :; done
+[ "$last" -le 60 ] 2>/dev/null || last=60
+i=0
+while [ "$i" -lt "$last" ]; do sleep 1; i=$((i + 1)); done
+"""
+FAKE_PMSET = r"""#!/bin/sh
+case "$*" in
+  "-g") echo "System-wide power settings:"; echo " sleep                ${FAKE_SLEEP:-1}"; echo " displaysleep         10";;
+  "-g assertions")
+    if ps -eo comm= | grep -qx caffeinate; then echo "   pid 1(caffeinate): [0x0] 00:00:05 PreventUserIdleSystemSleep named: caffeinate command-line tool"; fi;;
+esac
+"""
 FAKE_XCODEBUILD = r"""#!/bin/sh
 echo "xcodebuild $*" >> "$FAKE_LOG"
 case "$1" in
   -version) echo "Xcode 27.2";;
   -list) echo '{"workspace":{"name":"App","schemes":["App","Pods-App"]}}';;
-  *) derived=""; prev=""; for a; do [ "$prev" = -derivedDataPath ] && derived="$a"; prev="$a"; done
+  *) ls "$HOME/mobile-builds/.awake"/build-*.pid >/dev/null 2>&1 && echo "held-during-build" >> "$FAKE_LOG"
+     derived=""; prev=""; for a; do [ "$prev" = -derivedDataPath ] && derived="$a"; prev="$a"; done
      mkdir -p "$derived/Build/Products/Debug-iphonesimulator/App.app"
      echo "<plist/>" > "$derived/Build/Products/Debug-iphonesimulator/App.app/Info.plist"
      echo "** BUILD SUCCEEDED **";;
@@ -663,7 +771,7 @@ def fake_mac(root: Path) -> tuple:
                "sw_vers": "#!/bin/sh\necho 27.0\n", "pod": "#!/bin/sh\necho \"pod $*\" >> \"$FAKE_LOG\"; echo 1.17.0\n",
                "node": "#!/bin/sh\necho v26.0.0\n", "npm": "#!/bin/sh\necho \"npm $*\" >> \"$FAKE_LOG\"; echo 11.0.0\n",
                "npx": "#!/bin/sh\necho \"npx $*\" >> \"$FAKE_LOG\"\n", "watchman": "#!/bin/sh\necho 2026\n",
-               "plutil": "#!/bin/sh\necho dev.example.app\n"}
+               "plutil": "#!/bin/sh\necho dev.example.app\n", "caffeinate": FAKE_CAFFEINATE, "pmset": FAKE_PMSET}
     for name, text in scripts.items():
         (tools / name).write_text(text if text.startswith("#!") else f"#!/bin/sh\n{text}")
         (tools / name).chmod(0o755)
@@ -684,7 +792,8 @@ def self_test() -> int:
         root = Path(tmp)
         saved = {k: os.environ.get(k) for k in ("PATH", "HOME", "MOBILE_RUNS_DIR", "MOBILE_MAC_HOST", "MOBILE_MAC_PATH",
                                                 "SWE_CONFIG", "FAKE_LOG", "FAKE_MAC_HOME", "FAKE_SSH_DOWN", "TMPDIR",
-                                                "MOBILE_MAC_MIN_FREE_GB")}
+                                                "MOBILE_MAC_MIN_FREE_GB", "MOBILE_MAC_AWAKE_MINUTES", "FAKE_SLEEP",
+                                                "FAKE_SSH_ERR")}
         bin_dir, mac_home, tools = fake_mac(root)
         log = root / "calls.log"
         log.write_text("")
@@ -694,6 +803,20 @@ def self_test() -> int:
         os.environ.pop("MOBILE_MAC_HOST", None)
         os.environ.pop("FAKE_SSH_DOWN", None)
         os.environ["MOBILE_MAC_MIN_FREE_GB"] = "1"
+        os.environ["MOBILE_MAC_AWAKE_MINUTES"] = "1"  # a hold the test leaves behind ends within a minute
+
+        def held() -> dict:
+            """The holds on the fake Mac: key -> whether its caffeinate is running."""
+            found = {}
+            for pid_file in sorted((mac_home / BASE / ".awake").glob("*.pid")):
+                pid = pid_file.read_text().strip()
+                for _ in range(20):
+                    comm = subprocess.run(["ps", "-p", pid, "-o", "comm="], capture_output=True, text=True).stdout.strip()
+                    if comm.endswith("caffeinate"):
+                        break
+                    time.sleep(0.1)
+                found[pid_file.stem] = comm.endswith("caffeinate")
+            return found
 
         # the Mac is one setting outside every repository; none, or a bad one, stops
         assert "no Mac is set" in refused(mac_host)
@@ -726,7 +849,22 @@ def self_test() -> int:
             "no iOS simulator runtime (Xcode > Settings > Components, or xcodebuild -downloadPlatform iOS)",
             "0 GB free in the home folder, 20 GB are needed"]
         os.environ["MOBILE_MAC_MIN_FREE_GB"] = "1"
+        # the Mac's sleep setting is reported as a warning, not a failure
+        os.environ["MOBILE_MAC_AWAKE_MINUTES"] = "30"
+        good = judge({"xcode": "Xcode 27", "runtimes": '{"runtimes":[{"name":"iOS 27.2"}]}', "free_kb": str(100 << 20),
+                      "rsync": "x", "node": "v26", "sleep": "1", "caffeinate": "/usr/bin/caffeinate"})
+        assert good["ok"] and good["sleep_minutes"] == "1" and "sleeps after 1 minute" in good["warnings"][0], good
+        assert judge({"xcode": "Xcode", "runtimes": '{"runtimes":[{"name":"iOS 27.2"}]}', "free_kb": str(100 << 20),
+                      "rsync": "x", "node": "v", "sleep": "0", "caffeinate": "/usr/bin/caffeinate"})["warnings"] == []
+        assert "caffeinate is not on this Mac" in judge({"caffeinate": "none"})["warnings"][-1]
+        assert check(host)["warnings"] and "sleeps after 1 minute" in check(host)["warnings"][0], "from the (fake) pmset"
+        os.environ["MOBILE_MAC_AWAKE_MINUTES"] = "1"
         os.environ["FAKE_SSH_DOWN"] = "1"
+        os.environ["FAKE_SSH_ERR"] = "Connection timed out during banner exchange"
+        assert "sleep is the likely cause" in refused(lambda: check(host), "could not reach"), "a timeout names sleep"
+        os.environ["FAKE_SSH_ERR"] = "Connection refused"
+        assert "likely cause" not in refused(lambda: check(host), "could not reach"), "a refusal is not sleep"
+        os.environ.pop("FAKE_SSH_ERR")
         refused(lambda: check(host), "could not reach")
         try:
             check(host)
@@ -826,6 +964,27 @@ def self_test() -> int:
         refused(lambda: own("BBBBBBBB-0000-0000-0000-000000000002"), "no claim")
         refused(lambda: down(host, "BBBBBBBB-0000-0000-0000-000000000002"), "no claim")
 
+        # the Mac stays awake while a simulator is held: caffeinate with a time limit, no sudo, renewed by each command
+        assert held() == {info["name"]: True}, held()
+        first_pid = (mac_home / BASE / ".awake" / f"{info['name']}.pid").read_text()
+        assert f"caffeinate -i -t {hold_seconds()}" in log.read_text() and hold_seconds() == 60
+        remote(host, make_script(SHOT_BODY, {"UDID": info["udid"]}, hold=info["name"]), binary=True)
+        assert held() == {info["name"]: True}, "one hold per device, renewed"
+        assert (mac_home / BASE / ".awake" / f"{info['name']}.pid").read_text() != first_pid
+        assert subprocess.run(["ps", "-p", first_pid.strip(), "-o", "comm="], capture_output=True, text=True).stdout.strip() == ""
+        refused(lambda: make_script("true", {}, hold="../x"), "no hold is kept")
+        refused(lambda: make_script("true", {}, hold="a b"), "no hold is kept")
+        assert awake(host)["holds"] and any("PreventUserIdleSystemSleep" in x for x in awake(host)["system_assertions"])
+        os.environ["MOBILE_MAC_AWAKE_MINUTES"] = "7"
+        assert hold_seconds() == 420 and hold_seconds(True) == BUILD_HOLD_MINUTES * 60, "the limit is a setting; a build's is longer"
+        os.environ["MOBILE_MAC_AWAKE_MINUTES"] = "1"
+        # a script that holds the Mac only while it runs lets go on success and on failure
+        for body, code in (("true", 0), ("exit 3", 3)):
+            result = subprocess.run(ssh_command(host), input=make_script(body, {}, hold="build-x", scoped=True).encode(),
+                                    capture_output=True)
+            assert result.returncode == code, (body, result.returncode, result.stderr)
+            assert "build-x" not in held(), "a scoped hold never outlives its script"
+
         # build: through the slot, for the simulator by UDID, no signing; the app and its bundle id come back
         (remote_dir / "ios" / "App.xcworkspace").mkdir(parents=True)
         built = build(host, project, info["udid"], "", "", "build", 1)
@@ -833,6 +992,8 @@ def self_test() -> int:
         calls = log.read_text()
         assert f"id={info['udid']}" in calls and "CODE_SIGNING_ALLOWED=NO" in calls and "-derivedDataPath" in calls
         assert "-configuration Release" in calls, "an Expo app builds Release: Debug needs Metro"
+        assert "held-during-build" in calls and not any(k.startswith("build-") for k in held()), "awake during a build only"
+        assert f"caffeinate -i -t {BUILD_HOLD_MINUTES * 60}" in calls
         pods = {"workspace": {"schemes": ["Pods-App", "React", "Yoga", "App", "hermes-engine"]}}
         assert pick_scheme(pods, "", "ios/App.xcworkspace") == "App", "a pods workspace: the app's own scheme"
         refused(lambda: pick_scheme(pods, "", "ios/Other.xcworkspace"), "name the scheme")
@@ -863,8 +1024,10 @@ def self_test() -> int:
         # down: only the claimed simulator, checked by name on the Mac too
         refused(lambda: remote(host, make_script(DOWN_BODY, {"UDID": "BBBBBBBB-0000-0000-0000-000000000002",
                                                               "SIMNAME": "mine"})), "refused")
+        assert held() == {info["name"]: True}
         gone = down(host, info["udid"])
         assert gone["deleted"] == info["name"] and C.all_claims("ios") == []
+        assert held() == {}, "down releases the device's hold"
         assert "xcrun simctl delete AAAAAAAA-0000-0000-0000-000000000001" in log.read_text()
 
         # clean: this worktree's folder only
@@ -889,7 +1052,13 @@ def self_test() -> int:
         swept = cleanup(host, True)
         assert swept["simulators"][0]["deleted"] == owed["name"] and swept["folders"][0]["name"] == again["name"], swept
         assert C.all_claims("ios") == [] and not list(C.runs_dir(FOLDERS).glob("*.json")) and not (mac_home / BASE / again["name"]).exists()
-        assert cleanup(host, True) == {"simulators": [], "folders": []}, "a second run has nothing left to do"
+        assert cleanup(host, True) == {"simulators": [], "folders": [], "awake_holds_released": True}, "nothing left to do"
+        assert held() == {}, "cleanup leaves nothing holding the Mac awake"
+        # a hold left by a lost run: cleanup stops every one
+        remote(host, make_script("awake_hold stray-1 30; awake_hold stray-2 30", {}, hold="lost-run"))
+        assert set(held()) == {"stray-1", "stray-2", "lost-run"} and all(held().values())
+        cleanup(host, True)
+        assert held() == {}, "cleanup stops every hold, whoever left it"
         assert remote(host, make_script(DOWN_BODY, {"UDID": "CCCCCCCC-0000-0000-0000-000000000003", "SIMNAME": "x"})).startswith("gone")
         refused(lambda: remote(host, make_script(DOWN_BODY, {"UDID": "BBBBBBBB-0000-0000-0000-000000000002", "SIMNAME": "mine"})), "refused")
 
@@ -922,6 +1091,7 @@ def main(argv: list) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
     sub.add_parser("list")
+    sub.add_parser("awake")
     sub.add_parser("cleanup").add_argument("--yes", action="store_true")
     for name in ("sync", "deps", "clean"):
         one = sub.add_parser(name)
@@ -980,31 +1150,34 @@ def main(argv: list) -> int:
                            args.configuration))
         elif args.command == "down":
             C.say(down(host, args.udid))
+        elif args.command == "awake":
+            C.say(awake(host))
         elif args.command == "cleanup":
             C.say(cleanup(host, args.yes))
         elif args.command == "clean":
             C.say(clean(host, folder_name(Path(args.project).resolve())))
         elif args.command == "install":
-            own(args.udid)
+            held = own(args.udid)["name"]
             values = {"NAME": folder_name(Path(args.project).resolve()), "UDID": args.udid, "APP": relative_path(args.app)}
-            C.say(remote(host, make_script(INSTALL_BODY, values)).strip())
+            C.say(remote(host, make_script(INSTALL_BODY, values, hold=held)).strip())
         elif args.command == "launch":
-            own(args.udid)
+            held = own(args.udid)["name"]
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,127}", args.bundle):
                 raise C.Stop(f"{args.bundle!r} is not a bundle id")
-            C.say(remote(host, make_script(LAUNCH_BODY, {"UDID": args.udid, "BUNDLE": args.bundle})).strip())
+            C.say(remote(host, make_script(LAUNCH_BODY, {"UDID": args.udid, "BUNDLE": args.bundle}, hold=held)).strip())
         elif args.command == "shot":
-            own(args.udid)
-            data = remote(host, make_script(SHOT_BODY, {"UDID": args.udid}), binary=True)
+            held = own(args.udid)["name"]
+            data = remote(host, make_script(SHOT_BODY, {"UDID": args.udid}, hold=held), binary=True)
             if not data.startswith(b"\x89PNG") and data != b"PNGDATA":
                 raise C.Stop("the simulator gave no picture")
             Path(args.out).write_bytes(data)
             C.say(f"saved {args.out}")
         elif args.command == "logs":
-            own(args.udid)
+            held = own(args.udid)["name"]
             if not re.fullmatch(r"\d+[smhd]", args.since) or not re.fullmatch(r"[A-Za-z0-9_. -]{0,80}", args.process):
                 raise C.Stop("--since is like 5m; --process is a plain process name")
-            text = remote(host, make_script(LOGS_BODY, {"UDID": args.udid, "PROCESS": args.process, "SINCE": args.since}))
+            text = remote(host, make_script(LOGS_BODY, {"UDID": args.udid, "PROCESS": args.process, "SINCE": args.since},
+                                              hold=held))
             if args.out:
                 Path(args.out).write_text(text, encoding="utf-8")
                 C.say(f"saved {args.out}")

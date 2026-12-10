@@ -277,7 +277,7 @@ class Mac(Local):
 
     def __init__(self, udid: str, bundle: str):
         self.I, self.udid, self.package = sibling("mobile-build", "ios"), udid, bundle
-        self.I.own(udid)
+        self.held = self.I.own(udid)["name"]  # every call renews the hold that keeps the Mac awake for this simulator
         self.host = self.I.mac_host()
         self.tool = f"$HOME/{self.I.BASE}/.tools/agent-device-{PINNED}/node_modules/.bin/agent-device"
         self.remote_dir = f"$HOME/{self.I.BASE}/.evidence/{self.I.C.new_run()}"
@@ -290,7 +290,7 @@ class Mac(Local):
         return ["--platform", "ios", "--udid", self.udid]
 
     def script(self, body: str, secret: str = "") -> str:
-        return self.I.make_script(f'mkdir -p "{self.remote_dir}"\n{body}', {"SECRET": secret})
+        return self.I.make_script(f'mkdir -p "{self.remote_dir}"\n{body}', {"SECRET": secret}, hold=self.held)
 
     @staticmethod
     def word(arg: str) -> str:
@@ -324,11 +324,12 @@ class Mac(Local):
     def logs(self) -> str:
         body = ('xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate '
                 '\'messageType == error OR messageType == fault\' || true')
-        return self.I.remote(self.host, self.I.make_script(body, {"UDID": self.udid}), timeout=120)
+        return self.I.remote(self.host, self.I.make_script(body, {"UDID": self.udid}, hold=self.held), timeout=120)
 
     def alive(self) -> bool:
         body = 'xcrun simctl spawn "$UDID" launchctl list | grep -F "UIKitApplication:$BUNDLE" || true'
-        out = self.I.remote(self.host, self.I.make_script(body, {"UDID": self.udid, "BUNDLE": self.package}), timeout=60)
+        out = self.I.remote(self.host, self.I.make_script(body, {"UDID": self.udid, "BUNDLE": self.package}, hold=self.held),
+                            timeout=60)
         return bool(out.strip())
 
     def cleanup(self, folder: Path) -> None:
@@ -823,6 +824,7 @@ def self_test() -> int:
         assert (ios_out / "quote" / "03-tap.png").read_bytes() == b"PNG", "the screenshot came back from the Mac's folder"
         assert (ios_out / "quote" / "03-tap.mp4").is_file() and "03-tap.mp4" in " ".join(verdicts["quote"]["steps"][2]["evidence"])
         assert not list((mac_home / "mobile-builds" / ".evidence").glob("*")), "the Mac's evidence folder is removed"
+        assert (mac_home / "mobile-builds" / ".awake" / "mobrun-bbbbbbbb-phone.pid").is_file(), "the run keeps the Mac awake"
         assert not (mac_home / "$HOME").exists(), "a path under the Mac's home is expanded there, never a folder named $HOME"
         closed = len((home / "calls.log.closed").read_text().split()) - closed_before
         assert closed == len(ios_plan["functions"]) + 1, f"every function and the run closes its session: {closed}"

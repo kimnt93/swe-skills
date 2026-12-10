@@ -63,9 +63,19 @@ $i clean <worktree dir>                  # removes this worktree's folder on the
 
 `down` refuses a UDID without your claim. Other simulators on the Mac are never touched.
 
+## The Mac must stay awake
+
+A Mac that sleeps (the factory setting can be 1 minute idle) drops the connection and stops the simulators. While a run
+holds a simulator, or `deps` or `build` runs, the scripts keep it awake with `caffeinate -i`: the system's own tool, no
+sudo, no setting changed. Each command that names your simulator renews the hold; a hold always has a time limit (30
+minutes after the last command, 120 for a build; `MOBILE_MAC_AWAKE_MINUTES` changes the first), so a lost run never keeps
+the Mac awake for good. `down` ends the simulator's hold and `cleanup --yes` ends every hold; `ios.py awake` shows what is
+held and what the system says. `check` warns about the Mac's sleep setting. It cannot wake a Mac that is already asleep:
+touch it, then run again.
+
 ## When the connection is lost
 
-Exit 255 = ssh could not reach the Mac: stop and say so. What this user made there is still owed, and the claims know
+Exit 255 = ssh could not reach the Mac: stop and say so (a message that says *timed out* usually means it fell asleep). What this user made there is still owed, and the claims know
 it: `ios.py list` shows the simulators and the folders. Once the Mac answers, `ios.py cleanup --yes` shuts down and
 deletes them (one already gone is fine; without `--yes` it only lists, because claims are per user, not per run).
 Do not wait for the Mac: report which steps were done and what is owed.
