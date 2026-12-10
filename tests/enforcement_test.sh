@@ -121,7 +121,7 @@ grep -q "/x/api-contract/scripts/audit_api.py" "$tmp/mk.txt" && grep -q "go-code
   || { cat "$tmp/mk.txt"; fail "verify.mk static gates"; }
 pass "verify.mk: static gates include the contract audit, structcheck and archcheck"
 python3 - "$root" <<'PY' || fail "playbook skills"
-import re, sys
+import os, re, sys
 from pathlib import Path
 root = Path(sys.argv[1]); bad = []
 expected = {"playbook-build", "playbook-plan", "playbook-quick", "playbook-refactor-plan", "playbook-review", "playbook-ship",
@@ -257,13 +257,36 @@ mobile_text = " ".join(" ".join(x.read_text(encoding="utf-8").split()) for name 
 for needle in (f"agent-device@{pin}", "AGENT_DEVICE_NO_UPDATE_NOTIFIER=1", "`--serial` or `--udid`"):
     if needle not in mobile_text:
         bad.append(f"mobile skills: missing {needle!r}")
+# the Mac's alias is private: whatever alias this machine is set to (environment or config.json) is in no tracked text,
+# and the only host a file may set is a placeholder
+import json as _json
+fake_hosts = {"mac-alias", "fake-mac"}
+my_hosts = {os.environ.get("MOBILE_MAC_HOST", "").strip()}
+for conf in [os.environ.get("SWE_CONFIG", "")] + [str(x) for x in Path.home().glob(".config/*/config.json")]:
+    try:
+        my_hosts.add(str(_json.loads(Path(conf).read_text(encoding="utf-8")).get("mobile_mac_host", "")).strip())
+    except (OSError, ValueError, AttributeError):
+        pass
+my_hosts -= fake_hosts | {""}
+scanned = [x for name in ("mobile-build", "mobile-testing") for x in (root / "src/skills" / name).rglob("*")]
+scanned += [x for x in list((root / "docs").rglob("*.md")) + [root / "cli/README.md", root / "CHANGELOG.md", root / "tests/enforcement_test.sh"]]
+for doc in sorted(set(scanned)):
+    if not doc.is_file() or doc.suffix not in (".py", ".md", ".json", ".sh"):
+        continue
+    text = doc.read_text(encoding="utf-8")
+    for alias in sorted(my_hosts):
+        if len(alias) > 2 and alias in text:
+            bad.append(f"{doc.relative_to(root)}: holds the Mac's alias from this machine's setting: it stays outside every repository")
+    for found in re.finditer(r"MOBILE_MAC_HOST[\"']?[=:] ?[\"']?([A-Za-z0-9._-]+)", text):
+        if found.group(1) not in fake_hosts:
+            bad.append(f"{doc.relative_to(root)}: sets MOBILE_MAC_HOST to {found.group(1)!r}: only a placeholder belongs in a file")
 for name in ("mobile-build", "mobile-testing"):
     for doc in sorted((root / "src/skills" / name).rglob("*")):
         if not doc.is_file() or doc.suffix not in (".py", ".md", ".json"):
             continue
         text = doc.read_text(encoding="utf-8")
-        if re.search(r"\bmac-build\b|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\.ts\.net", text.replace("127.0.0.1", "")):
-            bad.append(f"{doc.relative_to(root)}: names a host, an address, a tailnet or an owner: those stay outside every repository")
+        if re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\.ts\.net", text.replace("127.0.0.1", "")):
+            bad.append(f"{doc.relative_to(root)}: names an address or a tailnet: those stay outside every repository")
         for number, line in enumerate(text.splitlines(), 1):
             if doc.suffix == ".py" and re.search(r"simctl [a-z]+ booted|[\"']booted[\"'] *[,)]", line) and "never" not in line and "refus" not in line and "not a simulator UDID" not in line and "own(\"booted\")" not in line and "build(host, project, \"booted\"" not in line:
                 bad.append(f"{doc.relative_to(root)}:{number}: addresses 'booted' instead of one device by id")
