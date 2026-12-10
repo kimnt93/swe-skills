@@ -337,12 +337,19 @@ def data_of(out: str) -> dict:
         return {}
 
 
-def screen_words(text: str) -> str:
-    """The words on the screen, from agent-device's snapshot: what the user sees, in one line."""
+def screen_words(text: str, package: str) -> str:
+    """The words the app shows, from agent-device's JSON snapshot: the labels of the app's own nodes (the status bar and
+    the system are left out), without the id a node shows while its text is empty."""
+    try:
+        nodes = json.loads(text)["data"]["nodes"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    mine = [n for n in nodes if n.get("bundleId") == package] or nodes
     seen = []
-    for found in re.findall(r'"([^"]+)"', text):
-        if found not in seen:
-            seen.append(found)
+    for node in mine:
+        label = str(node.get("label") or "").strip()
+        if label and label != node.get("identifier") and label not in seen:
+            seen.append(label)
     return ", ".join(seen)
 
 
@@ -356,8 +363,8 @@ class Runner:
         return code, out, err
 
     def snapshot_words(self) -> str:
-        code, out, _ = self.ad("snapshot", "-i")
-        return screen_words(out) if code == 0 else ""
+        code, out, _ = self.ad("snapshot", "--json")
+        return screen_words(out, self.package) if code == 0 else ""
 
     def wait_for(self, expect: dict, timeout_ms: int) -> tuple:
         """Wait for every expected result; (all seen, the first problem or '')."""
@@ -466,8 +473,9 @@ class Runner:
                     raise ValueError("ffmpeg is missing")
                 facts, frames = W.key_frames(mp4, folder / f"{stem}-frames", 0, [ms])
                 (folder / f"{stem}.analysis.md").write_text(W.analysis_page(
-                    f"{folder.name}/{stem}", {"verdict": "see the results", "reasons": []},
-                    [(ms, "the expected result was waited for until here")], facts, frames, stem), encoding="utf-8")
+                    f"{folder.name}/{stem}", {"verdict": "see results.json", "reasons": []},
+                    [(ms, "the expected result was waited for until here")], facts, frames, stem).replace(
+                        f"{stem}.webm", f"{stem}.mp4"), encoding="utf-8")
                 found.append(mp4)
                 found += sorted((folder / f"{stem}-frames").glob("*.png"))
             except (ValueError, OSError, subprocess.SubprocessError, SystemExit):
@@ -579,7 +587,7 @@ case "$cmd" in
     what="$1"; target="$2"
     if [ "$what" = text ]; then grep -qF -- "$target" "$state" && echo '{"success":true}' && exit 0; echo '{"success":false}'; exit 1; fi
     exit 1;;
-  snapshot) sed 's/.*/@e1 [text] "&"/' "$state";;
+  snapshot) printf '{"data":{"nodes":[{"label":"12:00","bundleId":"com.android.systemui"}'; while IFS= read -r l; do printf ',{"label":"%s","identifier":"","bundleId":"dev.example.quote"}' "$l"; done < "$state"; printf ']}}\n';;
   screenshot) printf 'PNG' > "$1";;
   record)
     if [ "$1" = start ]; then echo "$2" > "$state.video"; else cp "$FAKE_VIDEO" "$(cat "$state.video")"; fi; echo ok;;
