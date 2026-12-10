@@ -141,7 +141,8 @@ the device it made. iOS runs on a Mac reached over SSH: `scripts/ios.py` reads t
 `$MOBILE_MAC_HOST` or the `mobile_mac_host` key of `config.json` (none set: it stops), checks the Mac, sends only what git
 tracks to one folder per worktree under `~/mobile-builds`, installs dependencies there, builds for a simulator with no
 signing, installs, launches, takes screenshots and logs, copies files back and deletes the simulator it made. Every
-device is addressed by serial or UDID and claimed; no command stops or deletes one it did not make. Heavy builds go
+device is addressed by serial or UDID and claimed; no command stops or deletes one it did not make. After a lost
+connection `ios.py list` names what is still owed on the Mac and `ios.py cleanup --yes` removes it later. Heavy builds go
 through `build-slot`. **Out of scope.** Real devices, signing, store uploads, keychain unlocking. **Files.**
 `scripts/` `android.py`, `ios.py`, `mobile_common.py` (each with `--self-test`), `references/` android, ios-mac.
 
@@ -150,7 +151,8 @@ through `build-slot`. **Out of scope.** Real devices, signing, store uploads, ke
 **What it is.** The sibling of `web-testing` for a phone or tablet app. **Use it when** a mobile app must be tested or
 a change in one proven. **Say.** `/swe:mobile-testing test that a shopper can get a price, on a phone and a tablet`.
 **What happens.** You write web-testing's plan with an `app` and mobile controls (`tap`, `fill`, `key`, `scroll`), then
-`scripts/mobile_test.py` drives the device you own with agent-device (pinned, update check off) once per size. **You
+`scripts/mobile_test.py` drives the device you own with agent-device (pinned, update check off) once per size; on iOS
+the tool runs on the Mac and the screenshots and videos are copied back. **You
 get** per step the input, expected and observed result, a screenshot, for a tap a video from just before it until the
 answer arrived with its key frames and times, app crashes and error logs; dead, broken, slow and crashing functions
 fail. The results and report are web-testing's, so `testkit.py report` merges web and mobile runs. Local and staging
