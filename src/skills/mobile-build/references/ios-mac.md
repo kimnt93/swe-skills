@@ -11,7 +11,8 @@ $i check                                 # reachable, Xcode, an iOS runtime, 20 
 ```
 
 `check` failing means **stop and say what is missing** (exit 255 = ssh could not connect: say so, do not repair it).
-Real devices and signing are out of scope: simulator builds need none (`CODE_SIGNING_ALLOWED=NO`).
+Real devices and signing for a store are out of scope: a simulator build is signed ad hoc (`CODE_SIGN_IDENTITY=-`, no account or
+certificate). That matters: an unsigned simulator app has no entitlements, and the Keychain, so a secure store, refuses it.
 
 ## Send the project, install dependencies
 

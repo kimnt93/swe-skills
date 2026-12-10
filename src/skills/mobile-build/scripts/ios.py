@@ -438,14 +438,17 @@ acquire_slot
 mkdir -p "$DIR/.logs"
 log="$DIR/.logs/$ACTION-$STAMP.log"
 if [ "$KIND" = workspace ]; then target="-workspace"; else target="-project"; fi
+# ad-hoc signing ("-"): no account, no certificate; the simulator needs the entitlements it embeds (the Keychain, so a
+# secure store, refuses an unsigned app)
+SIGN="CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES"
 set +e
 if [ "$ACTION" = test ]; then
   mkdir -p "$DIR/.results"
   xcodebuild "$target" "$ITEM" -scheme "$SCHEME" -configuration "$CONFIG" -destination "platform=iOS Simulator,id=$UDID" \\
-    -derivedDataPath "$DIR/.derived" -resultBundlePath "$DIR/.results/$STAMP.xcresult" CODE_SIGNING_ALLOWED=NO test > "$log" 2>&1
+    -derivedDataPath "$DIR/.derived" -resultBundlePath "$DIR/.results/$STAMP.xcresult" $SIGN test > "$log" 2>&1
 else
   xcodebuild "$target" "$ITEM" -scheme "$SCHEME" -configuration "$CONFIG" -destination "platform=iOS Simulator,id=$UDID" \\
-    -derivedDataPath "$DIR/.derived" CODE_SIGNING_ALLOWED=NO build > "$log" 2>&1
+    -derivedDataPath "$DIR/.derived" $SIGN build > "$log" 2>&1
 fi
 code=$?
 set -e
@@ -985,12 +988,12 @@ def self_test() -> int:
             assert result.returncode == code, (body, result.returncode, result.stderr)
             assert "build-x" not in held(), "a scoped hold never outlives its script"
 
-        # build: through the slot, for the simulator by UDID, no signing; the app and its bundle id come back
+        # build: through the slot, for the simulator by UDID, signed ad hoc (no account); the app and its bundle id come back
         (remote_dir / "ios" / "App.xcworkspace").mkdir(parents=True)
         built = build(host, project, info["udid"], "", "", "build", 1)
         assert built["scheme"] == "App" and built["bundle"] == "dev.example.app" and built["app"].endswith("App.app"), built
         calls = log.read_text()
-        assert f"id={info['udid']}" in calls and "CODE_SIGNING_ALLOWED=NO" in calls and "-derivedDataPath" in calls
+        assert f"id={info['udid']}" in calls and "CODE_SIGN_IDENTITY=-" in calls and "CODE_SIGNING_ALLOWED=YES" in calls and "CODE_SIGNING_ALLOWED=NO" not in calls and "-derivedDataPath" in calls
         assert "-configuration Release" in calls, "an Expo app builds Release: Debug needs Metro"
         assert "held-during-build" in calls and not any(k.startswith("build-") for k in held()), "awake during a build only"
         assert f"caffeinate -i -t {BUILD_HOLD_MINUTES * 60}" in calls
