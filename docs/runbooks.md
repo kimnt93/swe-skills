@@ -120,7 +120,10 @@ named outside every repository. Android needs nothing from you except the SDK on
    Mac's PATH when a tool lives somewhere unusual.
 4. Everything the skill writes on the Mac is under `~/mobile-builds` (one folder per worktree, the pinned test tool in
    `.tools`, build slots in `.slots`). Remove that folder to remove every trace.
-5. A lost connection leaves a run's simulators and folders on the Mac. They are in the claims: `ios.py list` names them
+5. The Mac's own sleep setting (`pmset -g`, often 1 minute idle) is not changed: a run keeps it awake with `caffeinate`
+   (time-limited, no sudo) while it holds a simulator or builds; `ios.py check` warns about the setting, `ios.py awake`
+   shows the holds. A Mac that is already asleep must be woken by hand.
+6. A lost connection leaves a run's simulators and folders on the Mac. They are in the claims: `ios.py list` names them
    and, once the Mac answers, `ios.py cleanup --yes` deletes them (without `--yes` it only lists).
 
 ### Verify
