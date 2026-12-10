@@ -3,9 +3,9 @@
 
     android.py sdk
     android.py boot --kind phone|tablet [--api android-36] [--ram-mb 2048]     make and boot YOUR device; prints it
-    android.py build <project dir> [--abi x86_64] [--task assembleDebug]       Expo, React Native or plain Gradle
+    android.py build <project dir> [--abi x86_64] [--task assembleRelease]    Expo, React Native or plain Gradle
     android.py install --serial S <apk>            android.py launch --serial S <package> [--activity A]
-    android.py shot --serial S <out.png>           android.py logs --serial S [--lines 200] [--level E] [--out F]
+    android.py shot --serial S <out.png>           android.py logs --serial S [--package P] [--lines 200] [--level E] [--out F]
     android.py down --serial S                     stop it and delete the virtual device this run made
     android.py list                                the devices this skill made and whether they run
     android.py --self-test
@@ -305,6 +305,7 @@ def build(project: Path, abi: str, task: str) -> dict:
     sdk = find_sdk()
     project = project.resolve()
     kind = project_kind(project)
+    task = task or ("assembleDebug" if kind == "gradle" else "assembleRelease")
     env = {"ANDROID_HOME": sdk["root"], "CI": "1"}
     gradle_dir = project
     if kind != "gradle":
@@ -315,10 +316,11 @@ def build(project: Path, abi: str, task: str) -> dict:
         gradle_dir = project / "android"
     flags = [f"-PreactNativeArchitectures={abi}"] if kind != "gradle" else []
     run_build(["./gradlew", task, *flags, "--max-workers=6"], gradle_dir, env)
-    found = sorted((gradle_dir).rglob("build/outputs/apk/debug/*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+    variant = task.removeprefix("assemble")[:1].lower() + task.removeprefix("assemble")[1:] or "debug"
+    found = sorted((gradle_dir).rglob(f"build/outputs/apk/{variant}/*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
     found = [p for p in found if "androidTest" not in p.name]
     if not found:
-        raise C.Stop(f"the build finished but there is no apk under {gradle_dir}/**/build/outputs/apk/debug")
+        raise C.Stop(f"the build finished but there is no apk under {gradle_dir}/**/build/outputs/apk/{variant}")
     return {"kind": kind, "apk": str(found[0])}
 
 
@@ -518,7 +520,8 @@ def main(argv: list) -> int:
     one = sub.add_parser("build")
     one.add_argument("project")
     one.add_argument("--abi", default="x86_64")
-    one.add_argument("--task", default="assembleDebug")
+    one.add_argument("--task", default="", help="default: assembleRelease for Expo and React Native (a debug apk loads its "
+                     "JS from Metro; the release one carries it, signed with the debug key), assembleDebug for plain Gradle")
     for name in ("install", "launch", "shot", "logs", "down"):
         one = sub.add_parser(name)
         one.add_argument("--serial", required=True)
@@ -532,6 +535,7 @@ def main(argv: list) -> int:
         if name == "logs":
             one.add_argument("--lines", type=int, default=200)
             one.add_argument("--level", default="E", choices=list("VDIWEF"))
+            one.add_argument("--package", default="", help="only the lines of this app's process")
             one.add_argument("--out")
     args = parser.parse_args(argv)
     try:
@@ -565,7 +569,13 @@ def main(argv: list) -> int:
                 Path(args.out).write_bytes(data)
                 C.say(f"saved {args.out}")
             elif args.command == "logs":
-                text = adb(sdk, claim["serial"], "logcat", "-d", "-t", str(args.lines), f"*:{args.level}")
+                only = []
+                if args.package:
+                    pid = adb(sdk, claim["serial"], "shell", "pidof", "-s", args.package, check=False).strip()
+                    if not pid.isdigit():
+                        raise C.Stop(f"{args.package} is not running on {claim['serial']}: no process, so a crash or never started")
+                    only = [f"--pid={pid}"]
+                text = adb(sdk, claim["serial"], "logcat", "-d", "-t", str(args.lines), *only, f"*:{args.level}")
                 if args.out:
                     Path(args.out).write_text(text, encoding="utf-8")
                     C.say(f"saved {args.out}")
