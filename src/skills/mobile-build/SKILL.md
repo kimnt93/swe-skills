@@ -9,7 +9,7 @@ metadata:
 # Mobile build
 
 From a checkout to the app running on a virtual device that **only this run uses**. Developer: to see a change work.
-Tester: before [mobile-testing](../mobile-testing/SKILL.md).
+Tester: before [mobile-testing](../mobile-testing/SKILL.md). To write the app: [mobile-code](../mobile-code/SKILL.md).
 
 | Need | Read |
 |---|---|

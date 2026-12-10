@@ -22,7 +22,7 @@ Follow what an existing repo already uses. For new code, pick by the job:
 | a hot path: tight loops, numeric kernels, parsers, anything Python or Go is too slow for; Rust cores for Python packages | **Rust** | `rust-code` |
 | a web app with server rendering, SEO, or server-side data fetching | **Next.js** (App Router, TypeScript) | `ts-code` (its `nextjs` reference) |
 | a dashboard or internal tool as a single-page app | **Vite + React + TypeScript** | `ts-code` (its `vite-react` reference) |
-| a phone or tablet app (Expo or React Native; Android and iOS) | **React Native + TypeScript** | `ts-code`, with `mobile-build` and `mobile-testing` |
+| a phone or tablet app (Expo or React Native; Android and iOS) | **Expo (React Native) + TypeScript** | `mobile-code`, with `mobile-build` and `mobile-testing` |
 | a design: screens, a flow or a design system to settle before the real UI is built | **React + TypeScript + CSS (Vite) on mock data** | `ui-design`, with `mock-data` and `design-handoff` |
 
 Serve a Python model behind a Go API, or from a small Litestar service when the model must run in

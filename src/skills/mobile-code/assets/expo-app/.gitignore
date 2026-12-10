@@ -1,0 +1,8 @@
+node_modules/
+.expo/
+dist/
+# prebuild writes these from app.json and the config plugins: never edit or commit them (see references/native.md)
+/android/
+/ios/
+expo-env.d.ts
+.env*.local

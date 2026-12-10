@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# frontend_test: the ts-code templates and the ui-design template install from their lockfiles, typecheck, lint, pass
-# their unit tests and build for production; the design also passes the static handoff check. Each runs in a scratch
+# frontend_test: the ts-code templates, the mobile-code Expo template and the ui-design template install from their
+# lockfiles, typecheck, lint, pass their unit tests and build for production (the phone app: bundle for Android and iOS); the design also passes the static handoff check. Each runs in a scratch
 # copy: nothing lands in src/.
 #
-#   tests/frontend_test.sh            npm ci, typecheck, lint, test, build (all three templates)
+#   tests/frontend_test.sh            npm ci, typecheck, lint, test, build or export (all four templates)
 #   tests/frontend_test.sh --e2e      also Playwright against the production build (installs chromium once); for the
 #                                     design, every state at every width, its flows and the full handoff check
 #   tests/frontend_test.sh --docker   also build the deployment-setup images for both ts-code templates
@@ -38,6 +38,17 @@ for app in vite-react nextjs; do
   pass "$app: npm ci, typecheck, lint, test, build$([ "$e2e" = yes ] && echo ', playwright')"
   cd "$root"
 done
+
+# the phone app (Expo): its own check is typecheck, lint, jest-expo tests, and an export that bundles it for Android and iOS
+cp -r "$root/src/skills/mobile-code/assets/expo-app" "$tmp/expo-app"
+cd "$tmp/expo-app"
+npm ci --no-audit --no-fund >"$tmp/expo-app.install.log" 2>&1 || { tail -20 "$tmp/expo-app.install.log"; fail "expo-app: npm ci"; }
+for step in typecheck lint test export; do
+  npm run -s "$step" >"$tmp/expo-app.$step.log" 2>&1 || { tail -30 "$tmp/expo-app.$step.log"; fail "expo-app: npm run $step"; }
+done
+if [ -d android ] || [ -d ios ]; then fail "expo-app: a check wrote android/ or ios/ into the template (they are generated and ignored)"; fi
+pass "expo-app: npm ci, typecheck, lint, test, export (Android and iOS bundles)"
+cd "$root"
 
 # a build must not rewrite the template's tsconfig (Next.js does when keys are missing)
 for app in vite-react nextjs; do
