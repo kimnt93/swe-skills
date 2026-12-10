@@ -48,7 +48,8 @@ $i logs    --udid <UDID> --since 5m --process <name>  # error and fault lines
 $i pull    --project <worktree dir> .logs/<file> --out ~/evidence/mac   # a file or folder from the project folder
 ```
 
-- A scheme or workspace that is not unambiguous is a stop that lists the choices: name it.
+- A workspace or scheme that is not unambiguous is a stop that lists the choices: name it. A CocoaPods workspace lists a
+  scheme for every pod: the app's own scheme (the workspace's name) is picked.
 - Expo and React Native build **Release** by default (Debug needs Metro and shows nothing without it); `--configuration`
   overrides. `--action test` runs `xcodebuild test` with a result bundle you can `pull`.
 - Derived data is in the project folder (`.derived`), so builds of two worktrees do not mix.
@@ -61,3 +62,10 @@ $i clean <worktree dir>                  # removes this worktree's folder on the
 ```
 
 `down` refuses a UDID without your claim. Other simulators on the Mac are never touched.
+
+## When the connection is lost
+
+Exit 255 = ssh could not reach the Mac: stop and say so. What this user made there is still owed, and the claims know
+it: `ios.py list` shows the simulators and the folders. Once the Mac answers, `ios.py cleanup --yes` shuts down and
+deletes them (one already gone is fine; without `--yes` it only lists, because claims are per user, not per run).
+Do not wait for the Mac: report which steps were done and what is owed.

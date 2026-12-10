@@ -41,6 +41,8 @@ unusual place. A Mac that does not answer is a stop, not something to fix.
 2. Follow its reference. Keep logs and evidence outside every repository.
 3. Look at what you built: the screenshot, opened. A blank screen is a failed build, even with exit code 0.
 4. Shut down and delete your devices; for iOS also `ios.py clean` the folder of the worktree on the Mac.
+5. **Connection lost (exit 255)?** Stop and say so. Still owed on the Mac: your simulators and your folders; `ios.py list`
+   names them from the claims, and when the Mac answers again `ios.py cleanup --yes` deletes them (without `--yes` it only lists).
 
 ## Out of scope
 

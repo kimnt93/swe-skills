@@ -120,6 +120,8 @@ named outside every repository. Android needs nothing from you except the SDK on
    Mac's PATH when a tool lives somewhere unusual.
 4. Everything the skill writes on the Mac is under `~/mobile-builds` (one folder per worktree, the pinned test tool in
    `.tools`, build slots in `.slots`). Remove that folder to remove every trace.
+5. A lost connection leaves a run's simulators and folders on the Mac. They are in the claims: `ios.py list` names them
+   and, once the Mac answers, `ios.py cleanup --yes` deletes them (without `--yes` it only lists).
 
 ### Verify
 

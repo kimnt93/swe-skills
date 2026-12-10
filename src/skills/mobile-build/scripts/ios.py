@@ -7,6 +7,8 @@
     ios.py device --kind phone|tablet                  make and boot YOUR simulator; prints its UDID
     ios.py build [<project dir>] --udid U [--scheme S] [--workspace W] [--action build|test]
     ios.py install|launch|shot|logs|pull|down|clean ...      (see --help of each)
+    ios.py list                                        what this run made on the Mac and still owes: simulators, folders
+    ios.py cleanup [--yes]                             delete all of it from the claims (after a lost connection, later)
     ios.py --self-test
 
 The Mac is an SSH host alias named OUTSIDE every repository: $MOBILE_MAC_HOST, else the 'mobile_mac_host' key of the
@@ -120,7 +122,8 @@ def remote(host: str, script: str, timeout: int = 600, binary: bool = False, che
     run = subprocess.run(ssh_command(host), input=script.encode(), capture_output=True, timeout=timeout)
     if run.returncode == 255:
         raise C.Stop(f"ssh could not reach the Mac '{host}': {run.stderr.decode(errors='replace').strip()[-300:]}. "
-                     f"Stop and say so: this skill does not fix SSH.", 255)
+                     f"Stop and say so: this skill does not fix SSH. What this run made there is still owed: `ios.py list` names "
+                     f"it, `ios.py cleanup` removes it once the Mac answers.", 255)
     if check and run.returncode:
         message = (run.stderr + b"\n" + run.stdout[-2000:]).decode(errors="replace").strip()[-1500:]
         raise C.Stop(f"the Mac's script exited {run.returncode}: {message}", 2 if run.returncode < 64 else run.returncode)
@@ -260,6 +263,9 @@ def rsync_command(host: str, listing: Path, project: Path, name: str) -> list:
             "--", "./", f"{host}:{BASE}/{name}/"]
 
 
+FOLDERS = "ios-folders"  # the claims of the folders sync made on the Mac, beside the claims of the simulators
+
+
 def sync(host: str, project: Path) -> dict:
     project = project.resolve()
     name = folder_name(project)
@@ -279,6 +285,7 @@ def sync(host: str, project: Path) -> dict:
     delim = "MANIFEST_" + secrets.token_hex(8).upper()
     manifest = "\n".join(files)
     done = remote(host, make_script(FINISH_BODY.replace("@DELIM@", delim).replace("@MANIFEST@", manifest), {"NAME": name}), timeout=300)
+    (C.runs_dir(FOLDERS) / f"{name}.json").write_text(json.dumps({"name": name, "project": str(project)}), encoding="utf-8")
     return {"folder": f"~/{BASE}/{name}", "name": name, "files": len(files), "skipped": skipped, "note": done.strip()}
 
 
@@ -388,16 +395,22 @@ def pick_item(found: list, wanted: str) -> tuple:
     return ("workspace" if pool[0].endswith(".xcworkspace") else "project"), pool[0]
 
 
-def pick_scheme(listing: dict, wanted: str) -> str:
+def pick_scheme(listing: dict, wanted: str, item: str = "") -> str:
+    """The named scheme; else the only one; else the app's own, which carries the name of its workspace or project.
+
+    A CocoaPods workspace lists a scheme for every pod beside the app's, so the count alone cannot pick it."""
     inner = listing.get("workspace") or listing.get("project") or {}
     schemes = [s for s in inner.get("schemes", []) if not s.startswith("Pods-")]
     if wanted:
         if wanted not in schemes:
             raise C.Stop(f"scheme {wanted!r} not found; schemes: {', '.join(schemes)}")
         return wanted
-    if len(schemes) != 1:
-        raise C.Stop(f"name the scheme with --scheme; schemes: {', '.join(schemes)}")
-    return schemes[0]
+    stem = Path(item).name.rsplit(".", 1)[0] if item else ""
+    if len(schemes) == 1:
+        return schemes[0]
+    if stem and stem in schemes:
+        return stem
+    raise C.Stop(f"name the scheme with --scheme; schemes: {', '.join(schemes)}")
 
 
 def default_configuration(project: Path) -> str:
@@ -420,7 +433,7 @@ def build(host: str, project: Path, udid: str, scheme: str, workspace: str, acti
     found = remote(host, make_script(FIND_BODY, {"NAME": name}), timeout=120).splitlines()
     kind, item = pick_item(found, workspace)
     listing = json.loads(remote(host, make_script(LIST_BODY, {"NAME": name, "KIND": kind, "ITEM": item}), timeout=300))
-    chosen = pick_scheme(listing, scheme)
+    chosen = pick_scheme(listing, scheme, item)
     stamp = secrets.token_hex(4)
     values = {"NAME": name, "KIND": kind, "ITEM": item, "SCHEME": chosen, "UDID": udid, "ACTION": action, "STAMP": stamp,
               "CONFIG": configuration,
@@ -446,6 +459,9 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 echo "booted=$udid"
 """
 DOWN_BODY = """
+if ! xcrun simctl list devices | grep -F -- "($UDID)" >/dev/null; then
+  echo "gone $UDID"; exit 0
+fi
 if ! xcrun simctl list devices | grep -F -- "$SIMNAME ($UDID)" >/dev/null; then
   echo "refused: $UDID is not the simulator $SIMNAME" >&2; exit 64
 fi
@@ -522,6 +538,35 @@ def down(host: str, udid: str) -> dict:
     remote(host, make_script(DOWN_BODY, {"UDID": udid, "SIMNAME": mine["name"]}), timeout=120)
     C.release("ios", mine["name"])
     return {"deleted": mine["name"], "udid": udid}
+
+
+def clean(host: str, name: str) -> str:
+    """Remove one folder this skill made on the Mac, and its claim."""
+    out = remote(host, make_script(CLEAN_BODY, {"NAME": name})).strip()
+    (C.runs_dir(FOLDERS) / f"{name}.json").unlink(missing_ok=True)
+    return out
+
+
+def cleanup(host: str, yes: bool) -> dict:
+    """What this user owes the Mac, from the claims: every simulator made and every folder sent. Safe to run again.
+    Claims are per user, not per run: without `yes` it only lists, so a run never deletes what another run still uses."""
+    if not yes:
+        return {"would_delete": {"simulators": [c.get("name") for c in C.all_claims("ios")],
+                                 "folders": [p.stem for p in sorted(C.runs_dir(FOLDERS).glob("*.json"))]},
+                "note": "nothing deleted: add --yes when no other run of this user uses the Mac, or use down --udid and "
+                        "clean <dir> for your own"}
+    done = {"simulators": [], "folders": []}
+    for mine in C.all_claims("ios"):
+        done["simulators"].append(down(host, mine["udid"]) if mine.get("udid") else release_unfinished(mine))
+    for path in sorted(C.runs_dir(FOLDERS).glob("*.json")):
+        done["folders"].append({"name": path.stem, "result": clean(host, path.stem)})
+    return done
+
+
+def release_unfinished(mine: dict) -> dict:
+    """A claim written before its simulator got a UDID: nothing was made on the Mac, so only the claim goes."""
+    C.release("ios", mine["name"])
+    return {"released": mine["name"], "note": "no simulator was made"}
 
 
 INSTALL_BODY = GUARD + """
@@ -788,6 +833,9 @@ def self_test() -> int:
         calls = log.read_text()
         assert f"id={info['udid']}" in calls and "CODE_SIGNING_ALLOWED=NO" in calls and "-derivedDataPath" in calls
         assert "-configuration Release" in calls, "an Expo app builds Release: Debug needs Metro"
+        pods = {"workspace": {"schemes": ["Pods-App", "React", "Yoga", "App", "hermes-engine"]}}
+        assert pick_scheme(pods, "", "ios/App.xcworkspace") == "App", "a pods workspace: the app's own scheme"
+        refused(lambda: pick_scheme(pods, "", "ios/Other.xcworkspace"), "name the scheme")
         refused(lambda: build(host, project, "booted", "", "", "build", 1), "not a simulator UDID")
         refused(lambda: build(host, project, info["udid"], "Nope", "", "build", 1), "not found")
         tested = build(host, project, info["udid"], "App", "ios/App.xcworkspace", "test", 1)
@@ -823,6 +871,28 @@ def self_test() -> int:
         assert "removed" in remote(host, make_script(CLEAN_BODY, {"NAME": folder_name(project)}))
         assert not remote_dir.exists() and victim.exists() and (mac_home / BASE / folder_name(other)).exists() is False
 
+        # a lost connection: what is owed stays in the claims, and cleanup removes it later; already gone is fine
+        owed = device(host, "phone", "", "")
+        again = sync(host, project)
+        assert C.all_claims("ios") and (C.runs_dir(FOLDERS) / f"{again['name']}.json").is_file()
+        os.environ["FAKE_SSH_DOWN"] = "1"
+        try:
+            down(host, owed["udid"])
+            raise AssertionError("a lost connection must stop")
+        except C.Stop as why:
+            assert why.code == 255 and "still owed" in str(why) and "cleanup" in str(why), why
+        os.environ.pop("FAKE_SSH_DOWN")
+        assert C.all_claims("ios") and (C.runs_dir(FOLDERS) / f"{again['name']}.json").is_file(), "claims survive the loss"
+        dry = cleanup(host, False)
+        assert dry["would_delete"]["simulators"] == [owed["name"]] and dry["would_delete"]["folders"] == [again["name"]]
+        assert C.all_claims("ios"), "without --yes nothing is deleted"
+        swept = cleanup(host, True)
+        assert swept["simulators"][0]["deleted"] == owed["name"] and swept["folders"][0]["name"] == again["name"], swept
+        assert C.all_claims("ios") == [] and not list(C.runs_dir(FOLDERS).glob("*.json")) and not (mac_home / BASE / again["name"]).exists()
+        assert cleanup(host, True) == {"simulators": [], "folders": []}, "a second run has nothing left to do"
+        assert remote(host, make_script(DOWN_BODY, {"UDID": "CCCCCCCC-0000-0000-0000-000000000003", "SIMNAME": "x"})).startswith("gone")
+        refused(lambda: remote(host, make_script(DOWN_BODY, {"UDID": "BBBBBBBB-0000-0000-0000-000000000002", "SIMNAME": "mine"})), "refused")
+
         # nothing ever addresses "booted" and every host on every command line is the one alias
         calls = log.read_text()
         assert " booted " not in calls and "booted booted" not in calls
@@ -852,6 +922,7 @@ def main(argv: list) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
     sub.add_parser("list")
+    sub.add_parser("cleanup").add_argument("--yes", action="store_true")
     for name in ("sync", "deps", "clean"):
         one = sub.add_parser(name)
         one.add_argument("project", nargs="?", default=".")
@@ -890,7 +961,8 @@ def main(argv: list) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "list":
-            C.say(C.all_claims("ios") or "no simulator made by this skill")
+            C.say({"simulators": C.all_claims("ios"),
+                   "folders": [p.stem for p in sorted(C.runs_dir(FOLDERS).glob("*.json"))]})
             return 0
         host = mac_host()
         if args.command == "check":
@@ -908,8 +980,10 @@ def main(argv: list) -> int:
                            args.configuration))
         elif args.command == "down":
             C.say(down(host, args.udid))
+        elif args.command == "cleanup":
+            C.say(cleanup(host, args.yes))
         elif args.command == "clean":
-            C.say(remote(host, make_script(CLEAN_BODY, {"NAME": folder_name(Path(args.project).resolve())})).strip())
+            C.say(clean(host, folder_name(Path(args.project).resolve())))
         elif args.command == "install":
             own(args.udid)
             values = {"NAME": folder_name(Path(args.project).resolve()), "UDID": args.udid, "APP": relative_path(args.app)}
