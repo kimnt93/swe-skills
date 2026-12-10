@@ -60,7 +60,12 @@ State the ones that matter for your run:
 - Each function starts with `pm clear` on Android. iOS has no clear: the app is relaunched and keeps its stored data.
 - No network timing, no biometrics, no push, no camera. Only the app's own crashes and JavaScript errors are judged
   from the device log; other error lines are kept in `NN-<action>.log` and are not a verdict.
-- The iOS run is proven only as far as `mobile-build` says; its tool runs on the Mac.
+- iOS runs on the Mac: agent-device runs there (a pinned copy in the build folder, `mobile_test.py tool-install`) and each
+  screenshot and video is copied back. Every call crosses the link, so an iOS answer time includes it: set `max_ms` from
+  the requirement and say so.
+- On iOS the keyboard can cover a control, and the Apple runner cannot dismiss it: a tap that finds its control covered
+  presses the return key once (as a person does), then taps; the time counts from that tap.
+- A run closes its agent-device session even when it breaks; a session left open would hold the device.
 
 ## One good, one bad
 
