@@ -55,6 +55,7 @@ script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` 
 | Python with native code | `pip install .` or `uv build` of a package that compiles, `python -m build` | pure-Python installs, `pytest`, `ruff` |
 | Java/Kotlin | `./gradlew assemble testClasses --max-workers=6`, `mvn -T 6 test-compile` | then `./gradlew test`, `mvn surefire:test` |
 | Containers | `docker build -t <image> .` | `docker run` |
+| Mobile apps | `./gradlew assembleRelease` (Expo, React Native), `expo prebuild`, the first `npm install` of an app; `mobile-build` does it for you | `adb`, a virtual device, `mobile-testing` runs |
 
 Any other heavy build works the same way. A slot limits how many builds start, not their CPU use: the wrapper sets
 `CARGO_BUILD_JOBS`, `CMAKE_BUILD_PARALLEL_LEVEL` and Go's `-p` (in `GOFLAGS`) to `SWE_BUILD_SLOT_JOBS` (6) when you

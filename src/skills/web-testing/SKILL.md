@@ -1,6 +1,6 @@
 ---
 name: web-testing
-description: "Test a web app as a real user does: drive a real browser with agent-browser (snapshot, act on a ref, snapshot again), click and type with realistic inputs, and record for every step the input, the expected result and the observed output, with screenshots, a video of each click until the answer arrived with its frames, and the time, console errors and failed requests. Fails broken, slow and dead functions. Production and runs to repeat unchanged go through the scripted Playwright runner, which holds every risky step until the owner approves it. Use when asked to test, QA or check a web app or UI in a browser, or to get evidence of a UI bug. For an API or a command-line tool use api-cli-testing; for a whole test run with a report use playbook-test."
+description: "Test a web app as a real user does: drive a real browser with agent-browser (snapshot, act on a ref, snapshot again), click and type with realistic inputs, and record for every step the input, the expected result and the observed output, with screenshots, a video of each click until the answer arrived with its frames, and the time, console errors and failed requests. Fails broken, slow and dead functions. Production and runs to repeat unchanged go through the scripted Playwright runner, which holds every risky step until the owner approves it. Use when asked to test, QA or check a web app or UI in a browser, or to get evidence of a UI bug. For an API or a command-line tool use api-cli-testing; for a phone or tablet app use mobile-testing; for a whole test run with a report use playbook-test."
 metadata:
   group: process
   summary: "Test a web app as a user: real clicks, screenshots, a video per click, pass or fail with evidence"
@@ -8,7 +8,8 @@ metadata:
 
 # Web testing
 
-Test what a user sees: a real browser, real mouse and keyboard events, and evidence another agent can check.
+Test what a user sees: a real browser, real mouse and keyboard events, and evidence another agent can check. A phone or
+tablet app is [mobile-testing](../mobile-testing/SKILL.md): the same plan, verdicts and report, on a virtual device.
 
 **First read [safety](references/safety.md).** It limits what you may test and do; the scripts enforce most of it.
 

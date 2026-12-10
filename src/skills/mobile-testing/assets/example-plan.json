@@ -1,0 +1,27 @@
+{
+  "environment": "local",
+  "app": {"android": "dev.example.quoteshop", "ios": "dev.example.quoteshop"},
+  "devices": ["phone", "tablet"],
+  "functions": [
+    {
+      "id": "quote",
+      "name": "A shopper asks the price of three items",
+      "steps": [
+        {"action": "launch", "max_ms": 20000, "expect": {"text": "Quote shop"}},
+        {"action": "fill", "on": {"id": "quantity"}, "value": "3"},
+        {"action": "tap", "on": {"role": "button", "label": "Get quote"}, "max_ms": 1500,
+         "expected": "The total is 3 x 9.99", "expect": {"text": "Total: 29.97"}}
+      ]
+    },
+    {
+      "id": "sign-in",
+      "name": "A shopper signs in with a test account",
+      "steps": [
+        {"action": "launch", "max_ms": 20000, "expect": {"text": "Sign in"}},
+        {"action": "fill", "on": {"id": "email"}, "env": "SHOP_TEST_USER"},
+        {"action": "fill", "on": {"id": "password"}, "secret": "SHOP_TEST_PASSWORD"},
+        {"action": "tap", "on": {"role": "button", "label": "Sign in"}, "expect": {"text": "Your orders"}}
+      ]
+    }
+  ]
+}

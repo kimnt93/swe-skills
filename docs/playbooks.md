@@ -111,7 +111,8 @@ and creates no duplicate ([bundle format](../src/skills/playbook-refactor-plan/r
 **Test** changes nothing. The tester writes the expected result of every step before running, then uses the software as
 its user does: a web app in a real browser, with a screenshot per step and a video of every click until the answer
 arrived ([web-testing](../src/skills/web-testing/SKILL.md)); an API or a command-line tool with real inputs
-([api-cli-testing](../src/skills/api-cli-testing/SKILL.md)). Every failure is run again. The report is short: pass or
+([api-cli-testing](../src/skills/api-cli-testing/SKILL.md)); a phone or tablet app on a virtual device it builds with
+[mobile-build](../src/skills/mobile-build/SKILL.md), at phone and tablet sizes ([mobile-testing](../src/skills/mobile-testing/SKILL.md)). Every failure is run again. The report is short: pass or
 fail per function, the evidence paths and bugs ready to file; issues are filed only when the request asked. It follows
 the [safety rules of a test run](../src/skills/web-testing/references/safety.md): only the allowed target and accounts,
 nothing on production that spends money, trades, deletes or messages real people without explicit approval,

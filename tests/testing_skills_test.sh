@@ -110,6 +110,26 @@ verdicts "$tmp/io-prod/results.json" api-quote=PASS api-me=PASS "api-coupon=NOT 
 grep -q '^GET /api/quote' "$tmp/hits" && ! grep -qv '^GET ' "$tmp/hits" || { cat "$tmp/hits"; fail "production: a changing request reached the server"; }
 pass "safety: on production no changing request reaches the server without approval (checked in the server's log)"
 
+# 1b. mobile: the example plan is valid and refuses what it must (the runner's own self-test runs in enforcement_test.sh)
+python3 - "$skills/mobile-testing/assets/example-plan.json" "$skills/mobile-testing/scripts/mobile_test.py" <<'PYEOF' || fail "mobile plan"
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("mobile_test", sys.argv[2])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+plan = json.load(open(sys.argv[1]))
+module.check_mobile_plan(plan)
+for change, words in ((lambda p: p.update(environment="production"), "production"), (lambda p: p.update(target="http://127.0.0.1/"), "no target")):
+    broken = json.loads(json.dumps(plan))
+    change(broken)
+    try:
+        module.check_mobile_plan(broken)
+    except module.K.Refused as why:
+        assert words in str(why), why
+    else:
+        raise SystemExit(f"a mobile plan with {words} must be refused")
+PYEOF
+pass "mobile: the example plan is valid; production and a web target are refused"
+
 if [ "$browser" = no ]; then
   echo "SKIP web runner in a real browser: run with --browser"
   echo "all passed"

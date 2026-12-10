@@ -1,0 +1,63 @@
+# iOS on a Mac over SSH
+
+Scripts: `<this skill>/scripts/ios.py`. Set the Mac first ([SKILL](../SKILL.md#the-mac-setting)). It runs only the
+mobile steps below, each as a script sent to `/bin/sh -s` on the Mac with its own PATH (Homebrew's folders first): the Mac's
+login shell (zsh, fish, bash) never parses it, and values with spaces or quotes arrive as one word. Everything lives
+under `~/mobile-builds` on the Mac; a folder outside it is refused.
+
+```bash
+i="python3 <this skill>/scripts/ios.py"
+$i check                                 # reachable, Xcode, an iOS runtime, 20 GB free, node, rsync: exit 5 = it cannot do the job
+```
+
+`check` failing means **stop and say what is missing** (exit 255 = ssh could not connect: say so, do not repair it).
+Real devices and signing are out of scope: simulator builds need none (`CODE_SIGNING_ALLOWED=NO`).
+
+## Send the project, install dependencies
+
+```bash
+$i sync <worktree dir>                   # git's tracked and untracked-not-ignored files only -> ~/mobile-builds/<name>-<hash>
+$i deps <worktree dir>                   # npm ci / yarn / pnpm (by lockfile), expo prebuild if needed, pod install
+```
+
+- The folder name is the worktree's name plus a hash of its full path: **one folder per worktree**, so two worktrees
+  never share or wipe each other. `sync` deletes on the Mac only files it sent earlier and that are no longer in the
+  work tree (it keeps a manifest); what the Mac built (`node_modules`, `Pods`, `.derived`) is never removed by a sync.
+- A `.env` or any ignored file does not travel. A secret that is *tracked* travels, as it is in the repository anyway.
+- Submodules are not sent. No pnpm on the Mac: the version comes from `packageManager` and runs through `npx`.
+- The first `deps` takes minutes; run it in the background. It waits for the Mac's one build slot.
+
+## Your own simulator
+
+```bash
+$i device --kind phone                   # or tablet; makes mobrun-<id>-<kind>, boots it, prints "udid"
+```
+
+It picks the newest iOS runtime and a fitting device type (`--device-type`, `--runtime` override), claims the simulator
+and boots it. Every later command takes `--udid`; there is no way to say `booted`.
+
+## Build, install, launch, look
+
+```bash
+$i build <worktree dir> --udid <UDID> [--scheme S] [--workspace ios/App.xcworkspace] [--action test]
+                                         # prints scheme, app (relative path), bundle id, the log, the last lines
+$i install --udid <UDID> --project <worktree dir> <app path from build>
+$i launch  --udid <UDID> <bundle id>
+$i shot    --udid <UDID> ~/evidence/ios-first.png     # open it
+$i logs    --udid <UDID> --since 5m --process <name>  # error and fault lines
+$i pull    --project <worktree dir> .logs/<file> --out ~/evidence/mac   # a file or folder from the project folder
+```
+
+- A scheme or workspace that is not unambiguous is a stop that lists the choices: name it.
+- Expo and React Native build **Release** by default (Debug needs Metro and shows nothing without it); `--configuration`
+  overrides. `--action test` runs `xcodebuild test` with a result bundle you can `pull`.
+- Derived data is in the project folder (`.derived`), so builds of two worktrees do not mix.
+
+## Shut down
+
+```bash
+$i down --udid <UDID>                    # shuts down and deletes the simulator (it checks the name on the Mac too)
+$i clean <worktree dir>                  # removes this worktree's folder on the Mac, and only that
+```
+
+`down` refuses a UDID without your claim. Other simulators on the Mac are never touched.

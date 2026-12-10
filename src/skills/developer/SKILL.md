@@ -40,6 +40,8 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
 2. **Test first** (the **tdd** skill): a failing test that states the goal, then the smallest change that passes. Both
    kinds of [what you deliver](#what-you-deliver) go in this branch. Money-path cards also get a replay test
    (**replay-test**).
+   A mobile app: see it run on a virtual device of your own (`mobile-build`), and prove a user-visible change with
+   `mobile-testing`; delete the device when done.
 3. Small Conventional Commits (the **github** skill), one feature function, a small diff. Run **deslop** before
    the last commit.
 4. Before the PR: fetch, rebase on the newest `origin/main` under your name
