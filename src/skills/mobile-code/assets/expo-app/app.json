@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Quote shop",
+    "slug": "quoteshop",
+    "version": "1.0.0",
+    "scheme": "quoteshop",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "dev.example.quoteshop", "supportsTablet": true },
+    "android": { "package": "dev.example.quoteshop" },
+    "plugins": ["expo-router", "expo-secure-store", "expo-status-bar"]
+  }
+}

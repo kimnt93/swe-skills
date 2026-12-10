@@ -214,6 +214,11 @@ checks = {
                      "Real phones and tablets, code signing, provisioning, store uploads"],
     "mobile-testing": ["web-testing's plan", "`testkit.py report` merges web and mobile runs", "a mobile plan with `production` is refused",
                        "The runner refuses a device without your claim.", "[agent-device](references/agent-device.md)"],
+    # a phone app: versions from the SDK, one set of accessibility properties, tokens in the secure store, generated native folders
+    "mobile-code": ["[ts-code](../ts-code/SKILL.md)", "`npx expo install <name>`", "**Every control has a role and a name:**",
+                    "**A token lives in the secure store only,**", "**`android/` and `ios/` are generated**",
+                    "**A permission is asked at the moment of use,**", "Code signing, store uploads (App Store, Play Store), over-the-air updates",
+                    "[mobile-build](../mobile-build/SKILL.md)", "[mobile-testing](../mobile-testing/SKILL.md)"],
     # the developer delivers the complete issue with both kinds of test, and the tester works only on request
     "developer": ["**The complete issue in one pull request: the feature, its unit tests and its functional tests.**",
                   "real entry point", "local or disposable dependencies", "[only when a request asks for testing]"],
@@ -268,7 +273,7 @@ for conf in [os.environ.get("SWE_CONFIG", "")] + [str(x) for x in Path.home().gl
     except (OSError, ValueError, AttributeError):
         pass
 my_hosts -= fake_hosts | {""}
-scanned = [x for name in ("mobile-build", "mobile-testing") for x in (root / "src/skills" / name).rglob("*")]
+scanned = [x for name in ("mobile-build", "mobile-testing", "mobile-code") for x in (root / "src/skills" / name).rglob("*")]
 scanned += [x for x in list((root / "docs").rglob("*.md")) + [root / "cli/README.md", root / "CHANGELOG.md", root / "tests/enforcement_test.sh"]]
 for doc in sorted(set(scanned)):
     if not doc.is_file() or doc.suffix not in (".py", ".md", ".json", ".sh"):
@@ -290,6 +295,29 @@ for name in ("mobile-build", "mobile-testing"):
         for number, line in enumerate(text.splitlines(), 1):
             if doc.suffix == ".py" and re.search(r"simctl [a-z]+ booted|[\"']booted[\"'] *[,)]", line) and "never" not in line and "refus" not in line and "not a simulator UDID" not in line and "own(\"booted\")" not in line and "build(host, project, \"booted\"" not in line:
                 bad.append(f"{doc.relative_to(root)}:{number}: addresses 'booted' instead of one device by id")
+# the Expo template: exact pins (the SDK chose them), generated native folders ignored, a token only in the secure store
+expo = root / "src/skills/mobile-code/assets/expo-app"
+pkg = _json.loads((expo / "package.json").read_text(encoding="utf-8"))
+for section in ("dependencies", "devDependencies"):
+    for dep, version in pkg[section].items():
+        if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            bad.append(f"expo-app: {dep} is {version!r}: pin an exact version (npx expo install writes ranges: change them)")
+ignored = (expo / ".gitignore").read_text(encoding="utf-8").split()
+if "/android/" not in ignored or "/ios/" not in ignored:
+    bad.append("expo-app/.gitignore must ignore /android/ and /ios/ (prebuild generates them)")
+if "@react-native-async-storage/async-storage" not in (expo / "eslint.config.mjs").read_text(encoding="utf-8"):
+    bad.append("expo-app: ESLint must forbid importing AsyncStorage (tokens go to the secure store)")
+if "expo-secure-store" not in (expo / "src/storage/token.ts").read_text(encoding="utf-8"):
+    bad.append("expo-app: the session token must be kept with expo-secure-store")
+for source in sorted(list((expo / "src").rglob("*.ts*")) + list((expo / "app").rglob("*.ts*"))):
+    body = source.read_text(encoding="utf-8")
+    if "AsyncStorage" in body.replace("ESLint forbids importing AsyncStorage", "") and "token.ts" not in source.name:
+        bad.append(f"{source.relative_to(root)}: AsyncStorage: a token or anything secret belongs in the secure store")
+    if re.search(r"\bconsole\.", body):
+        bad.append(f"{source.relative_to(root)}: console call: no-console is an error, and a log line must never hold a token")
+for needle in ("scheme", "supportsTablet"):
+    if needle not in (expo / "app.json").read_text(encoding="utf-8"):
+        bad.append(f"expo-app/app.json: missing {needle!r} (deep links; the iPad layout)")
 for doc in (root / "src/skills/mobile-build/scripts/android.py", root / "src/skills/mobile-testing/scripts/mobile_test.py"):
     for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
         if re.search(r'subprocess\.run\(\[[^]]*"adb"', line) and '"-s"' not in line:

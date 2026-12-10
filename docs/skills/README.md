@@ -15,7 +15,7 @@ when to use it, what to say, what happens, what you get, and its files.
 ## Skills
 
 <!-- skills:start -->
-67 skills in 6 groups. Click a skill for its detail.
+68 skills in 6 groups. Click a skill for its detail.
 
 ### Start here
 
@@ -83,6 +83,7 @@ when to use it, what to say, what happens, what you get, and its files.
 | Skill | Description |
 |---|---|
 | [go-code](languages.md#go-code) | Default for APIs, services and Kafka consumers: Go with Fiber v3, Postgres, Redis, S3 |
+| [mobile-code](languages.md#mobile-code) | Phone and tablet apps: Expo (React Native) + TypeScript, with a tested template |
 | [mock-data](languages.md#mock-data) | Seeded, typed mock data: the API contract, a mock API, realtime simulators, edge-case sets |
 | [py-code](languages.md#py-code) | ML and data in Python: polars, msgspec, and Litestar to serve a model |
 | [rust-code](languages.md#rust-code) | Performance: hot paths, Rust cores for Python via PyO3, low-latency services |

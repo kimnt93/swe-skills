@@ -128,7 +128,14 @@ for change, words in ((lambda p: p.update(environment="production"), "production
     else:
         raise SystemExit(f"a mobile plan with {words} must be refused")
 PYEOF
-pass "mobile: the example plan is valid; production and a web target are refused"
+python3 - "$skills/mobile-code/assets/quoteshop-plan.json" "$skills/mobile-testing/scripts/mobile_test.py" <<'PYEOF' || fail "mobile-code plan"
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("mobile_test", sys.argv[2])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.check_mobile_plan(json.load(open(sys.argv[1])))
+PYEOF
+pass "mobile: the example plan and the mobile-code template's plan are valid; production and a web target are refused"
 
 if [ "$browser" = no ]; then
   echo "SKIP web runner in a real browser: run with --browser"

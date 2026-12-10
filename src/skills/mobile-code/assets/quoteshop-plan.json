@@ -1,0 +1,217 @@
+{
+  "environment": "local",
+  "app": {
+    "android": "dev.example.quoteshop",
+    "ios": "dev.example.quoteshop"
+  },
+  "devices": [
+    "phone",
+    "tablet"
+  ],
+  "functions": [
+    {
+      "id": "prices",
+      "name": "A shopper sees the prices",
+      "steps": [
+        {
+          "action": "launch",
+          "max_ms": 20000,
+          "expect": {
+            "text": "Widget"
+          }
+        },
+        {
+          "action": "expect",
+          "expect": {
+            "text": "9.99 EUR"
+          }
+        }
+      ]
+    },
+    {
+      "id": "quote",
+      "name": "A shopper asks the price of three widgets",
+      "steps": [
+        {
+          "action": "launch",
+          "max_ms": 20000,
+          "expect": {
+            "text": "Widget"
+          }
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Get a quote"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "element": {
+              "id": "quantity"
+            }
+          },
+          "expected": "The quote form opens"
+        },
+        {
+          "action": "fill",
+          "on": {
+            "id": "quantity"
+          },
+          "value": "3"
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Get quote"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "text": "Total: 29.97"
+          },
+          "expected": "The total is 3 x 9.99"
+        }
+      ]
+    },
+    {
+      "id": "coupon",
+      "name": "A shopper applies the coupon SAVE10 and gets 10 percent off",
+      "steps": [
+        {
+          "action": "launch",
+          "max_ms": 20000,
+          "expect": {
+            "text": "Widget"
+          }
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Get a quote"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "element": {
+              "id": "quantity"
+            }
+          },
+          "expected": "The quote form opens"
+        },
+        {
+          "action": "fill",
+          "on": {
+            "id": "quantity"
+          },
+          "value": "3"
+        },
+        {
+          "action": "fill",
+          "on": {
+            "id": "coupon"
+          },
+          "value": "SAVE10"
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Get quote"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "text": "Total: 26.97"
+          },
+          "expected": "3 x 9.99 less 10 percent is 26.97"
+        }
+      ]
+    },
+    {
+      "id": "validation",
+      "name": "A shopper enters a quantity outside 1 to 99 and is told",
+      "steps": [
+        {
+          "action": "launch",
+          "max_ms": 20000,
+          "expect": {
+            "text": "Widget"
+          }
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Get a quote"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "element": {
+              "id": "quantity"
+            }
+          },
+          "expected": "The quote form opens"
+        },
+        {
+          "action": "fill",
+          "on": {
+            "id": "quantity"
+          },
+          "value": "0"
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Get quote"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "text": "Enter a quantity from 1 to 99"
+          },
+          "expected": "The form explains the quantity and sends nothing"
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "name": "A shopper signs in and out",
+      "steps": [
+        {
+          "action": "launch",
+          "max_ms": 20000,
+          "expect": {
+            "text": "Widget"
+          }
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Sign in"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "text": "Signed in"
+          },
+          "expected": "The token is saved to the secure store and the screen says so"
+        },
+        {
+          "action": "tap",
+          "on": {
+            "role": "button",
+            "label": "Sign out"
+          },
+          "max_ms": 5000,
+          "expect": {
+            "element": {
+              "role": "button",
+              "label": "Sign in"
+            }
+          },
+          "expected": "Signing out deletes the token"
+        }
+      ]
+    }
+  ]
+}

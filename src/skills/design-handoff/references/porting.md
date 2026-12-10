@@ -39,6 +39,8 @@ unchanged; the port is right when every state at every width looks like its scre
 
 ## Phones: React Native
 
+The app is written with the `mobile-code` skill (Expo, expo-router, its template's `Page`, `Button`, `Field` and `Notice`).
+
 | Primitive | Native |
 |---|---|
 | `Screen` | a safe-area view with a scroll view; the title goes to the navigator and is a header for screen readers |

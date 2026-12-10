@@ -40,7 +40,7 @@ What the PR holds and says, the screenshots, the versions, the data contract and
 ## Building it
 
 Which parts move unchanged and what each platform rewrites, for Next.js or Vite, Tauri and React Native:
-[porting notes](references/porting.md). The developers build from the merged design at its commit; they never change it.
+[porting notes](references/porting.md). A phone app is built with [mobile-code](../mobile-code/SKILL.md). The developers build from the merged design at its commit; they never change it.
 A design change the build needs goes back to the designer as a new round.
 
 ## Done

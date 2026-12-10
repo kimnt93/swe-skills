@@ -19,8 +19,8 @@ One entry point for frontend work. Read this page, then the references that matc
 
 The backend is a Go/Fiber API (`go-code`); the frontend never talks to a database or Kafka directly.
 
-A phone or tablet app (Expo or React Native) is TypeScript too: build and run it on a virtual device with
-`mobile-build`, test it with `mobile-testing`, instead of the web steps below.
+A phone or tablet app (Expo or React Native) is the `mobile-code` skill: it builds on this page's strict TypeScript, API
+client and readable-code rules, and adds what differs on a phone; build and test it with `mobile-build` and `mobile-testing`.
 
 ## How to work
 

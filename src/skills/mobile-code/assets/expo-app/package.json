@@ -1,0 +1,57 @@
+{
+  "name": "quoteshop",
+  "version": "1.0.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "jest",
+    "export": "expo export --platform android --platform ios --output-dir dist",
+    "build": "npm run typecheck && npm run export",
+    "api:types": "npx --yes openapi-typescript@7.13.0 \"$API_OPENAPI_URL\" -o src/api/schema.d.ts"
+  },
+  "dependencies": {
+    "@react-native-community/netinfo": "12.0.1",
+    "@tanstack/react-query": "5.108.7",
+    "expo": "58.1.2",
+    "expo-constants": "58.0.16",
+    "expo-linking": "58.0.17",
+    "expo-router": "58.0.35",
+    "expo-secure-store": "58.0.4",
+    "expo-status-bar": "58.0.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-screens": "4.31.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@testing-library/react-native": "14.1.1",
+    "@types/jest": "30.0.0",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.3",
+    "eslint": "9.39.5",
+    "eslint-config-expo": "58.0.4",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "jest": "30.5.2",
+    "jest-expo": "58.0.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "setupFiles": [
+      "<rootDir>/jest.setup.ts"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/android/",
+      "/ios/",
+      "/dist/"
+    ],
+    "testTimeout": 30000
+  }
+}
