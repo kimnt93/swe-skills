@@ -19,7 +19,7 @@ key is refused, so a typo cannot silently drop an expectation.
 | `tap` | `on`, `expect` | a real touch on the control |
 | `fill` | `on`, one input | the field's text is replaced |
 | `type` | `on`, one input | text is appended to the field |
-| `key` | `key`, `expect` | `enter`, `back` or `dismiss-keyboard` |
+| `key` | `key`, `expect` | `enter`, `back` or `dismiss-keyboard` (iOS: the return key, the runner cannot dismiss) |
 | `scroll` | `direction`, `expect` | `up`, `down`, `left`, `right` |
 | `expect` | `expect` | nothing is done; something must appear |
 

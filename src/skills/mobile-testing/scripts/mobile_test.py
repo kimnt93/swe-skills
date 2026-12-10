@@ -41,6 +41,7 @@ STEP_KEYS = ("action", "on", "value", "secret", "env", "key", "direction", "expe
              "timeout_ms", "ignore_logs")
 EXPECT_KEYS = ("text", "gone", "element")
 BUDGET_MS = {"launch": 8000}
+COVERED = re.compile(r"is covered by another visible element|is behind the visible keyboard")
 DEFAULT_BUDGET_MS, DEFAULT_TIMEOUT_MS, TAIL_S = 2000, 10000, 0.6
 CRASH_RE = re.compile(r"FATAL EXCEPTION|ANR in |Process .* has died|Fatal signal|java\.lang\.[A-Za-z]*Error")
 JS_ERROR_RE = re.compile(r"ReactNativeJS")
@@ -291,8 +292,14 @@ class Mac(Local):
     def script(self, body: str, secret: str = "") -> str:
         return self.I.make_script(f'mkdir -p "{self.remote_dir}"\n{body}', {"SECRET": secret})
 
+    @staticmethod
+    def word(arg: str) -> str:
+        """One quoted word for the Mac's script; a path under the Mac's home keeps `$HOME` open to expand, and the rest of
+        it quoted (a literal '$HOME/...' would be a path in the working folder, and the file would never be found)."""
+        return '"$HOME"' + shlex.quote(arg[5:]) if arg.startswith("$HOME/") else shlex.quote(arg)
+
     def run(self, args: list, secret: str = "", timeout: int = 120) -> tuple:
-        words = " ".join(shlex.quote(a) for a in args)
+        words = " ".join(self.word(a) for a in args)
         feed = 'printf %s "$SECRET" | ' if secret else ""
         body = f'{feed}AGENT_DEVICE_NO_UPDATE_NOTIFIER=1 "{self.tool}" {words}'
         run = subprocess.run(self.I.ssh_command(self.host), input=self.script(body, secret).encode(), capture_output=True,
@@ -387,8 +394,12 @@ class Runner:
             code, out, err = self.ad("open", self.package, "--relaunch", "--foreground", timeout=180)
         elif action == "tap":
             code, out, err = self.ad("press", selector(step["on"]))
+            if code != 0 and COVERED.search(out + err) and self.close_keyboard():  # as a person would, to reach the control
+                code, out, err = self.ad("press", selector(step["on"]))
         elif action in ("fill", "type"):
             return self.enter(step)
+        elif action == "key" and step["key"] == "dismiss-keyboard":
+            return "" if self.close_keyboard() else "expected result not seen: the keyboard could not be closed"
         elif action == "key":
             code, out, err = self.ad(*KEYS[step["key"]])
         elif action == "scroll":
@@ -396,6 +407,15 @@ class Runner:
         else:
             return ""
         return "" if code == 0 else problem_of(out + err, step)
+
+    def close_keyboard(self) -> bool:
+        """Close the keyboard. The Apple runner cannot dismiss it (UNSUPPORTED_OPERATION): there the return key ends the
+        edit, as it does for a person."""
+        code, out, err = self.ad(*KEYS["dismiss-keyboard"])
+        if code != 0 and "UNSUPPORTED_OPERATION" in out + err:
+            code, out, err = self.ad(*KEYS["enter"])
+        self.restart = time.monotonic()  # the answer time counts from the tap, not from the clearing before it
+        return code == 0
 
     def enter(self, step: dict) -> str:
         word = "fill" if step["action"] == "fill" else "type"
@@ -427,7 +447,9 @@ class Runner:
             video = self.d.path(folder, f"{stem}.mp4")
             recording = self.ad("record", "start", video, "--scope", "device")[0] == 0
         started = time.monotonic()
+        self.restart = None
         problem = self.act(step)
+        started = self.restart or started if action == "tap" else started
         met, _ = (False, "") if problem else self.wait_for(step.get("expect", {}), timeout_of(step))
         ms = round((time.monotonic() - started) * 1000)
         if recording:
@@ -542,6 +564,10 @@ def run(plan_path: str, platform: str, device: str, kind: str, out: str) -> int:
                 crash = K.skipped_step(1, "the run", "no crash", f"the run broke: {str(problem).splitlines()[0]}")
                 results["functions"].append(K.function_result(function, [crash]))
     finally:
+        try:
+            runner.ad("close", timeout=60)  # a run that broke leaves its session open, and the device stays held
+        except Exception:
+            pass
         target.cleanup(folder)
     code = K.write_results(folder, results, secrets)
     K.print_summary(folder, folder / "results.json")
@@ -560,6 +586,11 @@ def tool_install() -> int:
 
 # ---------------------------------------------------------------------------------------------------- self-test
 
+FAKE_XCRUN = """#!/bin/sh
+echo "xcrun $*" >> "$FAKE_LOG"
+case "$*" in *launchctl*) echo "123 0 UIKitApplication:dev.example.quote[abcd]";; esac
+exit 0
+"""
 FAKE_AGENT_DEVICE = r"""#!/bin/sh
 # a fake agent-device with a tiny app: a quantity field, "Get quote" (works), "Apply coupon" (the planted bug), "Crash"
 state="$FAKE_STATE"
@@ -571,13 +602,21 @@ esac
 while [ $# -gt 0 ]; do case "$1" in --session|--platform|--serial|--udid) shift 2;; *) break;; esac; done
 cmd="$1"; shift
 case "$cmd" in
-  open) printf 'Quote shop\nQuantity\n' > "$state"; echo ok;;
-  fill|type) if [ "$2" = "--text-stdin" ]; then cat > "$state.stdin"; echo "stdin" >> "$FAKE_LOG"; else echo "$2" > "$state.filled"; fi; echo ok;;
+  open) printf 'Quote shop\nQuantity\n' > "$state"; rm -f "$state.kb"; echo ok;;
+  keyboard)
+    case "$1" in
+      dismiss) if [ -n "${FAKE_NO_DISMISS:-}" ]; then echo "Error (UNSUPPORTED_OPERATION): The Apple runner cannot dismiss this keyboard" >&2; exit 1; fi; rm -f "$state.kb"; echo dismissed;;
+      enter) sleep 1; rm -f "$state.kb"; echo "Keyboard enter pressed";;
+    esac;;
+  fill|type) touch "$state.kb"; if [ "$2" = "--text-stdin" ]; then cat > "$state.stdin"; echo "stdin" >> "$FAKE_LOG"; else echo "$2" > "$state.filled"; fi; echo ok;;
   press)
     case "$1" in
       *'"Get quote"'*) echo "Total: 29.97" >> "$state"; sleep 0.2;;
       *'"Apply coupon"'*) echo "No coupon applied" >> "$state";;
       *'"Slow"'*) sleep 2; echo "Slow done" >> "$state";;
+      *'"Covered"'*)
+        if [ -e "$state.kb" ]; then echo "Error (COMMAND_FAILED): Selector $1 is behind the visible keyboard and cannot be tapped safely" >&2; exit 1; fi
+        echo "Covered ok" >> "$state";;
       *'"Dead"'*) :;;
       *'"Crash"'*) echo "FATAL EXCEPTION: main dev.example.quote" >> "$FAKE_LOG.device"; touch "$FAKE_LOG.dead";;
       *'"Twice"'*) echo "x" >> "$state";;
@@ -588,10 +627,14 @@ case "$cmd" in
     if [ "$what" = text ]; then grep -qF -- "$target" "$state" && echo '{"success":true}' && exit 0; echo '{"success":false}'; exit 1; fi
     exit 1;;
   snapshot) printf '{"data":{"nodes":[{"label":"12:00","bundleId":"com.android.systemui"}'; while IFS= read -r l; do printf ',{"label":"%s","identifier":"","bundleId":"dev.example.quote"}' "$l"; done < "$state"; printf ']}}\n';;
-  screenshot) printf 'PNG' > "$1";;
+  screenshot)
+    case "$1" in '$'*) echo "Error: no such folder $1" >&2; exit 1;; esac
+    [ -d "$(dirname "$1")" ] || { echo "Error: no such folder $1" >&2; exit 1; }
+    printf 'PNG' > "$1";;
   record)
+    case "$2" in '$'*) echo "Error: no such folder $2" >&2; exit 1;; esac
     if [ "$1" = start ]; then echo "$2" > "$state.video"; else cp "$FAKE_VIDEO" "$(cat "$state.video")"; fi; echo ok;;
-  close) echo closed;;
+  close) echo "close" >> "$FAKE_LOG.closed"; echo closed;;
   *) echo "unknown $cmd" >&2; exit 1;;
 esac
 """
@@ -646,11 +689,14 @@ def self_test() -> int:
     assert error_lines("E ReactHost: Unhandled SoftException", "dev.example.quote", []) == {"crash": "", "js_error": ""}
     assert error_lines(noisy, "dev.example.quote", ["FATAL", "ReactNativeJS"]) == {"crash": "", "js_error": ""}
     assert problem_of("Error (AMBIGUOUS_MATCH): x", {}).startswith("ambiguous:")
+    for words in ("is covered by another visible element", "is behind the visible keyboard"):
+        assert COVERED.search(f"Error (COMMAND_FAILED): Selector role=button label=\"Greet\" {words} and cannot"), words
     assert problem_of("Error: NOT_FOUND nothing", {}).startswith("control not found:")
 
     # a whole run against a fake agent-device and fake adb, on a claimed device
     saved = {k: os.environ.get(k) for k in ("PATH", "HOME", "MOBILE_RUNS_DIR", "MOBILE_AGENT_DEVICE", "ANDROID_HOME",
-                                            "FAKE_LOG", "FAKE_STATE", "FAKE_VERSION", "FAKE_VIDEO", "TEST_PASSWORD")}
+                                            "FAKE_LOG", "FAKE_STATE", "FAKE_VERSION", "FAKE_VIDEO", "TEST_PASSWORD",
+                                            "FAKE_NO_DISMISS", "MOBILE_MAC_HOST", "MOBILE_MAC_PATH", "FAKE_MAC_HOME")}
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
         os.environ.update({"HOME": str(home), "MOBILE_RUNS_DIR": str(home / "runs"), "FAKE_LOG": str(home / "calls.log"),
@@ -740,6 +786,47 @@ def self_test() -> int:
         refused(lambda: run(str(plan_path), "android", "emulator-5554", "phone", str(out)), "not an empty directory")
         refused(lambda: run(str(plan_path), "android", "emulator-5554", "tablet", str(home / "e2")), "not tablet")
         refused(lambda: run(str(plan_path), "ios", "emulator-5554", "phone", str(home / "e3")), "no app id for ios")
+        # iOS on a fake Mac: fake ssh, the pinned agent-device inside the build folder, the Mac's files fetched back
+        ios = sibling("mobile-build", "ios")
+        mac_bin, mac_home, mac_tools = ios.fake_mac(home / "mac")
+        tool = mac_home / "mobile-builds" / ".tools" / f"agent-device-{PINNED}" / "node_modules" / ".bin"
+        tool.mkdir(parents=True)
+        (tool / "agent-device").write_text(FAKE_AGENT_DEVICE)
+        (tool / "agent-device").chmod(0o755)
+        (mac_tools / "xcrun").write_text(FAKE_XCRUN)
+        os.environ.update({"MOBILE_MAC_HOST": "fake-mac", "MOBILE_MAC_PATH": str(mac_tools), "FAKE_MAC_HOME": str(mac_home),
+                           "PATH": f"{mac_bin}:{os.environ['PATH']}"})
+        udid = "AAAAAAAA-0000-0000-0000-000000000001"
+        ios.C.claim("ios", "mobrun-bbbbbbbb-phone", {"name": "mobrun-bbbbbbbb-phone", "kind": "phone", "run": "bbbbbbbb",
+                                                    "udid": udid, "type": "T", "runtime": "R"})
+        ios_plan = json.loads(json.dumps(plan))
+        ios_plan["app"] = {"ios": "dev.example.quote"}
+        ios_plan["functions"] = ios_plan["functions"][:2] + [
+            {"id": "covered", "name": "The keyboard covers a button", "steps": [
+                {"action": "launch", "expect": {"text": "Quantity"}},
+                {"action": "fill", "on": {"id": "quantity"}, "value": "3"},
+                {"action": "tap", "on": {"role": "button", "label": "Covered"}, "max_ms": 800, "expect": {"text": "Covered ok"}}]}]
+        os.environ["FAKE_NO_DISMISS"] = "1"  # the Apple runner cannot dismiss a keyboard: the return key does
+        (home / "ios-plan.json").write_text(json.dumps(ios_plan))
+        refused(lambda: run(str(home / "ios-plan.json"), "ios", "BBBBBBBB-0000-0000-0000-000000000002", "phone",
+                            str(home / "i0")), "no claim")
+        ios_out = home / "ios-run"
+        closed_before = len((home / "calls.log.closed").read_text().split()) if (home / "calls.log.closed").exists() else 0
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = run(str(home / "ios-plan.json"), "ios", udid, "phone", str(ios_out))
+        results = json.loads((ios_out / "results.json").read_text())
+        verdicts = {f["id"]: f for f in results["functions"]}
+        assert code == 1 and results["target"] == "dev.example.quote (ios phone)", results["target"]
+        assert verdicts["quote"]["verdict"] == K.PASS, verdicts["quote"]
+        assert "expected result not seen" in verdicts["coupon"]["reason"], verdicts["coupon"]
+        assert verdicts["covered"]["verdict"] == K.PASS, verdicts["covered"]
+        assert (ios_out / "quote" / "03-tap.png").read_bytes() == b"PNG", "the screenshot came back from the Mac's folder"
+        assert (ios_out / "quote" / "03-tap.mp4").is_file() and "03-tap.mp4" in " ".join(verdicts["quote"]["steps"][2]["evidence"])
+        assert not list((mac_home / "mobile-builds" / ".evidence").glob("*")), "the Mac's evidence folder is removed"
+        assert not (mac_home / "$HOME").exists(), "a path under the Mac's home is expanded there, never a folder named $HOME"
+        closed = len((home / "calls.log.closed").read_text().split()) - closed_before
+        assert closed == len(ios_plan["functions"]) + 1, f"every function and the run closes its session: {closed}"
+
         (home / "repo" / ".git").mkdir(parents=True)
         refused(lambda: run(str(plan_path), "android", "emulator-5554", "phone", str(home / "repo" / "run")), "outside any repository")
     for key, value in saved.items():
