@@ -352,10 +352,10 @@ if [ "$KIND" = workspace ]; then target="-workspace"; else target="-project"; fi
 set +e
 if [ "$ACTION" = test ]; then
   mkdir -p "$DIR/.results"
-  xcodebuild "$target" "$ITEM" -scheme "$SCHEME" -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \\
+  xcodebuild "$target" "$ITEM" -scheme "$SCHEME" -configuration "$CONFIG" -destination "platform=iOS Simulator,id=$UDID" \\
     -derivedDataPath "$DIR/.derived" -resultBundlePath "$DIR/.results/$STAMP.xcresult" CODE_SIGNING_ALLOWED=NO test > "$log" 2>&1
 else
-  xcodebuild "$target" "$ITEM" -scheme "$SCHEME" -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \\
+  xcodebuild "$target" "$ITEM" -scheme "$SCHEME" -configuration "$CONFIG" -destination "platform=iOS Simulator,id=$UDID" \\
     -derivedDataPath "$DIR/.derived" CODE_SIGNING_ALLOWED=NO build > "$log" 2>&1
 fi
 code=$?
@@ -400,8 +400,22 @@ def pick_scheme(listing: dict, wanted: str) -> str:
     return schemes[0]
 
 
-def build(host: str, project: Path, udid: str, scheme: str, workspace: str, action: str, slots: int) -> dict:
+def default_configuration(project: Path) -> str:
+    """A React Native debug app loads its JavaScript from Metro and shows nothing without it: Release carries it."""
+    package = project / "package.json"
+    if package.is_file():
+        data = json.loads(package.read_text(encoding="utf-8"))
+        if {"expo", "react-native"} & set({**data.get("dependencies", {}), **data.get("devDependencies", {})}):
+            return "Release"
+    return "Debug"
+
+
+def build(host: str, project: Path, udid: str, scheme: str, workspace: str, action: str, slots: int,
+          configuration: str = "") -> dict:
     own(udid)
+    configuration = configuration or default_configuration(project.resolve())
+    if configuration not in ("Debug", "Release"):
+        raise C.Stop("--configuration is Debug or Release")
     name = folder_name(project.resolve())
     found = remote(host, make_script(FIND_BODY, {"NAME": name}), timeout=120).splitlines()
     kind, item = pick_item(found, workspace)
@@ -409,6 +423,7 @@ def build(host: str, project: Path, udid: str, scheme: str, workspace: str, acti
     chosen = pick_scheme(listing, scheme)
     stamp = secrets.token_hex(4)
     values = {"NAME": name, "KIND": kind, "ITEM": item, "SCHEME": chosen, "UDID": udid, "ACTION": action, "STAMP": stamp,
+              "CONFIG": configuration,
               "SLOTS": slots, "WAIT": SLOT_WAIT_SECONDS}
     out = remote(host, make_script(BUILD_BODY, values, SLOT), timeout=3600, check=False)
     facts = dict(line.split("=", 1) for line in out.splitlines() if re.match(r"(app|bundle|log|results)=", line))
@@ -772,6 +787,7 @@ def self_test() -> int:
         assert built["scheme"] == "App" and built["bundle"] == "dev.example.app" and built["app"].endswith("App.app"), built
         calls = log.read_text()
         assert f"id={info['udid']}" in calls and "CODE_SIGNING_ALLOWED=NO" in calls and "-derivedDataPath" in calls
+        assert "-configuration Release" in calls, "an Expo app builds Release: Debug needs Metro"
         refused(lambda: build(host, project, "booted", "", "", "build", 1), "not a simulator UDID")
         refused(lambda: build(host, project, info["udid"], "Nope", "", "build", 1), "not found")
         tested = build(host, project, info["udid"], "App", "ios/App.xcworkspace", "test", 1)
@@ -851,6 +867,8 @@ def main(argv: list) -> int:
     one.add_argument("--scheme", default="")
     one.add_argument("--workspace", default="", help="the .xcworkspace or .xcodeproj, relative to the project")
     one.add_argument("--action", choices=("build", "test"), default="build")
+    one.add_argument("--configuration", choices=("Debug", "Release"), default="",
+                     help="default: Release for Expo and React Native (Debug needs Metro), else Debug")
     one.add_argument("--slots", type=int, default=1)
     for name in ("install", "launch", "shot", "logs", "pull", "down"):
         one = sub.add_parser(name)
@@ -886,7 +904,8 @@ def main(argv: list) -> int:
         elif args.command == "device":
             C.say(device(host, args.kind, args.device_type, args.runtime))
         elif args.command == "build":
-            C.say(build(host, Path(args.project), args.udid, args.scheme, args.workspace, args.action, args.slots))
+            C.say(build(host, Path(args.project), args.udid, args.scheme, args.workspace, args.action, args.slots,
+                           args.configuration))
         elif args.command == "down":
             C.say(down(host, args.udid))
         elif args.command == "clean":

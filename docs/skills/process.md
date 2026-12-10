@@ -129,6 +129,35 @@ seconds) and frees the slot once the build is gone; after a `kill -9` of the wra
 the command in `~/.local/bin` (`BIN_DIR`; a `.cmd` launcher on Windows). **You get** at most that many heavy builds at
 once. **Files.** `scripts/swe-build-slot.py` (standard library only), tested by `tests/build_slot_test.py`.
 
+### mobile-build
+
+**What it is.** From a checkout to a mobile app running on a virtual device that only this run uses. **Use it when** a
+phone or tablet app must be built, run, installed or looked at, or before testing one. **Say.** `/swe:mobile-build build
+this Expo app and run it on an Android phone emulator`, `... on an iOS simulator`. **What happens.** Android runs on
+this machine: `scripts/android.py` finds the SDK (`ANDROID_HOME`, then the usual folders), makes and boots its own
+headless emulator (`boot`, waiting for real boot completion), builds with Gradle (Expo and React Native included, the
+release variant because a debug app needs Metro), installs, launches, takes a screenshot and logs, and `down` deletes
+the device it made. iOS runs on a Mac reached over SSH: `scripts/ios.py` reads the Mac's SSH alias from
+`$MOBILE_MAC_HOST` or the `mobile_mac_host` key of `config.json` (none set: it stops), checks the Mac, sends only what git
+tracks to one folder per worktree under `~/mobile-builds`, installs dependencies there, builds for a simulator with no
+signing, installs, launches, takes screenshots and logs, copies files back and deletes the simulator it made. Every
+device is addressed by serial or UDID and claimed; no command stops or deletes one it did not make. Heavy builds go
+through `build-slot`. **Out of scope.** Real devices, signing, store uploads, keychain unlocking. **Files.**
+`scripts/` `android.py`, `ios.py`, `mobile_common.py` (each with `--self-test`), `references/` android, ios-mac.
+
+### mobile-testing
+
+**What it is.** The sibling of `web-testing` for a phone or tablet app. **Use it when** a mobile app must be tested or
+a change in one proven. **Say.** `/swe:mobile-testing test that a shopper can get a price, on a phone and a tablet`.
+**What happens.** You write web-testing's plan with an `app` and mobile controls (`tap`, `fill`, `key`, `scroll`), then
+`scripts/mobile_test.py` drives the device you own with agent-device (pinned, update check off) once per size. **You
+get** per step the input, expected and observed result, a screenshot, for a tap a video from just before it until the
+answer arrived with its key frames and times, app crashes and error logs; dead, broken, slow and crashing functions
+fail. The results and report are web-testing's, so `testkit.py report` merges web and mobile runs. Local and staging
+builds on a virtual device only. **Needs** agent-device 0.21.48, `ffmpeg`, a device from `mobile-build`.
+**Files.** `scripts/mobile_test.py`, `references/` plan, agent-device (the tool, and why Maestro was not chosen),
+analysis, `assets/` an example plan.
+
 ### verify-maintain
 
 **What it is.** Keeps the verify skill and its feature map true. **Use it when** periodically and after

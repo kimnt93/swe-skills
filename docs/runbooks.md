@@ -8,6 +8,7 @@ worked.
 | 1 | [Fill the agent table](#1-fill-the-agent-table) | choose harness, model and effort for each row |
 | 2 | [Install or remove the plugin locally](#2-install-or-remove-the-plugin-locally) | restart open sessions |
 | 3 | [Publish the plugin to teammates](#3-publish-the-plugin-to-teammates) | create the publish remote |
+| 4 | [Give agents a Mac for iOS builds](#4-give-agents-a-mac-for-ios-builds) | set up key login to the Mac, name it once |
 
 ## 1. Fill the agent table
 
@@ -100,3 +101,28 @@ PUBLISH_DIR=$(mktemp -d) bash scripts/publish.sh    # after step 3's entry: a re
 ```
 
 Without a `## <version>` heading in `CHANGELOG.md` for `PLUGIN_VERSION`, it stops and says so.
+
+## 4. Give agents a Mac for iOS builds
+
+### Goal
+
+The `mobile-build` skill builds iOS apps in a simulator on a Mac it reaches over SSH. The Mac is one SSH host alias,
+named outside every repository. Android needs nothing from you except the SDK on the machine that runs it.
+
+### Steps
+
+1. On the Mac: Xcode installed and opened once (licence accepted, an iOS simulator runtime downloaded), Homebrew with
+   `node`, `cocoapods` and `watchman` for Expo and React Native apps, and about 20 GB free. The skill installs none of it.
+2. Key login (no password prompt) from the agent machine, with the host key already accepted, as an alias in
+   `~/.ssh/config`. Any login shell works: the scripts send themselves to `/bin/sh -s` with their own PATH.
+3. Name the alias once, in the agent's environment (`MOBILE_MAC_HOST=<alias>`) or in the `mobile_mac_host` key of
+   `~/.config/swe/config.json` ([cli/README.md](../cli/README.md#configuration)). `MOBILE_MAC_PATH` adds folders to the
+   Mac's PATH when a tool lives somewhere unusual.
+4. Everything the skill writes on the Mac is under `~/mobile-builds` (one folder per worktree, the pinned test tool in
+   `.tools`, build slots in `.slots`). Remove that folder to remove every trace.
+
+### Verify
+
+```bash
+python3 src/skills/mobile-build/scripts/ios.py check      # exit 0 and "ok": true; 5 = the Mac cannot do it, 255 = no ssh
+```

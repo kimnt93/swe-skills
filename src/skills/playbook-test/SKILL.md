@@ -1,6 +1,6 @@
 ---
 name: playbook-test
-description: "The testing pipeline, testing only: the CTO/CEO sends the request to the tester, who tests the software as a real user does (a web app in a real browser with screenshots and a video of every click, an API or a command-line tool with real inputs), writes the expected results before running, confirms every failure and returns a short report: pass or fail per function, the evidence paths and bugs ready to file. No code is fixed, no branch, no PR, no merge. Use when asked to test, QA, verify or find bugs in a running app, site, API or tool; to build or fix something use playbook-build, the default."
+description: "The testing pipeline, testing only: the CTO/CEO sends the request to the tester, who tests the software as a real user does (a web app in a real browser or a phone or tablet app on a virtual device, with screenshots and a video of every click or tap; an API or a command-line tool with real inputs), writes the expected results before running, confirms every failure and returns a short report: pass or fail per function, the evidence paths and bugs ready to file. No code is fixed, no branch, no PR, no merge. Use when asked to test, QA, verify or find bugs in a running app, site, API or tool; to build or fix something use playbook-build, the default."
 metadata:
   group: start
   summary: "Testing only: use the software as a user, report pass or fail per function with evidence"
@@ -22,7 +22,9 @@ replaces the unit and functional tests a developer delivers with each change
 
 Messages and a run: [example](references/example.md). Who may message whom:
 [bot-orchestration](../bot-orchestration/SKILL.md). How to test: [web-testing](../web-testing/SKILL.md) for anything
-used in a browser, [api-cli-testing](../api-cli-testing/SKILL.md) for an API or a command-line tool.
+used in a browser, [mobile-testing](../mobile-testing/SKILL.md) for a phone or tablet app (on a virtual device the tester
+builds with [mobile-build](../mobile-build/SKILL.md)), [api-cli-testing](../api-cli-testing/SKILL.md) for an API or a
+command-line tool.
 
 **The [safety rules](../web-testing/references/safety.md) bind every step.** Test only the target and accounts the
 request allows. On production, nothing that spends money, trades, deletes or messages real people without the owner's
@@ -62,7 +64,8 @@ real user hits: wrong input, empty input, a second click, not signed in. Keep th
 
 ## 3. Tester: run it
 
-Run the plan with [web-testing](../web-testing/SKILL.md) or [api-cli-testing](../api-cli-testing/SKILL.md), into an
+Run the plan with [web-testing](../web-testing/SKILL.md), [mobile-testing](../mobile-testing/SKILL.md) or
+[api-cli-testing](../api-cli-testing/SKILL.md), into an
 empty directory outside every repository. A function that is refused or held back is `NOT RUN` with its reason.
 **Never add `--approve` without the owner's explicit approval that names that action.**
 

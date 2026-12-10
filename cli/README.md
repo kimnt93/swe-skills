@@ -29,7 +29,7 @@ Two files, both the user's own:
 | File | What it holds |
 |---|---|
 | the **agent table** | harness, model and reasoning effort per row: the only place that sets them |
-| `config.json` | where the agent table is, when it is not in the default place |
+| `config.json` | where the agent table is, when it is not in the default place; optionally `mobile_mac_host`, the SSH host alias of the Mac that builds iOS apps (`$MOBILE_MAC_HOST` wins), and `mobile_mac_path`, extra folders for its PATH |
 
 `config.json` is `$SWE_CONFIG`, else `~/.config/swe/config.json` (`$XDG_CONFIG_HOME` is honoured). Nothing is read from
 the working directory.
@@ -43,6 +43,10 @@ the working directory.
 The agent table is, first match: `--table`, `$AGENT_TABLE`, the `agent_table` key of `config.json`, then
 `agent-table.md` beside the default `config.json`. A named file that does not exist stops the search. There is no
 default agent: a missing table, row or cell stops with a message to ask the owner.
+
+The `mobile-build` skill reads `mobile_mac_host` (an SSH host alias, never a user, address or option) when a task needs
+an iOS build. It is not in `config.example.json`: it names a machine, so it stays in the user's own file. With none
+set the skill stops and says so.
 
 ## Delegation
 

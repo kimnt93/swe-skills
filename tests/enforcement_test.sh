@@ -208,6 +208,12 @@ checks = {
     # the tester drives agent-browser by default; production stays with the runner that holds a step for its approval
     "web-testing": ["**agent-browser is the default:**", "`scripts/record_step.py`", "**`scripts/web_test.py`**",
                     "holds each step that may change something until the owner approves it"],
+    # a phone app: one device per run by its own id, only git's files go to the Mac, no generic remote shell
+    "mobile-build": ["**One device per run, by its own id.**", "**Only git's files travel to the Mac:**", "**No generic remote shell.**",
+                     "**Stop and delete what you made, at the end,**", "never guess a host", "[ios-mac](references/ios-mac.md)",
+                     "Real phones and tablets, code signing, provisioning, store uploads"],
+    "mobile-testing": ["web-testing's plan", "`testkit.py report` merges web and mobile runs", "a mobile plan with `production` is refused",
+                       "The runner refuses a device without your claim.", "[agent-device](references/agent-device.md)"],
     # the developer delivers the complete issue with both kinds of test, and the tester works only on request
     "developer": ["**The complete issue in one pull request: the feature, its unit tests and its functional tests.**",
                   "real entry point", "local or disposable dependencies", "[only when a request asks for testing]"],
@@ -233,7 +239,7 @@ for needle in ("Test the target the request names, with the accounts it names. N
                "**production runs only through `web_test.py`**", "a plan's variable goes in on stdin, never as an argument"):
     if needle not in safety:
         bad.append(f"web-testing safety rules: missing {needle!r}")
-for name, link in (("web-testing", "(references/safety.md)"), ("api-cli-testing", "(../web-testing/references/safety.md)"),
+for name, link in (("web-testing", "(references/safety.md)"), ("mobile-testing", "(../web-testing/references/safety.md)"), ("api-cli-testing", "(../web-testing/references/safety.md)"),
                    ("playbook-test", "(../web-testing/references/safety.md)"), ("security-review", "(../web-testing/references/safety.md)"),
                    ("playbook-security", "(../web-testing/references/safety.md)")):
     if link not in (root / "src/skills" / name / "SKILL.md").read_text(encoding="utf-8"):
@@ -244,6 +250,27 @@ for name in ("ui-design", "design-handoff", "web-testing"):
     for needle in ("npm install -g agent-browser && agent-browser install --with-deps", "agent-browser skills get core"):
         if needle not in text:
             bad.append(f"{name}: missing {needle!r}")
+# mobile: the pinned tool is named everywhere it is installed, no command reaches "whichever device is up", the Mac is never named
+pin = re.search(r'PINNED = "([0-9.]+)"', (root / "src/skills/mobile-testing/scripts/mobile_test.py").read_text(encoding="utf-8")).group(1)
+mobile_text = " ".join(" ".join(x.read_text(encoding="utf-8").split()) for name in ("mobile-build", "mobile-testing")
+                       for x in (root / "src/skills" / name).rglob("*.md"))
+for needle in (f"agent-device@{pin}", "AGENT_DEVICE_NO_UPDATE_NOTIFIER=1", "`--serial` or `--udid`"):
+    if needle not in mobile_text:
+        bad.append(f"mobile skills: missing {needle!r}")
+for name in ("mobile-build", "mobile-testing"):
+    for doc in sorted((root / "src/skills" / name).rglob("*")):
+        if not doc.is_file() or doc.suffix not in (".py", ".md", ".json"):
+            continue
+        text = doc.read_text(encoding="utf-8")
+        if re.search(r"\bmac-build\b|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\.ts\.net", text.replace("127.0.0.1", "")):
+            bad.append(f"{doc.relative_to(root)}: names a host, an address, a tailnet or an owner: those stay outside every repository")
+        for number, line in enumerate(text.splitlines(), 1):
+            if doc.suffix == ".py" and re.search(r"simctl [a-z]+ booted|[\"']booted[\"'] *[,)]", line) and "never" not in line and "refus" not in line and "not a simulator UDID" not in line and "own(\"booted\")" not in line and "build(host, project, \"booted\"" not in line:
+                bad.append(f"{doc.relative_to(root)}:{number}: addresses 'booted' instead of one device by id")
+for doc in (root / "src/skills/mobile-build/scripts/android.py", root / "src/skills/mobile-testing/scripts/mobile_test.py"):
+    for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
+        if re.search(r'subprocess\.run\(\[[^]]*"adb"', line) and '"-s"' not in line:
+            bad.append(f"{doc.name}:{number}: calls adb without going through adb(sdk, serial, ...)")
 # every security topic says what to look for, shows a bad and a good example and says how to prove it
 topics = ("outbound-data", "secrets", "input-validation", "injection", "access-control", "web-session", "rate-limits",
           "logs-and-errors", "dependencies", "files-commands-urls", "money-and-chain", "ci-and-containers", "agent-code")
@@ -257,7 +284,7 @@ for topic in topics:
     if "Prove it" not in heads or not ("What to look for" in heads) or not pair:
         bad.append(f"security-review/{topic}: needs 'What to look for', a bad and a good example, and 'Prove it'")
 # testing changes nothing: no page of these skills documents a command that edits, pushes, merges, files or installs
-for name in ("playbook-test", "web-testing", "api-cli-testing", "playbook-security", "security-review"):
+for name in ("playbook-test", "web-testing", "mobile-testing", "api-cli-testing", "playbook-security", "security-review"):
     for doc in sorted((root / "src/skills" / name).rglob("*.md")):
         for line in doc.read_text(encoding="utf-8").splitlines():
             if re.match(r"\s*(gh (pr|issue) (create|merge|close|delete|edit|comment)|git (push|commit|switch|merge)|ORCA worktree|make install)\b", line):

@@ -15,7 +15,7 @@ when to use it, what to say, what happens, what you get, and its files.
 ## Skills
 
 <!-- skills:start -->
-65 skills in 6 groups. Click a skill for its detail.
+67 skills in 6 groups. Click a skill for its detail.
 
 ### Start here
 
@@ -59,6 +59,8 @@ when to use it, what to say, what happens, what you get, and its files.
 | [interrogate](process.md#interrogate) | Adversarial review where only findings proven by a run survive |
 | [ketchup](process.md#ketchup) | Plain-words catch-up on what changed and what waits on you |
 | [manager](process.md#manager) | Manager: pick the playbook (build by default), orchestrate only, delegate by role, verify, report |
+| [mobile-build](process.md#mobile-build) | Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH) |
+| [mobile-testing](process.md#mobile-testing) | Test a phone or tablet app as a user: real taps, a video per tap, pass or fail with evidence |
 | [planner](process.md#planner) | Planner: split a goal into PR-sized cards with disjoint files, risks and difficulty, as a JSON plan |
 | [principles](process.md#principles) | 23 engineering principles; the router opens the ones that apply (money-path, idempotency, ...) |
 | [project](process.md#project) | Run a project's docs, GitHub repo setup, backlog and status |
