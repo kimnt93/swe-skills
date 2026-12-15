@@ -137,6 +137,7 @@ python3 <github skill>/scripts/pr_loop.py can-remove --worktree <path> --pr <n> 
 ORCA worktree rm --worktree path:<path>
 ```
 
+Removing the worktree needs no question to anyone ([rule](../reviewer/references/fix-loop.md#remove-your-worktree)).
 Check your name on the new commits of `main`, then post the `merge` comment
 ([example](assets/example/merge.md)). An issue left open although its PR said `Closes` gets a `close` comment and is
 closed; a `Refs` issue stays open. `can-remove` allows it, or the worktree stays: never `--force` or

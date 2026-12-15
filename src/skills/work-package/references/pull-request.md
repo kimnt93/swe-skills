@@ -32,7 +32,7 @@ Rules:
   runs the commands again: the reviewer, never the CTO/CEO. In `playbook-quick` nobody does: the issue's *Done when* and
   the required checks are the only check, so the author runs them before opening the PR. The role the playbook names
   merges, by rebase, after checks are green and the branch is not behind `main`. Their comments use the one [PR comment](../../write-comment/references/other-comments.md).
-- Delete the branch after the merge. Remove the worktree when its package is merged.
+- Delete the branch after the merge. Remove the worktree without asking when its package is merged ([rule](../../reviewer/references/fix-loop.md#remove-your-worktree)).
 
 ## Check
 

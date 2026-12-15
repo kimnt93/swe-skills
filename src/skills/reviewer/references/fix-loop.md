@@ -92,12 +92,16 @@ Restarting is the human's decision. Push anything left, then
 
 ## Remove your worktree
 
-After a confirmed merge or a `Stopped`:
+**Removing your own worktree once its work is done is standing approval. Never ask the owner, the CTO/CEO or anyone**,
+and it is not "deleting data": `can-remove` is the only gate. Done means the PR is merged (confirmed on GitHub), or
+closed or `Stopped`, or handed over (`--handover`), or the job was cancelled after its branch was pushed.
 
 ```bash
 python3 <github skill>/scripts/pr_loop.py can-remove --worktree <path> --pr <n> --repo <owner>/<repo>
 ORCA worktree rm --worktree path:<path>
 ```
 
-Refused: keep it and fix the reason. Never `--force` or `--delete-branch`. A worker running inside the worktree reports
-first and removes it as its last command.
+Allowed: remove it at once. Refused: keep it, fix the reason (push what is missing), check again. Never `--force` or
+`--delete-branch`. A worker running inside the worktree reports first and removes it as its last command. A check
+directory (`git worktree remove <check dir>`) is removed the same way, without a question. Another agent's worktree is
+not covered: leave it.
