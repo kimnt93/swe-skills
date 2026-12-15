@@ -82,7 +82,7 @@ issue linked with `Refs` is partial work: **leave it open**.
 
 ## 4. Clean up
 
-[Remove your worktree](../reviewer/references/fix-loop.md#remove-your-worktree), after the confirmed merge or the stop.
+[Remove your worktree](../reviewer/references/fix-loop.md#remove-your-worktree) without asking, after the confirmed merge or the stop.
 
 ## One good, one bad
 

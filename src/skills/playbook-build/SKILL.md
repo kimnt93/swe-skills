@@ -161,8 +161,8 @@ the result itself** before the handover. The bot never codes.
    ```
 
 3. An agent reports only to the bot that started it; that bot verifies, and sends the CTO/CEO the
-   [handover report](assets/example/return-report.md). Then the worktree is removed
-   (`ORCA worktree rm --worktree path:<path>`; refused: keep it, do not force it). A worker inside it reports
+   [handover report](assets/example/return-report.md). Then the worktree is removed without asking
+   ([rule](../reviewer/references/fix-loop.md#remove-your-worktree); `ORCA worktree rm --worktree path:<path>`). A worker inside it reports
    first and removes it last.
 
 The builder is then finished. Cancelled or [`PR BLOCKED`](assets/example/report-b.md) before that: report and keep the

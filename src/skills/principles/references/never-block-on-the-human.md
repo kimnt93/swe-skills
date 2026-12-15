@@ -14,6 +14,8 @@ review gate or playbook stop point gets weaker.
 - **A reversible choice takes the recommended option.** Record it as decided, with its reason, where the work is
   recorded (plan, issue comment, pull request body or report), and continue. It widens no issue, owned-file list or
   accepted plan.
+- **Removing your own finished worktree is never a question**, and not "deleting data": once `can-remove` allows it,
+  remove it ([rule](../../reviewer/references/fix-loop.md#remove-your-worktree)).
 - **Extra work is not a question.** Don't offer it; at most note it in the report.
 
 ## Still ask

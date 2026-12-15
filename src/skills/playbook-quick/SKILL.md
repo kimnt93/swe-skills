@@ -218,7 +218,7 @@ condition still does not hold, or the owner cancels):
 
 ## 7. Developer: remove the worktree
 
-Only after `MERGED` or `STOPPED`. First prove nothing is lost; the script removes nothing:
+Only after `MERGED` or `STOPPED`, and **without asking anyone** ([rule](../reviewer/references/fix-loop.md#remove-your-worktree)). First prove nothing is lost; the script removes nothing:
 
 ```bash
 ORCA worktree current --json            # note this worktree's path
