@@ -3,7 +3,7 @@
 Use these unless the project already has a working different choice. The versions are in the templates' `Cargo.toml`.
 
 *Verified on 2026-12-22 with: the template's format, clippy and unit tests on Rust 1.98, axum 0.8.9, tokio 1.55,
-tokio-postgres 0.7, redis 0.27, rdkafka 0.38, aws-sdk-s3 1.166; the PyO3 template on pyo3 0.28, numpy 0.28, Python 3.13.
+tokio-postgres 0.7, redis 0.27, rdkafka 0.38, aws-sdk-s3 1.166; the PyO3 template on pyo3 0.29, numpy 0.29.
 The live tests last ran on 2026-11-02, against PostgreSQL, Redis, Kafka and RustFS.*
 
 | Concern | Crate | Rule |

@@ -33,5 +33,5 @@ and nothing else**.
 
 ## Versions
 
-`pyo3`, `numpy`, `pyo3-polars` and `polars` move **as one set** (tested: pyo3 0.28, numpy 0.28, pyo3-polars 0.27, polars
-=0.54.4). One raised alone breaks the build or, worse, the ABI between Rust and Python polars.
+`pyo3`, `numpy`, `pyo3-polars` and `polars` move **as one set** (tested: pyo3 0.29, numpy 0.29, pyo3-polars 0.28, polars
+=0.55.2). One raised alone breaks the build or, worse, the ABI between Rust and Python polars.
