@@ -281,7 +281,8 @@ class BuildSlotTest(unittest.TestCase):
         alive = self.enqueue(self.appender("alive"))
         dead.kill()
         dead.wait(timeout=WAIT)
-        self.assertEqual(len(self.tickets()), 2, "the killed waiter's ticket should be left behind")
+        # it could not remove its ticket itself: the waiter behind it does, at its next look at the queue
+        wait_until(lambda: len(self.tickets()) == 1, what="the killed waiter's ticket to be removed")
         release.touch()
         self.wait_ok(h)
         self.wait_ok(alive)
