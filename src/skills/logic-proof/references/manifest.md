@@ -29,6 +29,22 @@ library in the dependency and lock file (for tests only) and the lines in `.giti
 say: the label `size:large`, and under `Scope` the count per part (product, tests, models, `logic.json`, saved files). Do not leave a
 check out to stay below it. Keep `logic.json` short: one line per rule and one per fault, as in the examples.
 
+The pull request linter of the [github](../../github/SKILL.md) skill knows neither these files nor the size: name both in the local run. On the
+pull request the label lifts the size.
+
+```bash
+python3 <github skill>/scripts/pr_lint.py local --body pr.md --allow '<files of the card>' --allow logic.json --allow 'logic/**' \
+  --allow 'tests/*_rules.py' --allow pyproject.toml --allow uv.lock --allow .gitignore --max-lines <count>
+```
+
+**A Python project with a `src/` folder and `uv.lock`** (the template of the `py-code` skill) needs four things:
+
+- `uv add --dev hypothesis`, and `pythonpath = ["src", "."]` under `[tool.pytest.ini_options]`: the `"."` is for `logic/`, which pytest
+  else finds only when `tests/` has an `__init__.py`;
+- `"prepare": [{"command": ["uv", "sync", "--frozen"], "inputs": ["uv.lock", "pyproject.toml"]}]`;
+- the tests as `uv run --frozen --with pytest-xdist==3.9.0 python -m pytest ...`, with the options of the example;
+- the adapter as `uv run --frozen python -m logic.<name>_adapter`.
+
 Do not copy `logic_gate.py` into the project: run the one of the installed skill, so that a pull request cannot change its judge.
 
 ## Fields
@@ -49,7 +65,7 @@ cargo with several test files. Else the first broken rule hides the others.
 | `tla[].runs` | `record` (writes `*.ndjson` into `{out}`), `module`, `config`, `damage`: at least one each of `drop`, `swap` (with the next event), `change` (needs `set`) and `double`; `run` is the file's name without `.ndjson`; `at` picks the first event with these values; `saved`: `dir` and `test`, [see below](#saved-answers-and-runs) |
 | `rules` | see below |
 | `faults` | `id`, `file`, `find` (exact text, exactly once in the file), `replace`, `noticed_by`: rule IDs, `cases:<name>`, `runs:<name>` or `lean`. Every one named must notice it |
-| `assumptions` | `text`, `guard`: `{"test": "<name of a test in the suites>"}` or `{"alert": "<name>", "file": "<file that defines it>"}`, or `{"none": "<why, and who checks it>"}` when neither can exist: the report prints the reason once, and the run ends with exit 2. No `guard` at all is a failed safeguard |
+| `assumptions` | `text`, `guard`: `{"test": "<name of a test in the suites>"}` or `{"alert": "<name>", "file": "<file that defines it>"}`, or `{"none": "<why, and who checks it>"}` when neither can exist: the report prints the reason once, and the run ends with exit 2 until somebody guards it. That is on purpose and stops nothing. No `guard` at all is a failed safeguard |
 
 A rule: `id`, `rule`, `source`, `allowed`, `refused`, `tests` (its property tests), and where they apply:
 
@@ -91,8 +107,9 @@ on several lines, still one JSON array.
 | `run --base <ref>` | compares the rules with another commit; default: the merge base with `origin/main`. Nothing to compare with is exit 2: in a repository without that branch name one, such as `--base HEAD` |
 
 A run works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
-planted faults leave no trace. The first line on stderr names the folder with the full output of each step. Heavy builds wait
-for a slot of the `build-slot` skill when it is installed. In CI run it nightly, or by hand; it is not a required check.
+planted faults leave no trace. The first line on stderr names the folder with the full output of each step. `prepare`, and a `compile` step
+that calls `cargo`, `cmake`, `go`, `make` or `maturin`, wait for a slot of the `build-slot` skill when it is installed; a longer wait is said
+on stderr. Only one TLC runs at a time. In CI run it nightly, or by hand; it is not a required check.
 
 ## The report
 

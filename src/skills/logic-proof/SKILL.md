@@ -37,8 +37,8 @@ Read only the pages for your own kind of logic: a pure calculation needs no TLA+
 
 1. **Write the rules before the code**, from the document, not from the code. One row each: ID, the rule, its source, one
    allowed and one refused case with numbers, the check, the package. The architect writes them in the plan; without a plan,
-   whoever writes the issue. Neither has them: you write them in `logic.json`, and one line in the PR body says that nobody has
-   accepted them yet. An accepted plan freezes them. Read [rules](references/rules.md).
+   whoever writes the issue. Neither has them, or some are missing: take those that are there word for word, write the missing ones
+   in `logic.json`, and one line in the PR body says that nobody has accepted these yet. An accepted plan freezes them. Read [rules](references/rules.md).
 2. **Pick the check** by the kind of logic:
 
    | The logic | Checks |
@@ -77,7 +77,8 @@ After a change to covered code, or on a schedule: [maintain](references/maintain
 [review](references/review.md).
 
 **The gate adds no merge condition.** Exit 0: every rule holds and every safeguard passed. Exit 1: a rule is broken or a
-safeguard failed. Exit 2: not finished. A rule the real code breaks is an ordinary review finding; "not proved" and "rules
+safeguard failed. Exit 2: something is not shown, because of a time limit, a missing tool, nothing to compare with, or an assumption without
+a guard; the last one stays until somebody guards it, on purpose, and stops nothing. A rule the real code breaks is an ordinary review finding; "not proved" and "rules
 changed" are notes for the reader.
 
 ## Good and bad
