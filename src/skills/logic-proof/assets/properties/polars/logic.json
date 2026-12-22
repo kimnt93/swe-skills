@@ -1,0 +1,54 @@
+{
+  "covered": ["pipeline/sales.py"],
+  "compile": [["uv", "run", "--no-project", "--with", "ruff==0.17.8", "ruff", "check", "--isolated", "--no-cache", "--select", "F821,F822,F823", "pipeline"]],
+  "tests": [
+    {
+      "command": ["env", "POLARS_MAX_THREADS=1", "uv", "run", "--no-project", "--with", "polars==1.44.1", "--with", "hypothesis==6.177.1", "--with", "pytest==9.2.0", "--with", "pytest-xdist==3.9.0", "python", "-m", "pytest", "-p", "no:cacheprovider", "-q", "-rA", "-n", "4", "tests/test_sales_rules.py"],
+      "results": "pytest",
+      "only": ["-k", "{test}"],
+      "files": ["tests/test_sales_rules.py"],
+      "timeout": 900
+    }
+  ],
+  "rules": [
+    {
+      "id": "DATA-R1",
+      "rule": "The trend of a day never uses that day or a later one.",
+      "source": "pipeline/sales.py, point 1",
+      "allowed": "day 1 changes from 0.7 to 1000000: the trend of day 1 stays 1.0",
+      "refused": "the same change: the trend of day 1 becomes 500000.5",
+      "tests": ["test_data_r1_the_trend_never_looks_ahead"]
+    },
+    {
+      "id": "DATA-R2",
+      "rule": "The trend is the mean of the last three days before the day, within 1e-9; a first day has none.",
+      "source": "pipeline/sales.py, point 1",
+      "allowed": "1, 2, 3, 4 sold: the trend of day 5 is 3.0",
+      "refused": "1, 2, 3, 4 sold: the trend of day 5 is 2.5",
+      "tests": ["test_data_r2_the_trend_is_the_mean_of_the_last_days_before"]
+    },
+    {
+      "id": "DATA-R3",
+      "rule": "A day that runs again replaces its rows and leaves the other days alone.",
+      "source": "pipeline/sales.py, point 2",
+      "allowed": "day 1 runs twice with 1 row: 1 row for day 1",
+      "refused": "day 1 runs twice with 1 row: 2 rows for day 1",
+      "tests": ["test_data_r3_a_day_that_runs_again_replaces_its_rows"]
+    },
+    {
+      "id": "DATA-R4",
+      "rule": "Totals from parts equal the totals of everything: counts exactly, sums within 1e-9.",
+      "source": "pipeline/sales.py, point 3",
+      "allowed": "0.1, 0.2, 0.7 in three parts: count 3, sum 1.0",
+      "refused": "0.1, 0.2, 0.7 in three parts: count 1",
+      "tests": ["test_data_r4_parts_give_the_same_totals"]
+    }
+  ],
+  "faults": [
+    {"id": "DATA-F1", "file": "pipeline/sales.py", "find": ".shift(1)", "replace": "", "noticed_by": ["DATA-R1", "DATA-R2"]},
+    {"id": "DATA-F2", "file": "pipeline/sales.py", "find": "sales.sort(\"shop\", \"day\").with_columns", "replace": "sales.sort(\"shop\").with_columns", "noticed_by": ["DATA-R2"]},
+    {"id": "DATA-F3", "file": "pipeline/sales.py", "find": ".over(\"shop\")", "replace": "", "noticed_by": ["DATA-R2"]},
+    {"id": "DATA-F4", "file": "pipeline/sales.py", "find": "saved.filter(pl.col(\"day\") != day)", "replace": "saved", "noticed_by": ["DATA-R3"]},
+    {"id": "DATA-F5", "file": "pipeline/sales.py", "find": "agg(pl.col(\"count\").sum(),", "replace": "agg(pl.len().alias(\"count\"),", "noticed_by": ["DATA-R4"]}
+  ]
+}
