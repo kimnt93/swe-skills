@@ -1,6 +1,6 @@
 ---
 name: bot-orchestration
-description: "How standing bots and the agents they start work together: who may message whom (bot to agent, agent back to its own bot, bot to bot to delegate and to report), never agent to agent. The CEO or CTO bot only orchestrates: it writes the issue and delegates it to the bot of its role (architect, designer, developer, tester, devops, reviewer); the developer bot rates it simple, medium or hard, starts an agent on that row of the team's agent table, which builds it and opens the PR, then verifies the work and reports back. Use before delegating a job to another bot, before starting any agent as a bot, and when reporting back."
+description: "Before a bot delegates a job to another bot, on this or another computer, starts an agent or reports back: who holds which role, who may message whom, which row of the agent table an agent runs on, the commands."
 metadata:
   group: process
   summary: "Bots delegate to bots and run their own agents; agents report only to their bot"
@@ -22,23 +22,16 @@ to the bot that holds the role, or to the bot's own agent on the right [row](ref
 to decide, delegate, **verify** (run the evidence command, read the result) and report; where its playbook gives it the
 issue, the decision comment or the merge, it does those itself.
 
-```text
-CEO bot ── issue ──► developer bot ──┬─ brief ─► agent A (issue 1, own worktree)
-   ▲                  ▲     │        └─ brief ─► agent B (issue 2, own worktree)
-   │                  └─────┼───────────── report ─┘   (each agent only to its bot)
-   │                        │ verify, PR
-   └────── status ──────────┘
-```
-
-In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
-`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+`<this skill>` is the folder of this `SKILL.md`; `<github skill>` (any `<name skill>`) is the folder `github` beside it,
+or `<prefix>-github` in an install whose folders carry a prefix. `@PLUGIN@-work` not found? Run
+`python3 <github skill>/scripts/work.py` with the same words.
 
 ## The messages
 
 | From → to | Use it to | Orca | Template |
 |---|---|---|---|
 | bot → bot | **delegate** a job | `send --to "bot:<name>" --chat new --type handoff` the first time, then `send --to "bot:<name>" --chat <child chat id> --type handoff` | [delegate](assets/delegate.template.md) |
-| bot → its agent | **brief** it, then steer it | `worker-start`, then `send --to dispatch:<id>` | [agent brief](assets/agent-brief.template.md) |
+| bot → its agent | **brief** it, then steer it | `@PLUGIN@-work delegate`, then `send --to dispatch:<id>` | [agent brief](assets/agent-brief.template.md) |
 | agent → its bot | **report** the result, or ask | `worker_done`, `ask`, `escalation` | [agent report](assets/agent-report.template.md) |
 | bot → bot | **status** when done or blocked | `send --to "bot:<name>" --chat <return chat id> --type status` | [bot report](assets/bot-report.template.md) |
 | bot → bot | **follow up** on a delegated job: changes, merged, stopped | `send --to "bot:<name>" --chat <child chat id> --type handoff` | [follow-up](assets/follow-up.template.md) |
@@ -67,25 +60,37 @@ The **parent chat** is the chat you delegate from. Each bot you delegate to from
   ([how](references/commands.md#the-child-chat)).
 - **Every later message** from that parent chat to that bot (the next job, a follow-up, changes, merged, stopped, a
   question) uses `--chat` with that id. **Never send delegated work to a bot with no `--chat`:** it lands in the
-  receiver's Home Chat.
+  receiver's Home Chat, which knows nothing about the job.
 - **A different parent chat gets its own child chat.** A bot that delegates further does the same from its own chat and
   keeps the same subject (its chat's title without the sender's name), so the chain is easy to follow.
 - **The child chat is gone, unknown, or more than one matches:** open a new one with `--chat new`, record the new id and
   put the context the receiver needs in that message. **Never guess a chat.**
 - A status still goes to the parent's return address.
 
-**Good:** from its chat `example start`, the CTO bot opens a chat on the developer bot with that subject; it shows as
-`<CTO bot>: example start`. The next issue, the change request and `MERGED` go to its recorded id, and the developer
-bot delegates onward from there with the subject `example start`.
-**Bad:** the CTO bot sends the change request to the developer bot's name alone. It lands in the Home Chat, which knows
-nothing about the job.
-
 ## One agent table
 
 The CTO/CEO holds the team's [agent table](assets/agent-table.template.md): the rows `simple`, `medium`, `hard` and
-`planner/architect`, each with a harness, a model and a reasoning effort. It is the only place that sets them. Every
-brief copies its row, every handoff tells the receiving bot to start its agents from the table, and a missing row means
-**stop and ask**. [Which row](references/routing.md).
+`planner/architect`, each with a harness, a model and a reasoning effort. It is the only place that sets them; a missing
+row means **stop and ask**. Every handoff tells the receiving bot to start its agents from the table.
+[Which row](references/routing.md).
+
+## Start an agent
+
+Write the [agent brief](assets/agent-brief.template.md) so that it stands alone: the agent has none of your chat. Then:
+
+```bash
+@PLUGIN@-work delegate --brief agent-brief.md --repo-selector <Orca repo> --worktree-name <id-lowercase> --dry-run
+@PLUGIN@-work delegate --brief agent-brief.md --repo-selector <Orca repo> --worktree-name <id-lowercase>
+```
+
+It checks the brief, reads the row the brief names from the agent table and starts the agent on exactly that harness,
+model and effort. It has no option to choose anything else, and a missing table or row stops it: ask the owner. By
+default the agent gets a new worktree; `--worktree current` is only for one that edits no tracked file, or when your own
+workspace is the task's.
+
+A **one-off task** whose change you land yourself uses the same brief with `Deliver: commit only`, for a person or a bot.
+Nothing lands because the agent said so: read its diff (`git diff origin/main...HEAD`) and run its evidence command in
+its worktree first.
 
 ## Short replies
 
@@ -93,18 +98,11 @@ A reply or a status report is short: the result, the evidence, the head and what
 not need to act. Long explanation belongs only in the planner/architect's plans and issues, or where somebody asked for
 it.
 
-- **Good:** `PR READY API-03: head <sha>; make verify passed; nothing left.`
-- **Bad:** a status that retells the whole run: every file read, every dead end, then the result in the last line.
-
 ## Questions
 
 Every role follows [the asking rule](../principles/references/never-block-on-the-human.md). A question takes the routes
 above, up to the CTO/CEO: an agent asks only its bot (`ask`); a bot answers what the rule lets it and sends the rest to
 the bot that delegated the job (`question`, or `Needs` in its status), never around it to the owner.
-
-- **Good:** the architect decides the row cap in its plan, with the reason, and sends the CTO bot one open item, a
-  production write, with its recommendation.
-- **Bad:** a developer bot asks the owner which of two helper names to use, and waits.
 
 ## Delegate a bot's job to that bot
 
@@ -146,25 +144,17 @@ functional tests are never moved to the tester, a later package or a `test` lane
 [what the developer delivers](../developer/SKILL.md#what-you-deliver). A `test` lane issue nobody asked the tester for
 is the developer's. A requested test run is [playbook-test](../playbook-test/SKILL.md).
 
-- **Good:** "Limit requests per API key" becomes developer and devops packages, each with its own tests. "And have the
-  tester try it on staging" adds a `playbook-test` run.
-- **Bad:** the CTO adds a "load test" package for the tester, so the developer's PR ships with no functional test.
+## What a role bot does with a handoff
 
-## The build flow
-
-1. **CEO bot** writes the issue (`write-issue`), checks the [merge rules](../github/references/pull-requests.md#merge-rules) allow it,
-   **delegates** it to the developer bot with its own return address, and **ends its turn**.
-2. **Developer bot** (the devops bot for an `ops` lane issue; the tester bot only for a `test` lane issue
-   [the request asked the tester for](#the-tester-only-on-request)) runs the gate, [rates the issue and reads that row of the agent table](references/routing.md), creates the issue's
-   worktree, and **briefs one agent** per issue. Independent issues run in parallel, each with its own agent.
-3. **Agent** does its slice, pushes it and opens the PR when its brief says so, and **reports to its bot only**.
-4. **Developer bot verifies**: runs the evidence command itself and reads the diff against the owned files. A claim is
-   not proof. It also checks that the PR is open and its checks are green.
-5. **Developer bot** sends the CEO bot a **status** and ends its turn.
-6. **CEO bot** continues its playbook: `playbook-build` (the default: it delegates the review to the reviewer bot,
-   which checks the code against the accepted plan and fixes, and merges on its PASS) or `playbook-quick` (no check:
-   it merges when the mechanical conditions hold, or sends a red check or a stale branch back to the developer bot).
-   Feedback goes bot to bot; the developer bot gives it to the same agent, or a new one.
+1. Runs the gate (`python3 <github skill>/scripts/issue_gate.py issue <n> --repo <owner>/<repo>`),
+   [rates the issue and reads that row of the agent table](references/routing.md), and **briefs one agent** in the
+   issue's worktree. Independent issues run in parallel, each with its own agent. Then it **ends its turn**.
+2. When the agent reports, **verifies**: runs the evidence command itself, reads the diff against the owned files, and sees
+   the PR open and its checks green. A claim is not proof.
+3. Sends the bot that delegated the job one **status** with the result and its evidence, and ends its turn. Feedback comes
+   back the same way, and goes to the same agent or a new one.
+4. Releases every agent that has settled ([how](references/commands.md#after-the-job)); its worktree goes when the
+   playbook says so.
 
 ## Agents separate their work
 
@@ -187,19 +177,6 @@ table did the work.
 
 So whoever judges a PR never has the writer's name: a CTO can accept its own developer agent's PR, and its reviewer agent
 is a different writer from its developer agent.
-
-## Done
-
-- The delegating bot received one status with the result and its evidence.
-- Every agent of the job has settled and is released; its worktree is removed when the playbook says so.
-- No message went between two agents, or from an agent to anyone but its bot.
-
-## One good, one bad
-
-- **Good:** the CEO hands issue `API-03` to the developer bot and ends its turn; the developer bot starts an agent on the
-  `medium` row, reruns its test, opens the PR and sends `PR READY`.
-- **Bad:** the CEO starts five developer agents itself, nudges each one and collects their reports, while the developer
-  bot sits idle; or it reads the diff and runs the tests to judge a PR, which is the reviewer's job.
 
 ## Never
 
