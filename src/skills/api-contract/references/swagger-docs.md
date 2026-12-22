@@ -20,7 +20,8 @@ Rules:
 3. **Tags per resource**, plus `health`.
 4. **Pin the Swagger UI assets** (`swagger-ui-dist@5.17.14` from jsdelivr in the templates) with an `integrity` hash and
    `crossorigin="anonymous"`; do not use `latest`. New version, new hash:
-   `curl -fsS <asset url> | openssl dgst -sha384 -binary | base64 -w0`. A service that must not reach a CDN vendors the files and serves them under `/docs/`.
+   `curl -fsS <asset url> | openssl dgst -sha384 -binary | base64 -w0`. A service that must not reach a CDN vendors the
+   files and serves them under `/docs/`.
 5. **Regenerate with every route or model change**; the language test is the guard, review is the backstop.
 6. `/docs` is behind the same Traefik router as the API: no strip-prefix middleware, so the UI's
    `url: "/docs/openapi.json"` is correct on `orders-api.stg.@DOMAIN@`.

@@ -28,20 +28,7 @@ plus `caller`. A `200` proves three things at once: the service is up, the token
 identity the service received.
 
 ```json
-{
-  "status": "ok",
-  "service_name": "orders-api",
-  "env_name": "stg",
-  "node_name": "swarm-worker-1",
-  "api_versions": ["v1"],
-  "service_version": "1.4.2",
-  "started_at": "2026-10-19T08:00:00Z",
-  "checked_at": "2026-10-19T09:00:00Z",
-  "uptime_seconds": 3600,
-  "config": {"port": 3000, "log_level": "info", "docs_url": "/docs"},
-  "checks": [{"name": "postgres", "status": "ok", "latency_ms": 2.4, "error": ""}],
-  "caller": {"user_id": "u-7", "username": "linh"}
-}
+{"status": "ok", "service_name": "orders-api", "...": "every other field of /healthz", "caller": {"user_id": "u-7", "username": "linh"}}
 ```
 
 Full example: [assets/internal.example.json](../assets/internal.example.json); schema:

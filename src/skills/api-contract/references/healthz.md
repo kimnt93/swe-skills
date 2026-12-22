@@ -1,10 +1,9 @@
 # healthz
 
-`GET /healthz` is the one health endpoint of a service, at the root next to `/docs`. It is not
-versioned: it lists every API version in `api_versions`. It tells a person, a probe or a dashboard
-which process answered, whether it is healthy, and how it is configured.
+`GET /healthz` is the one health endpoint, at the root next to `/docs`. It says which process answered, whether it is
+healthy, and how it is configured.
 
-## Template (response body)
+## Response body
 
 ```json
 {
@@ -29,8 +28,7 @@ which process answered, whether it is healthy, and how it is configured.
 }
 ```
 
-The same file is [assets/healthz.example.json](../assets/healthz.example.json); the JSON Schema is
-[assets/healthz.schema.json](../assets/healthz.schema.json) and `scripts/probe_api.py` enforces it.
+`scripts/probe_api.py` checks it against [assets/healthz.schema.json](../assets/healthz.schema.json).
 
 ## Fields
 
@@ -51,7 +49,6 @@ The same file is [assets/healthz.example.json](../assets/healthz.example.json); 
 
 - **Status code**: `200` when `status` is `ok`, `503` when `down`. Nothing else.
 - **Every field always present** (no omitted keys, no `null`): `checks` is `[]`, `service_version` is `""`.
-  Same rule as the response envelope.
 - **Not the envelope.** Probes and dashboards read this body directly, so healthz is the one
   documented exception to `{success, status_code, message, data, error}`.
 - **Public and uncached**: no token, `Cache-Control: no-store`. Register it before the auth layer.
@@ -63,8 +60,7 @@ The same file is [assets/healthz.example.json](../assets/healthz.example.json); 
   Each has a 2 second timeout and runs concurrently. `error` is `""`, `"timeout"` or `"unavailable"`
   and never the exception text; the cause goes to the log with the check name.
 - **Cheap**: a check is a ping, not a query over data. Swarm calls it every 30 seconds per task.
-- **One endpoint**: adding `/v2` adds `"v2"` to `api_versions`, not a second health route. Fields are
-  only ever added, never removed.
+- **Not versioned**: `/v2` adds `"v2"` to `api_versions`, not a second route. Fields are added, never removed.
 
 ## Internal variant
 
@@ -86,5 +82,4 @@ and no leaked error text, no `/v1/healthz` or `/readyz`, and (Go, Rust) every do
 
 `scripts/health.sh --app` (deployment-setup) probes `http://127.0.0.1:$PORT/healthz` and the
 infrastructure in `HEALTH_DEPS`. Because healthz already checks dependencies, a `503` from it fails
-the Swarm health check, which is the intent: an instance that cannot reach its database leaves the
-load balancer.
+the Swarm health check, on purpose: an instance that cannot reach its database leaves the load balancer.
