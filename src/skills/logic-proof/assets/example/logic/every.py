@@ -4,6 +4,10 @@ verify`, 100,000 when the gate asks.
 Hypothesis spends about a millisecond on each example it makes, and far less on
 a number inside it. So an example is a list of 25 cases here. A failure still
 names the one case that fails.
+
+Hypothesis's last phase, `explain`, is left out: it tries hundreds of changes
+of the smallest failing example, and with 25 cases in one example that takes
+minutes. The message of a rule already says what was expected.
 """
 
 from __future__ import annotations
@@ -13,11 +17,12 @@ import os
 from collections.abc import Callable
 
 import pytest
-from hypothesis import example, given, settings
+from hypothesis import Phase, example, given, settings
 from hypothesis import strategies as st
 
 CASES = int(os.environ.get("LOGIC_CASES", "1000"))
 AT_ONCE = 25
+PHASES = (Phase.explicit, Phase.generate, Phase.shrink)
 
 
 def known_broken(link: str) -> pytest.MarkDecorator:
@@ -47,6 +52,7 @@ def every(cases: st.SearchStrategy, *fixed: tuple) -> Callable:
             max_examples=math.ceil(CASES / AT_ONCE),
             deadline=None,
             database=None,
+            phases=PHASES,
         )(run)
 
     return decorate
