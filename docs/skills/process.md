@@ -187,11 +187,12 @@ leases, duplicate messages, permissions. **What happens.** The rules come first,
 an allowed and a refused case with numbers. Every rule gets a property test on the real code; a calculation also a Lean 4 proof
 for every input, tied to the code by 200,000 shared cases; a worker, consumer or retry also a TLA+ model, tied to the code by
 recorded runs. `scripts/logic_gate.py run` checks them and prints the `## Logic proof` section for the pull request; `run --full` also
-plants a fault for each rule and demands that something notices. `save` writes the proved answers and the accepted runs into the project:
+plants a fault for each rule and demands that something notices. For TLA+ a fast native checker, everystate, answers in every run;
+TLC, which needs Java, has the last word in `run --full`. `save` writes the proved answers and the accepted runs into the project:
 its ordinary tests compare the code with them, without Lean or Java. **It blocks no merge.** A rule the code breaks is an ordinary finding.
 **Files.** `references/` (rules, property tests, Lean, TLA+, the stack's building blocks, the manifest, review, maintenance, other tools);
-`assets/example` (Python, complete) and `assets/properties` (Go, Rust, TypeScript, polars). **Setup.** `logic_gate.py setup` puts Lean
-and TLC (about 3.4 GB) into one per-user cache; property tests need neither.
+`assets/example` (Python, complete) and `assets/properties` (Go, Rust, TypeScript, polars). **Setup.** `logic_gate.py setup` puts Lean,
+everystate and TLC (about 3.4 GB) into one per-user cache; property tests need none of them.
 
 ### correct
 

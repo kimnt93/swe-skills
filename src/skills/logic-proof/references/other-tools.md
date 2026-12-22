@@ -1,8 +1,13 @@
 # Other tools
 
 What else exists, and when to take it instead. As of 2026-12-22. **Measured** means tried on real code in our own trials; **read** means taken from
-its documentation or a paper, not tried here. The gate runs none of these; list one as a property test suite when its command prints
+its documentation or a paper, not tried here. The gate runs none of those in the table; list one as a property test suite when its command prints
 one line per test.
+
+For TLA+ the gate itself uses two checkers: **everystate** (a native program, MIT) for every check of every run, because it answers in
+milliseconds and needs no Java, and **TLC**, the reference, for the last word in `run --full`. Measured: on 188 of 195 random mistakes in
+our own models both gave the same answer, and TLC alone refused the other 7 models as malformed. everystate 0.4.13 misses mistakes behind
+[three rare forms](tla.md#write-it-so-that-both-checkers-agree). The tools below are not part of the gate.
 
 | Tool | What it gives | For | Against | Take it when |
 |---|---|---|---|---|

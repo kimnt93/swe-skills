@@ -81,14 +81,14 @@ word for the branch that decided, such as `minimum`, `maximum` or `rate`, and co
 
 ## Saved answers and runs
 
-Lean and TLC run only in the gate. So the gate leaves something for the project's own tests: `save` writes 500 shared cases with the
-**model's** answers into `saved.file`, and each recorded run that TLC accepted into `saved.dir`. The test named in `saved.test` compares
+Lean and the TLA+ checkers run only in the gate. So the gate leaves something for the project's own tests: `save` writes 500 shared cases with the
+**model's** answers into `saved.file`, and each recorded run that the model accepted into `saved.dir`. The test named in `saved.test` compares
 the real code with them in every `make verify`, in milliseconds, without Lean or Java. Property tests draw 100 to 1,000 small values
 there; saved cases hold large ones too. Both files are written by `save` alone; never edit them. A line has at most 1,900
 characters, unless one case or event alone is longer: the security scan of a pull request reads no line over 2,000. A longer run goes
 on several lines, still one JSON array.
 
-- `save` writes everything or nothing. Code and model differ, an outcome is missing or TLC refuses a run: it names the first difference
+- `save` writes everything or nothing. Code and model differ, an outcome is missing or the model refuses a run: it names the first difference
   and ends with exit 1.
 - Every `run` checks that the saved answers are still those of the model, and the saved runs still what the code does. They are not, or
   nothing was saved: a failed safeguard that says `run save`. `run --full` damages one of each, and the test must fail.
@@ -99,8 +99,8 @@ on several lines, still one JSON array.
 
 | Command | What runs |
 |---|---|
-| `run` | property tests at 100,000 cases, Lean build and audit, 200,000 fresh shared cases, the small model with each protection off, the recorded runs and their damaged copies |
-| `run --full` | the same, and the large model, every planted fault, one damaged saved answer and run, a second check of the proofs by `leanchecker` |
+| `run` | property tests at 100,000 cases, Lean build and audit, 200,000 fresh shared cases, the small model with each protection off, the recorded runs and their damaged copies. TLA+ is checked by everystate; no Java starts |
+| `run --full` | the same, and the large model; TLC on what everystate passed (the small and the large world, each recorded run; not the damaged copies, the switched-off protections or the planted faults); every planted fault, one damaged saved answer and run, a second check of the proofs by `leanchecker` |
 | `save` | writes the saved answers and runs into the project; the only command that writes there. The seed is fixed: saving twice changes nothing |
 | `run --rule PAY-R1 --kind property` | one part while you work; both may be repeated. Kinds: `property`, `lean`, `cases`, `tla`, `runs`, `faults` |
 | `run --seed 7` | the shared cases of an earlier report again |
@@ -109,7 +109,9 @@ on several lines, still one JSON array.
 A run works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
 planted faults leave no trace. The first line on stderr names the folder with the full output of each step. A `prepare` or `compile` step
 waits for a slot of the `build-slot` skill, when that is installed, only if it builds: it calls `cargo`, `cmake`, `go`, `make` or `maturin`, or an
-input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Only one TLC runs at a time. In CI run it nightly, or by hand; it is not a required check.
+input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Only one TLC runs at a time, with a small heap. It starts for a model only when no rule of it is broken, but for those marked
+`known_broken`. Without Java `run`, `save` and `changed` work as usual, and `run --full` says "not proved: the final check needs Java" for the
+rules with a model, exit 2. In CI run it nightly, or by hand; it is not a required check.
 
 ## The report
 
@@ -123,5 +125,7 @@ These labels, once each, in this order; `package_lint.py` refuses another shape 
 - **Assumed:** the gateway delivers a key once (guard: `test_contract_gateway_delivers_a_key_once`)
 - **Planted faults:** 9 of 9 noticed
 - **Rules changed:** `PAY-R2` wording: compare with the accepted plan or the issue
-- **Run:** `logic_gate.py run --full` at <40-character sha>: exit 1, 2 min 41 s; Lean 4.37.1, TLC 1.8.0; seed 7
+- **Run:** `logic_gate.py run --full` at <40-character sha>: exit 1, 2 min 41 s; Lean 4.37.1, TLC 1.8.0, everystate 0.4.13; seed 7
 ```
+
+`Run` ends with the tools that really ran: a TLA+ rule without `TLC` there has not had its final check.
