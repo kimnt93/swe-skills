@@ -607,7 +607,7 @@ case "$cmd" in
   keyboard)
     case "$1" in
       dismiss) if [ -n "${FAKE_NO_DISMISS:-}" ]; then echo "Error (UNSUPPORTED_OPERATION): The Apple runner cannot dismiss this keyboard" >&2; exit 1; fi; rm -f "$state.kb"; echo dismissed;;
-      enter) sleep 1; rm -f "$state.kb"; echo "Keyboard enter pressed";;
+      enter) sleep 3; rm -f "$state.kb"; echo "Keyboard enter pressed";;
     esac;;
   fill|type) touch "$state.kb"; if [ "$2" = "--text-stdin" ]; then cat > "$state.stdin"; echo "stdin" >> "$FAKE_LOG"; else echo "$2" > "$state.filled"; fi; echo ok;;
   press)
@@ -806,8 +806,10 @@ def self_test() -> int:
             {"id": "covered", "name": "The keyboard covers a button", "steps": [
                 {"action": "launch", "expect": {"text": "Quantity"}},
                 {"action": "fill", "on": {"id": "quantity"}, "value": "3"},
-                {"action": "tap", "on": {"role": "button", "label": "Covered"}, "max_ms": 800, "expect": {"text": "Covered ok"}}]}]
-        os.environ["FAKE_NO_DISMISS"] = "1"  # the Apple runner cannot dismiss a keyboard: the return key does
+                {"action": "tap", "on": {"role": "button", "label": "Covered"}, "max_ms": 2500, "expect": {"text": "Covered ok"}}]}]
+        # the Apple runner cannot dismiss a keyboard: the return key does. It takes 3 s, more than the tap's 2.5 s, which must
+        # not count it; the tap alone keeps room for a busy machine
+        os.environ["FAKE_NO_DISMISS"] = "1"
         (home / "ios-plan.json").write_text(json.dumps(ios_plan))
         refused(lambda: run(str(home / "ios-plan.json"), "ios", "BBBBBBBB-0000-0000-0000-000000000002", "phone",
                             str(home / "i0")), "no claim")
