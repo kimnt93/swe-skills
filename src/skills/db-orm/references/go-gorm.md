@@ -1,13 +1,12 @@
 # Go + GORM
 
-*Verified on 2026-11-04 with: gorm.io/gorm v1.25.12, gorm.io/driver/postgres v1.5.11, github.com/glebarez/sqlite (tests), Go 1.26. `assets/go-gorm` passes with `-race` on in-memory SQLite and on PostgreSQL 16; `gofmt` and `go vet` are clean.*
+*Verified on 2026-11-04 with: gorm.io/gorm v1.25.12, gorm.io/driver/postgres v1.5.11, github.com/glebarez/sqlite
+(tests), Go 1.26. `assets/go-gorm` passes with `-race` on in-memory SQLite and on PostgreSQL 16; `gofmt` and `go vet`
+are clean.*
 
-Use it only when an ORM is requested or already in the project ([orm-rules](orm-rules.md)); the default is raw SQL
-(`go-code/references/postgres.md`).
-
-Reference: `assets/go-gorm/store.go` (adapter), `open_test.go` (SQLite or PostgreSQL by environment), `store_test.go` (round trip,
-upsert twice, rollback), `zero_values_test.go` (zero values). Copy `store.go` next to the raw store, change `Item` for the project's
-domain type, implement the same port.
+Reference: `assets/go-gorm/store.go` (adapter), `open_test.go` (SQLite or PostgreSQL by environment), `store_test.go`
+(round trip, upsert twice, rollback), `zero_values_test.go` (zero values). Copy `store.go` next to the raw store, change
+`Item` for the project's domain type, implement the same port.
 
 ## Setup
 
@@ -20,9 +19,9 @@ db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})   // gorm.io/driver/pos
 store := ormstore.New(db)
 ```
 
-Build the DSN from the `POSTGRES_*` settings the raw adapter uses; never log it. Another database changes only the dialector:
-`mysql.Open`, `sqlite.Open`, `sqlserver.Open`. `Ping` is the database check of `/healthz`. Set the pool on `db.DB()`
-(`SetMaxOpenConns`, `SetConnMaxLifetime`).
+Build the DSN from the `POSTGRES_*` settings the raw adapter uses; never log it. Another database changes only the
+dialector: `mysql.Open`, `sqlite.Open`, `sqlserver.Open`. `Ping` is the database check of `/healthz`. Set the pool on
+`db.DB()` (`SetMaxOpenConns`, `SetConnMaxLifetime`).
 
 ## Model
 
@@ -36,8 +35,8 @@ type itemModel struct {
 func (itemModel) TableName() string { return "items" }
 ```
 
-No pointers, no `omitempty`, every column named. `CreatedAt` here is an ordinary column the application sets: GORM would also fill a
-field called `CreatedAt` automatically if it were zero, so pass the time explicitly in the domain.
+No pointers, no `omitempty`, every column named. `CreatedAt` here is an ordinary column the application sets: GORM would
+also fill a field called `CreatedAt` automatically if it were zero, so pass the time explicitly in the domain.
 
 ## Operations
 
@@ -53,9 +52,10 @@ field called `CreatedAt` automatically if it were zero, so pass the time explici
 
 ## Pitfalls
 
-- **Struct `Updates` skips zero values** (`0`, `""`, `false`): use a map or `Select("qty", "active")`. A struct `Save` writes all fields.
-- **`Delete`/`Update` without `Where`** is refused by GORM (`ErrMissingWhereClause`); never bypass it with `AllowGlobalUpdate`.
-- **`AutoMigrate`** is for tests on SQLite only; a real database gets goose files.
-- **`Preload` or a join** for children; never query inside a loop. Use `db.Debug()` locally to see the SQL, never in production.
+- **Struct `Updates` skips zero values** (`0`, `""`, `false`): use a map or `Select("qty", "active")`. A struct `Save`
+  writes all fields.
+- **`Delete`/`Update` without `Where`** is refused by GORM (`ErrMissingWhereClause`); never bypass it with
+  `AllowGlobalUpdate`.
+- **`db.Debug()`** shows the SQL locally; never in production.
 - **Context**: always `db.WithContext(ctx)` so cancellation and deadlines reach the driver.
 - **Logger**: GORM logs SQL and parameters at `Info`; keep the default `Warn` or `Silent` so values never reach logs.
