@@ -1,0 +1,1911 @@
+#!/usr/bin/env python3
+"""Check the rules of risky logic against the real code, and print one short report. It reports; it blocks nothing.
+
+    logic_gate.py setup                         put the pinned Lean and TLC into the per-user cache, once
+    logic_gate.py setup --check                 only say what is there and what is missing
+    logic_gate.py run                           the quick set: property tests, Lean, shared cases, small TLA+ model, runs
+    logic_gate.py run --full                    also the large TLA+ model, every planted fault, a second kernel check
+    logic_gate.py run --rule PAY-R1 --kind property     only this rule, only this kind (each may be repeated)
+    logic_gate.py run --base <ref>              compare the rules with <ref> (default: the merge base with origin/main)
+    logic_gate.py run --seed 7                  repeat the shared cases of an earlier run (default: a fresh seed)
+    logic_gate.py changed [--base <ref>]        which covered files a diff touches; none: it needs no gate
+    logic_gate.py check                         read the manifest only
+    logic_gate.py --self-test                   every safeguard refuses what it must (needs no Lean and no Java)
+
+--manifest <file> names the manifest (default ./logic.json; its fields: references/manifest.md). --root <dir> is the
+folder to copy (default: the git repository around the manifest, else the manifest's folder).
+
+IT RUNS THE COMMANDS THE MANIFEST NAMES. On a pull request that is the author's code: check that it is safe to run first.
+Everything runs in one copy of the project under the cache, never in your checkout, so planted faults and damaged runs
+cannot leave a trace there. The report goes to stdout, progress and the place of the logs to stderr.
+
+Exit: 0 every rule holds and every safeguard passed; 1 a rule is broken or a safeguard failed; 2 not finished (a time
+limit, a missing tool, a bad manifest). LOGIC_TOOLS=<dir> moves the cache (default ~/.cache/@PLUGIN@-logic).
+Linux and macOS. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import fnmatch
+import hashlib
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.request
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+LEAN = "4.37.1"
+TOOLCHAIN = f"leanprover/lean4:v{LEAN}"
+ELAN = "4.5.0"
+ELAN_SHA = {
+    "x86_64-unknown-linux-gnu": "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4",
+    "aarch64-unknown-linux-gnu": "bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695",
+    "aarch64-apple-darwin": "168e74a381e01c4d6d322f04dc72ab08fec416cbfb3aaa7805f209231f61acf6",
+    "x86_64-apple-darwin": "bc2d0b6e303237480fe03080469f758748775a3f84d84c979e6ecce0517f425e",
+}
+ELAN_URL = "https://github.com/leanprover/elan/releases/download/v{version}/elan-{triple}.tar.gz"
+TLC = "1.8.0"
+JARS = {  # never TLC's `rolling` tag: its file changes
+    "tla2tools.jar": (f"https://github.com/tlaplus/tlaplus/releases/download/v{TLC}/tla2tools.jar",
+                      "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"),
+    "CommunityModules-deps.jar": ("https://github.com/tlaplus/CommunityModules/releases/download/202612160103/"
+                                  "CommunityModules-deps.jar",
+                                  "60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8"),
+}
+JAVA_MIN = 11
+MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
+SLOT = "@PLUGIN@-build-slot"
+
+
+class Stop(Exception):
+    """The gate cannot go on: exit 2."""
+
+
+def say(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------- the tools
+
+
+def cache() -> Path:
+    own = os.environ.get("LOGIC_TOOLS", "").strip()
+    base = os.environ.get("XDG_CACHE_HOME", "").strip() or "~/.cache"
+    return Path(own or f"{base}/@PLUGIN@-logic").expanduser().resolve()
+
+
+@contextlib.contextmanager
+def locked(path: Path, what: str):
+    """One holder at a time; the others wait. The lock dies with its process."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            say(f"waiting: another run holds {what}")
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def triple() -> str:
+    machine = {"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
+    system = {"Linux": "unknown-linux-gnu", "Darwin": "apple-darwin"}.get(platform.system(), platform.system())
+    return f"{machine}-{system}"
+
+
+def download(url: str, sha: str, target: Path) -> None:
+    """The file at `url` in `target`, or Stop and no file when its SHA-256 is not `sha`."""
+    part = target.with_name(target.name + ".part")
+    say(f"downloading {url}")
+    try:
+        with urllib.request.urlopen(url, timeout=60) as answer, open(part, "wb") as out:
+            shutil.copyfileobj(answer, out)
+        got = digest(part)
+        if got != sha:
+            raise Stop(f"{url}: SHA-256 is {got}, the pin is {sha}; nothing was installed")
+        part.replace(target)
+    except OSError as error:
+        raise Stop(f"{url}: {error}") from error
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def digest(path: Path) -> str:
+    with open(path, "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest() if hasattr(hashlib, "file_digest") \
+            else hashlib.sha256(handle.read()).hexdigest()
+
+
+def lean_problem() -> str:
+    """'' when the pinned Lean is in the cache, else what is missing."""
+    name = TOOLCHAIN.replace("/", "--").replace(":", "---")
+    ready = (cache() / "elan" / "toolchains" / name / "bin" / "lean").exists() and (cache() / "lean.ok").exists()
+    return "" if ready else f"Lean {LEAN} is not in {cache()}"
+
+
+def java_problem() -> str:
+    try:
+        done = subprocess.run(["java", "-version"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        done = None
+    found = re.search(r'version "(?:1\.)?(\d+)', (done.stderr + done.stdout) if done else "")
+    if done is None or done.returncode or not found:
+        return f"no Java on PATH: TLC, the TLA+ checker, needs Java {JAVA_MIN} or newer; install a JRE yourself"
+    if int(found[1]) < JAVA_MIN:
+        return f"Java {found[1]} is too old: TLC, the TLA+ checker, needs Java {JAVA_MIN} or newer"
+    return ""
+
+
+def tlc_problem() -> str:
+    missing = [name for name in JARS if not (cache() / name).exists()]
+    return f"{' and '.join(missing)} not in {cache()}" if missing else java_problem()
+
+
+def setup(only_check: bool) -> int:
+    root = cache()
+    if not only_check:
+        root.mkdir(parents=True, exist_ok=True)
+        with locked(root / "setup.lock", "the setup"):
+            for name, (url, sha) in JARS.items():
+                if not (root / name).exists():
+                    download(url, sha, root / name)
+            if lean_problem():
+                install_lean(root)
+    problems = [p for p in (lean_problem(), tlc_problem()) if p]
+    for problem in problems:
+        print(f"missing: {problem}")
+    if not problems:
+        print(f"ready in {root}: Lean {LEAN}, TLC {TLC}")
+    return 2 if problems else 0
+
+
+def install_lean(root: Path) -> None:
+    """elan from its pinned archive, then the pinned toolchain; no shell profile and no default toolchain is set."""
+    here = triple()
+    if here not in ELAN_SHA:
+        raise Stop(f"no pinned Lean installer for {here} (there is one for {', '.join(ELAN_SHA)})")
+    env = {**os.environ, "ELAN_HOME": str(root / "elan")}
+    elan = root / "elan" / "bin" / "elan"
+    if not elan.exists():
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            archive = Path(folder, "elan.tar.gz")
+            download(ELAN_URL.format(version=ELAN, triple=here), ELAN_SHA[here], archive)
+            with tarfile.open(archive) as tar:
+                member = tar.extractfile("elan-init")
+                Path(folder, "elan-init").write_bytes(member.read() if member else b"")
+            Path(folder, "elan-init").chmod(0o755)
+            tool([str(Path(folder, "elan-init")), "-y", "--no-modify-path", "--default-toolchain", "none"], env)
+    say(f"installing {TOOLCHAIN} (about 3.4 GB on disk, once per user)")
+    tool([str(elan), "toolchain", "install", TOOLCHAIN], env)
+    lean = tool([str(root / "elan" / "bin" / "lean"), f"+{TOOLCHAIN}", "--version"], env)
+    if f"version {LEAN}" not in lean:
+        raise Stop(f"the installed Lean says {lean.strip()!r}, not {LEAN}")
+    (root / "lean.ok").write_text(lean, encoding="utf-8")
+
+
+def tool(command: list[str], env: dict[str, str]) -> str:
+    done = subprocess.run(command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if done.returncode:
+        raise Stop(f"{' '.join(command)} exited {done.returncode}:\n{done.stdout[-2000:]}")
+    return done.stdout
+
+
+# ---------------------------------------------------------------- the manifest
+
+RULE_ID = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-R\d+[a-z]?")
+KINDS = ("property", "lean", "cases", "tla", "runs", "faults")
+DAMAGE = ("drop", "swap", "change", "double")
+RESULTS = {  # how a runner prints one test, {test} being its name; a skipped or ignored test matches neither
+    "pytest": {"pass": r"^(?:PASSED \S*::{test}\b.*|\S+::{test}\S* PASSED.*)$",
+               "fail": r"^(?:(?:FAILED|ERROR) \S*::{test}\b.*|\S+::{test}\S* (?:FAILED|ERROR).*)$"},
+    "cargo": {"pass": r"^test (?:\S*::)?{test}(?: - should panic)? \.\.\. ok$",
+              "fail": r"^test (?:\S*::)?{test}(?: - should panic)? \.\.\. FAILED$"},
+    "go": {"pass": r"^\s*--- PASS: {test}(?:/\S+)? \(", "fail": r"^\s*--- FAIL: {test}(?:/\S+)? \("},
+    "tap": {"pass": r"^\s*ok \d+ - (?!.*# (?:SKIP|TODO)).*{test}(?!\w).*$", "fail": r"^\s*not ok \d+ - .*{test}(?!\w).*$"},
+}
+COMMANDS = {"list of commands", "command"}
+# field: (what it is, whether it must be there)
+TOP = {"covered": ("list of texts", True), "rules": ("list of objects", True), "tests": ("list of objects", True),
+       "prepare": ("list of objects", False), "compile": ("list of commands", False), "lean": ("object", False),
+       "cases": ("list of objects", False), "tla": ("list of objects", False), "faults": ("list of objects", False),
+       "assumptions": ("list of objects", False)}
+RULE = {"id": ("text", True), "rule": ("text", True), "source": ("text", True), "allowed": ("text", True),
+        "refused": ("text", True), "package": ("text", False), "tests": ("list of texts", True),
+        "lean": ("object", False), "tla": ("object", False), "known_broken": ("text", False)}
+RULE_LEAN = {"statement": ("text", True), "theorem": ("text", False), "reached": ("text", False),
+             "cases": ("text", True), "stuck": ("text", False)}
+RULE_TLA = {"model": ("text", True), "properties": ("list of texts", True), "off": ("object", True)}
+SUITE = {"command": ("command", True), "results": ("results", True), "files": ("list of texts", True),
+         "only": ("list of texts", False), "timeout": ("number", False)}
+PREPARE = {"command": ("command", True), "inputs": ("list of texts", True), "timeout": ("number", False)}
+LEANS = {"dir": ("text", True), "modules": ("list of texts", True), "statements": ("list of texts", True),
+         "timeout": ("number", False)}
+CASES = {"name": ("text", True), "generate": ("command", True), "product": ("command", True),
+         "model": ("command", True), "count": ("number", False), "outcome": ("text", False),
+         "outcomes": ("object", True), "timeout": ("number", False)}
+MODEL = {"name": ("text", True), "dir": ("text", True), "module": ("text", True), "statements": ("list of texts", True),
+         "small": ("text", True), "full": ("text", True), "runs": ("object", True), "timeout": ("number", False),
+         "full_timeout": ("number", False)}
+RUNS = {"record": ("command", True), "module": ("text", True), "config": ("text", True),
+        "damage": ("list of objects", True), "timeout": ("number", False)}
+HARM = {"run": ("text", True), "do": ("text", True), "at": ("object", True), "set": ("object", False)}
+FAULT = {"id": ("text", True), "file": ("text", True), "find": ("text", True), "replace": ("any text", True),
+         "noticed_by": ("list of texts", True)}
+ASSUMPTION = {"text": ("text", True), "guard": ("object", False)}
+GUARD = {"test": ("text", False), "alert": ("text", False), "file": ("text", False)}
+
+
+def is_a(value, kind: str) -> bool:
+    if kind == "text":
+        return isinstance(value, str) and bool(value.strip())
+    if kind == "any text":
+        return isinstance(value, str)
+    if kind == "number":
+        return isinstance(value, int) and not isinstance(value, bool) and value > 0
+    if kind == "object":
+        return isinstance(value, dict) and bool(value)
+    if kind == "command":
+        return is_a(value, "list of texts") or (
+            isinstance(value, dict) and set(value) == {"run", "dir"} and is_a(value["run"], "list of texts")
+            and is_a(value["dir"], "text"))
+    if kind == "results":
+        return value in RESULTS if isinstance(value, str) else isinstance(value, dict) and set(value) == {"pass", "fail"}
+    if kind.startswith("list of "):
+        item = {"texts": "text", "objects": "object", "commands": "command"}[kind.removeprefix("list of ")]
+        return isinstance(value, list) and all(is_a(x, item) for x in value) and (bool(value) or item == "object")
+    raise AssertionError(kind)
+
+
+def shape(value: dict, spec: dict, where: str, problems: list[str]) -> bool:
+    before = len(problems)
+    problems += [f"{where}: unknown field {key!r} (known: {', '.join(spec)})" for key in value if key not in spec]
+    for key, (kind, needed) in spec.items():
+        if key not in value:
+            problems += [f"{where}: no {key!r}"] if needed else []
+        elif not is_a(value[key], kind):
+            problems.append(f"{where}: {key!r} must be a {kind}")
+    return len(problems) == before
+
+
+def pattern(glob: str) -> re.Pattern[str]:
+    """A glob over whole paths: * stays inside one folder, ** crosses folders."""
+    parts = re.split(r"(\*\*/|\*\*|\*|\?)", glob)
+    names = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    return re.compile("".join(names.get(part, re.escape(part)) for part in parts))
+
+
+def cfg_blocks(text: str) -> list[tuple[str, str]]:
+    """A TLC configuration as (keyword, its lines). Comments are dropped."""
+    words = ("SPECIFICATION INIT NEXT CONSTANT CONSTANTS INVARIANT INVARIANTS PROPERTY PROPERTIES SYMMETRY VIEW "
+             "CONSTRAINT CONSTRAINTS ACTION_CONSTRAINT ACTION_CONSTRAINTS CHECK_DEADLOCK POSTCONDITION ALIAS").split()
+    blocks: list[tuple[str, str]] = []
+    for line in re.sub(r"\(\*.*?\*\)", " ", text, flags=re.S).splitlines():
+        line = re.sub(r"\\\*.*", "", line).rstrip()
+        first = line.split()[0] if line.split() else ""
+        if first in words:
+            blocks.append((first, line.strip()[len(first):]))
+        elif first and blocks:
+            blocks[-1] = (blocks[-1][0], blocks[-1][1] + "\n" + line)
+    return blocks
+
+
+def cfg_properties(text: str) -> dict[str, str]:
+    """name -> INVARIANT or PROPERTY, for every promise a configuration checks."""
+    found = {}
+    for word, body in cfg_blocks(text):
+        if word.startswith(("INVARIANT", "PROPERT")):
+            found.update({name: "INVARIANT" if word.startswith("INV") else "PROPERTY" for name in body.split()})
+    return found
+
+
+def cfg_for(text: str, properties: list[str], off: dict) -> str:
+    """The configuration with only these promises, and with these constants changed. Stop when one is not there."""
+    kinds = cfg_properties(text)
+    lines = [f"{word} {body}" for word, body in cfg_blocks(text) if not word.startswith(("INVARIANT", "PROPERT"))]
+    result = "\n".join(lines + [f"{kinds[name]} {name}" for name in properties]) + "\n"
+    for name, value in off.items():
+        setting = re.compile(rf"\b{re.escape(name)}\s*=\s*(\{{[^}}]*\}}|\S+)")
+        found = setting.findall(result)
+        if len(found) != 1 or found[0] == str(value):
+            raise Stop(f"'off' sets {name} = {value}, but the configuration "
+                       + ("has it already" if found == [str(value)] else f"sets {name} {len(found)} times"))
+        result = setting.sub(lambda _: f"{name} = {value}", result)
+    return result
+
+
+class Manifest:
+    """logic.json, checked. `problems` is everything wrong with it; it is used only when there are none."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path.resolve()
+        self.home = self.path.parent
+        self.problems: list[str] = []
+        try:
+            self.data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise Stop(f"{path}: {error}") from error
+        if not isinstance(self.data, dict) or not shape(self.data, TOP, "manifest", self.problems):
+            return
+        for key in TOP:
+            setattr(self, key, self.data.get(key, None if key == "lean" else []))
+        self.shapes()
+        if not self.problems:
+            self.references()
+
+    def shapes(self) -> None:
+        p = self.problems
+        for rule in self.rules:
+            where = f"rule {rule.get('id', '?')}"
+            if shape(rule, RULE, where, p) and not RULE_ID.fullmatch(rule["id"]):
+                p.append(f"{where}: an ID looks like PAY-R1")
+            if "lean" in rule and shape(rule["lean"], RULE_LEAN, f"{where}, lean", p):
+                got = [key in rule["lean"] for key in ("theorem", "reached", "stuck")]
+                if got not in ([True, True, False], [False, False, True]):
+                    p.append(f"{where}, lean: give 'theorem' and 'reached', or 'stuck' with why there is no proof yet")
+            if "tla" in rule:
+                shape(rule["tla"], RULE_TLA, f"{where}, tla", p)
+        for key, spec in (("tests", SUITE), ("prepare", PREPARE), ("cases", CASES), ("tla", MODEL), ("faults", FAULT),
+                          ("assumptions", ASSUMPTION)):
+            for n, item in enumerate(getattr(self, key), 1):
+                shape(item, spec, f"{key} {item.get('name') or item.get('id') or n}", p)
+        if self.lean:
+            shape(self.lean, LEANS, "lean", p)
+        for model in self.tla:
+            if is_a(model.get("runs"), "object") and shape(model["runs"], RUNS, f"tla {model.get('name')}, runs", p):
+                for harm in model["runs"]["damage"]:
+                    shape(harm, HARM, f"tla {model.get('name')}, damage", p)
+                    if harm.get("do") not in DAMAGE or ("set" in harm) != (harm.get("do") == "change"):
+                        p.append(f"tla {model.get('name')}, damage: 'do' is one of {', '.join(DAMAGE)}; only 'change' "
+                                 "has 'set'")
+                missing = [kind for kind in DAMAGE if kind not in [h.get("do") for h in model["runs"]["damage"]]]
+                if missing:
+                    p.append(f"tla {model.get('name')}, damage: none of the kind {', '.join(missing)}")
+        for assumption in self.assumptions:
+            if "guard" in assumption:
+                shape(assumption["guard"], GUARD, "assumption guard", p)
+        for what, names in (("rule", [r.get("id") for r in self.rules]), ("fault", [f.get("id") for f in self.faults]),
+                            ("cases", [c.get("name") for c in self.cases]), ("model", [m.get("name") for m in self.tla])):
+            p += [f"two {what}s are called {name}" for name, count in Counter(names).items() if count > 1]
+        if not self.rules or not self.tests:
+            p.append("manifest: it needs at least one rule and one test suite")
+
+    def references(self) -> None:
+        """Every name points at something that exists."""
+        p = self.problems
+        for glob in self.covered:
+            if not any(pattern(glob).fullmatch(x) for x in walk(self.home)) and not (self.home / glob).is_file():
+                p.append(f"covered: {glob} matches no file")
+        for name in self.statement_files():
+            if not (self.home / name).is_file():
+                p.append(f"statement file {name} does not exist")
+        if p:
+            return
+        texts = {name: (self.home / name).read_text(encoding="utf-8") for name in self.statement_files()}
+        tested = "\n".join(texts[name] for suite in self.tests for name in suite["files"])
+        for rule in self.rules:
+            for test in rule["tests"]:
+                if not re.search(rf"{re.escape(test)}(?!\w)", tested):
+                    p.append(f"rule {rule['id']}: no test {test} in the test files")
+            if "lean" in rule and (not self.lean or rule["lean"]["cases"] not in [c["name"] for c in self.cases]):
+                p.append(f"rule {rule['id']}: its Lean model needs shared cases called {rule['lean']['cases']!r}: a "
+                         "model that nothing ties to the code proves nothing about it")
+            if "tla" in rule:
+                self.model_references(rule, texts)
+        if self.lean:
+            pin = self.home / self.lean["dir"] / "lean-toolchain"
+            if not pin.is_file() or pin.read_text(encoding="utf-8").strip() != TOOLCHAIN:
+                p.append(f"{self.lean['dir']}/lean-toolchain must say {TOOLCHAIN}")
+        known = {rule["id"] for rule in self.rules} | {f"cases:{c['name']}" for c in self.cases} \
+            | {f"runs:{m['name']}" for m in self.tla} | ({"lean"} if self.lean else set())
+        for fault in self.faults:
+            p += [f"fault {fault['id']}: 'noticed_by' {name!r} is none of {', '.join(sorted(known))}"
+                  for name in fault["noticed_by"] if name not in known]
+        if self.faults and not self.compile and any(not self.in_lean(f["file"]) for f in self.faults):
+            p.append("planted faults need 'compile': a command that fails when the code does not compile")
+
+    def model_references(self, rule: dict, texts: dict[str, str]) -> None:
+        want, model = rule["tla"], next((m for m in self.tla if m["name"] == rule["tla"]["model"]), None)
+        if model is None:
+            self.problems.append(f"rule {rule['id']}: no TLA+ model called {want['model']!r}")
+            return
+        for config in (model["small"], model["full"], model["runs"]["config"]):
+            path = self.home / model["dir"] / config
+            if not path.is_file():
+                self.problems.append(f"tla {model['name']}: {model['dir']}/{config} does not exist")
+                return
+        for config in (model["small"], model["full"]):
+            there = cfg_properties((self.home / model["dir"] / config).read_text(encoding="utf-8"))
+            self.problems += [f"rule {rule['id']}: {config} does not check {name}" for name in want["properties"]
+                              if name not in there]
+        promised = "\n".join(texts[name] for name in model["statements"])
+        self.problems += [f"rule {rule['id']}: {name} is not defined in {', '.join(model['statements'])}"
+                          for name in want["properties"] if not re.search(rf"^{re.escape(name)}\s*==", promised, re.M)]
+        if not self.problems:
+            try:
+                cfg_for((self.home / model["dir"] / model["small"]).read_text(encoding="utf-8"), want["properties"],
+                        want["off"])
+            except Stop as stop:
+                self.problems.append(f"rule {rule['id']}: {stop}")
+
+    def statement_files(self) -> list[str]:
+        """The files that say what is promised."""
+        names = [name for suite in self.tests for name in suite["files"]]
+        names += self.lean["statements"] if self.lean else []
+        names += [name for model in self.tla for name in model["statements"]]
+        return list(dict.fromkeys(names))
+
+    def in_lean(self, name: str) -> bool:
+        return bool(self.lean) and Path(name).is_relative_to(self.lean["dir"])
+
+    def covers(self, name: str) -> bool:
+        """Whether a change of this file, relative to the manifest, needs the gate."""
+        folders = ([self.lean["dir"]] if self.lean else []) + [m["dir"] for m in self.tla]
+        return (name == self.path.name or name in self.statement_files()
+                or any(Path(name).is_relative_to(folder) for folder in folders)
+                or any(pattern(glob).fullmatch(name) for glob in self.covered))
+
+
+SKIPPED = {".git", "node_modules", "target", ".lake", ".venv", "venv", "__pycache__", ".hypothesis", ".pytest_cache"}
+
+
+def walk(folder: Path) -> list[str]:
+    """Every file under a folder, relative to it, without what builds leave behind."""
+    found = []
+    for top, folders, names in os.walk(folder):
+        folders[:] = [x for x in folders if x not in SKIPPED]
+        found += [os.path.relpath(os.path.join(top, name), folder) for name in names]
+    return sorted(found)
+
+
+def git(folder: Path, *args: str) -> str | None:
+    """What git prints, or None when it fails."""
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, errors="replace")
+    return done.stdout if done.returncode == 0 else None
+
+
+def base_of(folder: Path, asked: str | None) -> str | None:
+    """The commit to compare with: the merge base of HEAD and `asked`, else of origin/main."""
+    found = git(folder, "merge-base", "HEAD", asked or "origin/main")
+    return found.strip() if found else None
+
+
+# ---------------------------------------------------------------- the copy everything runs in
+
+
+class Copy:
+    """One copy of the project per manifest, on disk under the cache, kept so that builds only redo what changed."""
+
+    def __init__(self, root: Path, home: Path) -> None:
+        self.root, self.origin = root, home
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", root.name) or "root"
+        self.base = cache() / "work" / f"{name}-{hashlib.sha256(str(home).encode()).hexdigest()[:10]}"
+        self.tree = self.base / "tree"
+        self.home = self.tree / home.relative_to(root)
+        self.logs = self.base / "logs"
+
+    def sync(self) -> None:
+        """Make the copy equal to the checkout, uncommitted files included. A file that differs is written with a new
+        time, so every build tool sees the change."""
+        for folder in (self.tree, self.logs, self.base / "tmp"):
+            folder.mkdir(parents=True, exist_ok=True)
+        (self.base / "home").write_text(str(self.origin), encoding="utf-8")
+        listed = git(self.root, "ls-files", "-z", "-co", "--exclude-standard")
+        names = [x for x in listed.split("\0") if x] if listed is not None else walk(self.root)
+        names = [x for x in names if (self.root / x).is_symlink() or (self.root / x).is_file()]
+        index = self.base / "files.json"
+        old = json.loads(index.read_text(encoding="utf-8")) if index.exists() else []
+        for name in set(old) - set(names):
+            (self.tree / name).unlink(missing_ok=True)
+        index.write_text(json.dumps(names), encoding="utf-8")
+        for name in names:
+            source, target = self.root / name, self.tree / name
+            if source.is_symlink():
+                if not target.is_symlink() or os.readlink(target) != os.readlink(source):
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.unlink(missing_ok=True)
+                    target.symlink_to(os.readlink(source))
+                continue
+            data = source.read_bytes()
+            if target.is_symlink() or not target.is_file() or target.read_bytes() != data:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.unlink(missing_ok=True)
+                target.write_bytes(data)
+            target.chmod(source.stat().st_mode & 0o777 | 0o600)
+
+    @staticmethod
+    def forget_gone() -> None:
+        """Remove the copies whose project is gone, such as a removed worktree."""
+        for folder in (cache() / "work").glob("*"):
+            home = folder / "home"
+            if home.is_file() and not Path(home.read_text(encoding="utf-8")).exists():
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- running a command
+
+
+@dataclass
+class Done:
+    code: int | None  # None: it ran out of time
+    out: str
+    limit: int = 0
+
+    @property
+    def late(self) -> bool:
+        return self.code is None
+
+    def tail(self) -> str:
+        lines = [x.strip() for x in self.out.splitlines() if x.strip()]
+        return short(lines[-1]) if lines else "it printed nothing"
+
+
+def short(text: str, most: int = 260) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= most else text[: most - 3] + "..."
+
+
+class Runner:
+    """Runs commands in the copy: a time limit each, a few at once, all stopped when the gate stops."""
+
+    def __init__(self, copy: Copy) -> None:
+        self.copy = copy
+        self.turns = threading.BoundedSemaphore(max(2, min(6, (os.cpu_count() or 2) // 2)))
+        self.running: set[subprocess.Popen] = set()
+        self.slot = shutil.which(SLOT)
+        self.count = 0
+        self.lock = threading.Lock()
+        elan = cache() / "elan"
+        self.env = {**os.environ, "ELAN_HOME": str(elan), "PATH": f"{elan / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "PYTHONDONTWRITEBYTECODE": "1",  # a planted fault of the same size and second would run the old code
+                    "TMPDIR": str(copy.base / "tmp"), "LOGIC_CASES": str(MANY), "NO_COLOR": "1", "CARGO_TERM_COLOR": "never", "COLUMNS": "1000"}
+        self.env.pop("CARGO_TARGET_DIR", None)  # a build of a planted fault stays in the copy
+
+    def run(self, name: str, command, limit: int, *, values: dict | None = None, env: dict | None = None,
+            stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None) -> Done:
+        """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file."""
+        parts, where = (command["run"], self.copy.home / command["dir"]) if isinstance(command, dict) \
+            else (command, self.copy.home)
+        for key, value in (values or {}).items():
+            parts = [part.replace("{" + key + "}", str(value)) for part in parts]
+        with self.lock:
+            self.count += 1
+            log = self.copy.logs / f"{self.count:03}-{re.sub(r'[^A-Za-z0-9_.-]+', '-', name)}.log"
+        began = self.copy.base / "tmp" / f"began-{log.stem}"
+        began.unlink(missing_ok=True)
+        if heavy and self.slot:  # the limit counts from the moment the build has its slot
+            parts = [self.slot, "sh", "-c", 'touch "$0" && exec "$@"', str(began), *parts]
+        with self.turns, open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
+                (open(stdout, "wb") if stdout else contextlib.nullcontext(err)) as out:
+            err.write(f"$ {' '.join(parts)}\n".encode())
+            err.flush()
+            try:
+                child = subprocess.Popen(parts, cwd=folder or where, env={**self.env, **(env or {})}, stdin=source,
+                                         stdout=out, stderr=err, start_new_session=True)
+            except OSError as error:
+                err.write(f"{error}\n".encode())
+                return Done(127, f"cannot run {parts[0]}: {error.strerror or error}")
+            self.running.add(child)
+            code = self.wait(child, limit, began if heavy and self.slot else None)
+            self.running.discard(child)
+        text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
+        return Done(code, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text), limit)
+
+    @staticmethod
+    def wait(child: subprocess.Popen, limit: int, began: Path | None) -> int | None:
+        if began:
+            queued = time.monotonic()
+            while child.poll() is None and not began.exists() and time.monotonic() - queued < 3600:
+                time.sleep(0.1)
+        try:
+            return child.wait(limit)
+        except subprocess.TimeoutExpired:
+            stop_group(child)
+            return None
+
+    def stop(self) -> None:
+        for child in list(self.running):
+            stop_group(child)
+
+
+def stop_group(child: subprocess.Popen) -> None:
+    for sign in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(child.pid, sign)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.wait(5)
+            if sign == signal.SIGTERM:
+                continue
+
+
+# ---------------------------------------------------------------- reading what the checkers print
+
+HOLDS, BROKEN, FAILED, UNFINISHED = "holds", "broken", "failed", "unfinished"
+
+
+@dataclass
+class Result:
+    """What one check says about one rule. FAILED: a safeguard refused it. UNFINISHED: no answer."""
+    state: str
+    text: str = ""
+
+
+def out_of_time(done: Done) -> Result:
+    return Result(UNFINISHED, f"time limit after {done.limit} s")
+
+
+def test_state(text: str, results, name: str) -> str:
+    """HOLDS, BROKEN, or UNFINISHED when the runner printed no result for this test."""
+    style = RESULTS[results] if isinstance(results, str) else results
+    if re.search(style["fail"].replace("{test}", re.escape(name)), text, re.M):
+        return BROKEN
+    return HOLDS if re.search(style["pass"].replace("{test}", re.escape(name)), text, re.M) else UNFINISHED
+
+
+def counterexample(text: str, rule: str) -> str:
+    """The input and both answers, from the last '<rule ID>: ...' line of the failing test."""
+    found = []
+    for line in text.splitlines():
+        for part in re.split(rf"\b{re.escape(rule)}: ", line)[1:]:
+            part = re.split(r"\\n|\\\"|[\"'`]\s*$", part)[0].strip()
+            if part and not re.search(r"[{%$]\{?[a-z_]+[^ ]*|%[dvs]", part):  # the test's own source line
+                found.append(part)
+    return short(found[-1]) if found else "its property test fails; start its message with the rule's ID to see why here"
+
+
+STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
+
+
+def axiom_words(name: str) -> str:
+    if name == "sorryAx":
+        return "`sorry`, a proof left open"
+    if "native" in name or name in ("Lean.ofReduceBool", "Lean.ofReduceNat", "Lean.trustCompiler"):
+        return "`native_decide`, which trusts the compiler"
+    return f"the axiom `{name}`"
+
+
+def judge_theorem(fact: dict | None, name: str, statement: str) -> str:
+    """'' when the theorem proves what it must, on the standard axioms only."""
+    if fact is None or not fact["theorem"]:
+        return f"no theorem `{name}`"
+    extra = [a for a in fact["axioms"] if a not in STANDARD_AXIOMS]
+    if extra:
+        return f"`{name}` uses {axiom_words(extra[0])}"
+    if not fact["matches"]:
+        return f"the type of `{name}` is not exactly `{statement}`"
+    return ""
+
+
+def judge_audit(rules: list[dict], facts: list[dict], statements: set[str]) -> tuple[dict[str, Result], list[str]]:
+    """Per rule what Lean settled, and what is wrong with the project as a whole. `statements`: the modules that may
+    hold a statement."""
+    settled: dict[str, Result] = {}
+    problems = [f"`{f['name']}` is a new axiom" for f in facts if f["kind"] == "axiom"]
+    problems += [f"`{f['name']}` runs other code than the proofs are about (implemented_by or extern)"
+                 for f in facts if f["kind"] == "override"]
+    asked = {f["rule"]: f for f in facts if f["kind"] == "rule"}
+    listed = {r["lean"]["statement"] for r in rules}
+    problems += [f"no theorem settles the statement `{f['name']}`: no rule in the manifest names it"
+                 for f in facts if f["kind"] == "statement" and f["name"] not in listed]
+    named = {x for r in rules for x in (r["lean"].get("theorem"), r["lean"].get("reached"))}
+    problems += [f"`{f['name']}` uses {axiom_words(f['axiom'])}" for f in facts
+                 if f["kind"] == "uses" and f["axiom"] not in STANDARD_AXIOMS and f["name"] not in named]
+    for rule in rules:
+        lean, fact = rule["lean"], asked.get(rule["id"])
+        if fact is None or not fact["statement"]:
+            settled[rule["id"]] = Result(FAILED, f"`{lean['statement']}` is no `Rule` with `applies` and `holds`")
+        elif fact["module"] not in statements:
+            settled[rule["id"]] = Result(FAILED, f"`{lean['statement']}` is not in a statement file")
+        elif "stuck" in lean:
+            settled[rule["id"]] = Result(UNFINISHED, f"no proof yet: {lean['stuck']}")
+        else:
+            proof, against = fact["proof"], fact["against"]
+            refuted = bool(against and against["matches"])
+            wrong = judge_theorem(against if refuted else proof, lean["theorem"], lean["statement"])
+            empty = judge_theorem(fact["reached"], lean["reached"], f"some input reaches {lean['statement']}")
+            if wrong or empty:
+                settled[rule["id"]] = Result(FAILED, wrong or f"the rule may be empty: {empty}")
+            elif refuted:
+                settled[rule["id"]] = Result(BROKEN, f"refuted in Lean by `{lean['theorem']}`")
+            else:
+                settled[rule["id"]] = Result(HOLDS)
+    return settled, problems
+
+
+def compare_cases(cases: list[str], product: list[str], model: list[str]) -> str:
+    """'' when the code and the model answer every case the same, else the first difference."""
+    for n, case in enumerate(cases):
+        if n >= len(product) or n >= len(model):
+            who, lines = ("the code", product) if n >= len(product) else ("the model", model)
+            return f"{who} answered {len(lines)} of {len(cases)} cases; the first without an answer is {short(case)}"
+        if product[n] != model[n] and parsed(product[n]) != parsed(model[n]):
+            return f"case {n + 1} of {len(cases)}: {short(case)}, the code says {short(product[n])}, the model " \
+                   f"says {short(model[n])}"
+    if len(product) != len(cases) or len(model) != len(cases):
+        return f"{len(cases)} cases, but {len(product)} answers of the code and {len(model)} of the model"
+    return "" if cases else "the generator printed no case"
+
+
+def parsed(line: str):
+    try:
+        return json.loads(line)
+    except ValueError:
+        return line
+
+
+def rare_outcomes(answers: list[str], key: str, wanted: dict[str, int]) -> str:
+    """'' when every outcome appears often enough."""
+    seen = Counter(str(answer.get(key)) for answer in map(parsed, answers) if isinstance(answer, dict))
+    few = [f"`{name}` {seen[name]} times, at least {least} wanted" for name, least in wanted.items() if seen[name] < least]
+    return "the cases do not reach every outcome: " + ", ".join(few) if few else ""
+
+
+def tlc_state(done: Done) -> Result:
+    """TLC's exit codes: 0 no error; 12 a broken invariant; 13 a broken temporal or action property."""
+    if done.late:
+        return out_of_time(done)
+    if done.code == 0 and "No error has been found" in done.out:
+        return Result(HOLDS)
+    if done.code in (12, 13):
+        steps = re.findall(r"^State \d+: <?(\w+)", done.out, re.M)[1:]
+        return Result(BROKEN, "after " + ", ".join(steps) if steps else "in the first state")
+    errors = re.findall(r"^(?:Error: |\*\*\* Errors?: ).*(?:\n.+)?", done.out, re.M)
+    return Result(FAILED, f"TLC could not check it: {short(errors[0]) if errors else done.tail()}")
+
+
+def never_taken(text: str) -> list[str]:
+    """The actions the model never takes, from the last coverage TLC printed."""
+    last = text.rpartition("The coverage statistics at")[2]
+    seen: Counter = Counter()
+    for name, count in re.findall(r"^<(\w+) line [^>]*>: \d+:(\d+)", last, re.M):
+        seen[name] += int(count)
+    return [name for name, count in seen.items() if count == 0]
+
+
+def judge_run(done: Done, events: int) -> Result:
+    """HOLDS: the model accepts the recorded run. BROKEN: it refuses it. Only the words of the run module count, so a
+    crash of TLC never reads as a refusal."""
+    if done.late:
+        return out_of_time(done)
+    said = re.search(r'RUN (ACCEPTED, events (\d+)|REFUSED at event (\d+: .*?))"?$', done.out, re.M)
+    if done.code == 0 and said and said[2]:
+        return Result(HOLDS) if int(said[2]) == events \
+            else Result(FAILED, f"the model read {said[2]} of {events} events")
+    if done.code == 0 and said:
+        return Result(BROKEN, f"refused at event {short(said[3])}")
+    if done.code in (12, 13):
+        found = re.search(r"^Error: (.* (?:is|was|were) violated)", done.out, re.M)
+        return Result(BROKEN, found[1] if found else "a promise is violated")
+    return Result(FAILED, tlc_state(done).text or "the run module printed neither RUN ACCEPTED nor RUN REFUSED")
+
+
+def damaged(events: list[dict], harm: dict) -> list[dict]:
+    """A copy of a recorded run with one thing wrong. Stop when there is nothing to damage."""
+    where = next((n for n, e in enumerate(events) if all(e.get(k) == v for k, v in harm["at"].items())), None)
+    if where is None:
+        raise Stop(f"no event {json.dumps(harm['at'])}")
+    event, rest = events[where], events[where + 1:]
+    if harm["do"] == "drop":
+        result = events[:where] + rest
+    elif harm["do"] == "double":
+        result = events[:where] + [event, event] + rest
+    elif harm["do"] == "swap":
+        result = events[:where] + rest[:1] + [event] + rest[1:]
+    else:
+        result = events[:where] + [{**event, **harm["set"]}] + rest
+    if result == events:
+        raise Stop(f"{harm['do']} at {json.dumps(harm['at'])} changes nothing")
+    return result
+
+
+def spots(text: str, fault: dict) -> str:
+    """'' when a fault can be planted: its text is there exactly once, and it changes something."""
+    count = text.count(fault["find"])
+    if count != 1:
+        return f"its text is {'not' if not count else f'{count} times'} in {fault['file']}"
+    return "it changes nothing" if fault["find"] == fault["replace"] else ""
+
+
+# ---------------------------------------------------------------- the audit of a Lean project
+
+AUDIT = r"""import Lean
+%(imports)s
+/-! Written by logic_gate.py. It prints facts, one JSON object per line; the gate judges them. -/
+open Lean Meta Elab Command
+
+namespace LogicGate
+
+def roots : List Name := [%(roots)s]
+def standard : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+def fact (kind : String) (fields : List (String × Json)) : IO Unit :=
+  IO.println ("LOGIC " ++ (Json.mkObj (("kind", .str kind) :: fields)).compress)
+
+/-- `Rule α` with exactly the two fields of the template. -/
+def isRule (env : Environment) (type : Expr) : Bool :=
+  match type.getAppFn with
+  | .const name _ => isStructure env name && getStructureFields env name == #[`applies, `holds]
+  | _ => false
+
+/-- The theorem `name`, its axioms, and whether its type is `expected`. -/
+def theoremFact (name : Name) (expected : Expr) : MetaM Json := do
+  let some info := (← getEnv).find? name | return .null
+  let same ← try withoutModifyingState (isDefEq info.type expected) catch _ => pure false
+  let axioms ← collectAxioms name
+  return Json.mkObj [("theorem", .bool (info matches .thmInfo _)), ("matches", .bool same),
+    ("axioms", toJson (axioms.map toString))]
+
+def ruleFact (rule : String) (statement proof reached : Name) : MetaM Unit := do
+  let env ← getEnv
+  let base := [("rule", .str rule)]
+  let some info := env.find? statement | fact "rule" (base ++ [("statement", .bool false)])
+  unless isRule env info.type && info matches .defnInfo _ do
+    fact "rule" (base ++ [("statement", .bool false)])
+    return
+  let module := (env.getModuleIdxFor? statement).bind fun i => env.header.moduleNames[i.toNat]?
+  let it := mkConst statement
+  let input := info.type.appArg!
+  let (always, some') ← withLocalDeclD `x input fun x => do
+    let applies := (mkApp (← mkProjection it `applies) x)
+    let holds := (mkApp (← mkProjection it `holds) x)
+    let always ← mkForallFVars #[x] (← mkArrow applies holds)
+    let some' ← mkAppM ``Exists #[← mkLambdaFVars #[x] applies]
+    return (always, some')
+  fact "rule" (base ++ [("statement", .bool true), ("module", .str (toString (module.getD .anonymous))),
+    ("proof", ← theoremFact proof always), ("against", ← theoremFact proof (mkNot always)),
+    ("reached", ← theoremFact reached some')])
+
+run_cmd do
+  let env ← getEnv
+  let modules := env.header.moduleNames.toList.filter fun m => roots.any (·.isPrefixOf m)
+  fact "modules" [("names", toJson (modules.map toString))]
+  let mut dirty := 0
+  for module in modules do
+    let some index := env.getModuleIdx? module | continue
+    for info in env.header.moduleData[index.toNat]!.constants do
+      if info matches .axiomInfo _ then fact "axiom" [("name", .str (toString info.name))]
+      if info matches .defnInfo _ then
+        if isRule env info.type then
+          fact "statement" [("name", .str (toString info.name)), ("module", .str (toString module))]
+      let other := (Lean.Compiler.getImplementedBy? env info.name).map toString
+      if info.name matches .str _ "ctorIdx" then continue  -- Lean writes it for every inductive type
+      if isExtern env info.name || (other.isSome && !(other.getD "").endsWith "_unsafe_rec") then
+        fact "override" [("name", .str (toString info.name))]
+      if dirty < 20 then
+        for a in ← liftCoreM (collectAxioms info.name) do
+          unless standard.contains a do
+            dirty := dirty + 1
+            fact "uses" [("name", .str (toString info.name)), ("axiom", .str (toString a))]
+  liftTermElabM do
+%(rules)s
+  fact "end" []
+
+end LogicGate
+"""
+
+
+def audit_text(lean: dict, rules: list[dict]) -> str:
+    calls = [f"    ruleFact {json.dumps(r['id'])} `{r['lean']['statement']} `{r['lean'].get('theorem', 'none')} "
+             f"`{r['lean'].get('reached', 'none')}" for r in rules]
+    return AUDIT % {"imports": "\n".join(f"import {name}" for name in lean["modules"]),
+                    "roots": ", ".join(f"`{name}" for name in lean["modules"]), "rules": "\n".join(calls or ["    pure ()"])}
+
+# ---------------------------------------------------------------- the gate
+
+
+class Gate:
+    def __init__(self, manifest: Manifest, copy: Copy, args: argparse.Namespace) -> None:
+        self.m, self.copy, self.args = manifest, copy, args
+        self.runner = Runner(copy)
+        self.kinds = set(args.kind or KINDS)
+        self.rules = [r for r in manifest.rules if not args.rule or r["id"] in args.rule]
+        self.seed = args.seed if args.seed is not None else secrets.randbelow(10**9)
+        self.results: dict[str, dict[str, Result]] = {r["id"]: {} for r in self.rules}
+        self.links: dict[str, Result] = {}  # cases:<name> and runs:<name>: is the model still the code?
+        self.problems: list[Result] = []  # what no single rule carries
+        self.suites: dict[int, Done] = {}
+        self.assumed: list[str] = []
+        names = {r["id"] for r in manifest.rules} - {r["id"] for r in self.rules}  # not picked with --rule
+        picked = ({**f, "noticed_by": [n for n in f["noticed_by"] if n not in names]} for f in manifest.faults
+                  if not names or any(r["id"] in f["noticed_by"] for r in self.rules))
+        self.planned = list(picked)
+        self.faults = "none listed" if not self.planned else "not run (quick)"
+        self.pool = ThreadPoolExecutor(64)
+        self.used: list[str] = []
+
+    def put(self, rules: list[dict], check: str, result: Result) -> None:
+        """Keep the worst: a check that failed once is not made good by a later step."""
+        order = (HOLDS, UNFINISHED, FAILED, BROKEN)
+        for rule in rules:
+            old = self.results[rule["id"]].get(check)
+            if old is None or order.index(result.state) > order.index(old.state):
+                self.results[rule["id"]][check] = result
+
+    def each(self, work, items) -> list:
+        return [f.result() for f in [self.pool.submit(work, item) for item in items]]
+
+    def run(self) -> None:
+        lean = [r for r in self.rules if "lean" in r]
+        chains = []
+        if self.prepare():
+            if "property" in self.kinds:
+                chains.append(self.property_tests)
+            if lean and self.kinds & {"lean", "cases"}:
+                chains.append(lambda: self.lean_and_cases(lean))
+            for model in self.m.tla:
+                rules = [r for r in self.rules if "tla" in r and r["tla"]["model"] == model["name"]]
+                if rules and self.kinds & {"tla", "runs"}:
+                    chains.append(lambda model=model, rules=rules: self.tla(model, rules))
+            self.each(lambda chain: chain(), chains)
+            if self.planned:
+                self.planted()
+        self.changed = self.rules_changed()
+
+    def prepare(self) -> bool:
+        """What the copy needs once, such as installed packages: again only when the inputs change."""
+        stamps = self.copy.base / "prepare.json"
+        known = json.loads(stamps.read_text(encoding="utf-8")) if stamps.exists() else {}
+        for step in self.m.prepare:
+            key = json.dumps([str(self.copy.home), step["command"]])
+            state = hashlib.sha256()
+            for name in step["inputs"]:
+                path = self.copy.home / name
+                state.update(path.read_bytes() if path.is_file() else b"-")
+            if known.get(key) == state.hexdigest():
+                continue
+            done = self.runner.run("prepare", step["command"], step.get("timeout", 900), heavy=True)
+            if done.code != 0:
+                why = out_of_time(done).text if done.late else done.tail()
+                self.problems.append(Result(UNFINISHED, f"nothing ran: `prepare` failed: {why}"))
+                return False
+            known[key] = state.hexdigest()
+            stamps.write_text(json.dumps(known), encoding="utf-8")
+        return True
+
+    # property tests and the guards of the assumptions
+
+    def property_tests(self) -> None:
+        wanted = [n for n, suite in enumerate(self.m.tests) if not self.args.rule or self.in_suite(n, self.rules)]
+        self.each(self.suite, wanted)
+        for rule in self.rules:
+            self.put([rule], "property", self.tests_of(rule, list(self.suites.items())))
+        for n in wanted:
+            done, suite = self.suites[n], self.m.tests[n]
+            tests = [t for r in self.m.rules for t in r["tests"]]
+            if done.code not in (0, None) and not any(
+                    test_state(done.out, suite["results"], t) == BROKEN for t in tests) and any(
+                    test_state(done.out, suite["results"], t) == HOLDS for t in tests):
+                self.problems.append(Result(FAILED, f"the test command of {suite['files'][0]} exited {done.code}, "
+                                                    f"but no test of a rule failed: {done.tail()}"))
+        if not self.args.rule:
+            for assumption in self.m.assumptions:
+                self.assumption(assumption)
+
+    def in_suite(self, n: int, rules: list[dict]) -> bool:
+        text = "\n".join((self.copy.home / name).read_text(encoding="utf-8") for name in self.m.tests[n]["files"])
+        return any(re.search(rf"{re.escape(test)}(?!\w)", text) for rule in rules for test in rule["tests"])
+
+    def suite(self, n: int) -> None:
+        suite = self.m.tests[n]
+        say(f"property tests: {suite['files'][0]}")
+        self.suites[n] = self.runner.run(f"tests-{n + 1}", suite["command"], suite.get("timeout", 600))
+
+    def tests_of(self, rule: dict, suites: list[tuple[int, Done]]) -> Result:
+        """What the finished runs, each with the number of its suite, say about the tests of one rule."""
+        worst = Result(HOLDS)
+        for test in rule["tests"]:
+            states = [test_state(done.out, self.m.tests[n]["results"], test) for n, done in suites]
+            if BROKEN in states:
+                return Result(BROKEN, counterexample(suites[states.index(BROKEN)][1].out, rule["id"]))
+            if HOLDS not in states:
+                homes = [done for n, done in suites if self.in_suite(n, [rule])]
+                late = next((done for done in homes if done.late), None)
+                worst = out_of_time(late) if late else Result(
+                    UNFINISHED, f"the test {test} did not run: {homes[0].tail() if homes else 'no suite holds it'}")
+        return worst
+
+    def assumption(self, assumption: dict) -> None:
+        text, guard, where = assumption["text"], assumption.get("guard", {}), ""
+        if "test" in guard:
+            states = [test_state(d.out, self.m.tests[n]["results"], guard["test"]) for n, d in self.suites.items()]
+            where = f"`{guard['test']}`"
+            if BROKEN in states:
+                self.problems.append(Result(FAILED, f"an assumption does not hold: {text} ({where} fails)"))
+            elif HOLDS not in states:
+                late = any(d.late for d in self.suites.values())
+                self.problems.append(Result(UNFINISHED if late else FAILED, f"the guard {where} of an assumption did "
+                                     f"not run{'' if late else ': no such test'}"))
+        elif "alert" in guard and "file" in guard:
+            where = f"the alert `{guard['alert']}`"
+            path = self.copy.home / guard["file"]
+            if not path.is_file() or guard["alert"] not in path.read_text(encoding="utf-8", errors="replace"):
+                self.problems.append(Result(FAILED, f"{where} that guards an assumption is not in {guard['file']}"))
+        else:
+            self.problems.append(Result(FAILED, f"an assumption has no guard (a test, or an alert and its file): {text}"))
+        self.assumed.append(f"{text} (guard: {where or 'none'})")
+
+    # Lean and the shared cases
+
+    def lean_and_cases(self, rules: list[dict]) -> None:
+        sets = [c for c in self.m.cases if c["name"] in {r["lean"]["cases"] for r in rules}]
+        answers = [self.pool.submit(self.product, c) for c in sets] if "cases" in self.kinds else []
+        problem = lean_problem()
+        if problem:
+            self.put(rules, "Lean", Result(UNFINISHED, f"{problem}: run `logic_gate.py setup`"))
+            return
+        self.used.append(f"Lean {LEAN}")
+        built = self.build_lean()
+        if built.state != HOLDS:
+            self.put(rules, "Lean", built)
+        elif "lean" in self.kinds:
+            self.audit(rules)
+        for cases, answer in zip(sets, answers):
+            self.links[f"cases:{cases['name']}"] = answer.result() if answer.result().state != HOLDS \
+                else self.against_model(cases)
+
+    def lake(self, name: str, *args: str, heavy: bool = False) -> Done:
+        return self.runner.run(name, ["lake", *args], self.m.lean.get("timeout", 900), heavy=heavy,
+                               folder=self.copy.home / self.m.lean["dir"])
+
+    def build_lean(self) -> Result:
+        say("Lean: build")
+        done = self.lake("lean-build", "build", heavy=True)
+        if done.late:
+            return out_of_time(done)
+        if done.code:
+            errors = [x for x in re.findall(r"^error: (.*)", done.out, re.M)]
+            return Result(FAILED, f"the build fails: {short(errors[0]) if errors else done.tail()}")
+        return Result(HOLDS)
+
+    def audit(self, rules: list[dict]) -> None:
+        say("Lean: audit")
+        folder = self.copy.home / self.m.lean["dir"]
+        (self.copy.base / "Audit.lean").write_text(audit_text(self.m.lean, rules), encoding="utf-8")
+        done = self.lake("lean-audit", "env", "lean", str(self.copy.base / "Audit.lean"))
+        facts = [json.loads(x[6:]) for x in done.out.splitlines() if x.startswith("LOGIC ")]
+        if done.late or done.code or not facts or facts[-1]["kind"] != "end":
+            errors = re.findall(r"error[:(].*", done.out)
+            self.put(rules, "Lean", out_of_time(done) if done.late
+                     else Result(FAILED, f"the audit fails: {short(errors[0]) if errors else done.tail()}"))
+            return
+        modules = {name for f in facts if f["kind"] == "modules" for name in f["names"]}
+        files = {str(Path(x).with_suffix("")).replace("/", "."): x for x in walk(folder)
+                 if x.endswith(".lean") and x != "lakefile.lean"}
+        everyone = [r for r in self.m.rules if "lean" in r]
+        statements = {str(Path(x).relative_to(self.m.lean["dir"]).with_suffix("")).replace("/", ".")
+                      for x in self.m.lean["statements"]}
+        settled, problems = judge_audit(rules, [f for f in facts if f["kind"] != "statement" or f["name"] not in
+                                                {r["lean"]["statement"] for r in everyone}], statements)
+        problems += [f"{files[name]} is not part of the audited modules" for name in sorted(set(files) - modules)]
+        for rule in rules:
+            self.put([rule], "Lean", settled[rule["id"]])
+        self.problems += [Result(FAILED, f"Lean: {text}") for text in problems]
+        if self.args.full:
+            say("Lean: second kernel check")
+            done = self.lake("lean-kernel", "env", "leanchecker", *sorted(modules))
+            if done.code != 0:
+                self.put(rules, "Lean", out_of_time(done) if done.late
+                         else Result(FAILED, f"the second kernel check refuses it: {done.tail()}"))
+
+    def case_file(self, cases: dict, what: str) -> Path:
+        folder = self.copy.base / "cases"
+        folder.mkdir(exist_ok=True)
+        return folder / f"{re.sub(r'[^A-Za-z0-9_-]', '-', cases['name'])}.{what}"
+
+    def product(self, cases: dict) -> Result:
+        """Fresh cases, answered by the real code."""
+        count = cases.get("count", 200_000)
+        say(f"shared cases {cases['name']}: {count}, seed {self.seed}")
+        done = self.runner.run(f"cases-{cases['name']}", cases["generate"], cases.get("timeout", 600),
+                               values={"count": count, "seed": self.seed}, stdout=self.case_file(cases, "jsonl"))
+        if done.code != 0:
+            return out_of_time(done) if done.late else Result(FAILED, f"the case generator fails: {done.tail()}")
+        got = len(lines_of(self.case_file(cases, "jsonl")))
+        if got != count:
+            return Result(FAILED, f"the generator printed {got} of {count} cases")
+        done = self.answer(cases, "product")
+        if done.code != 0:
+            return out_of_time(done) if done.late else Result(
+                FAILED, f"the adapter of the code fails after {len(lines_of(self.case_file(cases, 'product')))} of "
+                f"{count} cases: {done.tail()}")
+        return Result(HOLDS)
+
+    def answer(self, cases: dict, who: str) -> Done:
+        return self.runner.run(f"cases-{cases['name']}-{who}", cases[who], cases.get("timeout", 600),
+                               stdin=self.case_file(cases, "jsonl"), stdout=self.case_file(cases, who))
+
+    def against_model(self, cases: dict) -> Result:
+        done = self.answer(cases, "model")
+        if done.code != 0:
+            return out_of_time(done) if done.late else Result(FAILED, f"the model's program fails: {done.tail()}")
+        asked, code, model = (lines_of(self.case_file(cases, x)) for x in ("jsonl", "product", "model"))
+        wrong = compare_cases(asked, code, model) or rare_outcomes(code, cases.get("outcome", "outcome"),
+                                                                   cases["outcomes"])
+        return Result(FAILED, f"{wrong} (seed {self.seed})") if wrong else Result(HOLDS)
+
+    # TLA+
+
+    def tlc(self, name: str, model: dict, module: str, config: str, limit: int, *, text: str | None = None,
+            workers: int = 1, more: tuple[str, ...] = (), env: dict | None = None) -> Done:
+        """One run of TLC. With `text`, `config` is the name of a configuration written for this run."""
+        folder = self.copy.home / model["dir"]
+        if text is not None:
+            (folder / config).write_text(text, encoding="utf-8")
+        states = self.copy.base / "states" / name
+        shutil.rmtree(states, ignore_errors=True)
+        jars = os.pathsep.join(str(cache() / jar) for jar in JARS)
+        done = self.runner.run(name, ["java", f"-Xmx{2 if workers < 3 else 4}g", "-XX:+UseParallelGC",
+                                      f"-Djava.io.tmpdir={self.copy.base / 'tmp'}", "-cp", jars, "tlc2.TLC",
+                                      "-noGenerateSpecTE", "-workers", str(workers), "-metadir", str(states), *more,
+                                      "-config", config, module], limit, env=env, folder=folder)
+        shutil.rmtree(states, ignore_errors=True)
+        return done
+
+    def tla(self, model: dict, rules: list[dict]) -> None:
+        problem = tlc_problem()
+        if problem:
+            self.put(rules, "TLA+", Result(UNFINISHED, f"{problem}: run `logic_gate.py setup`"))
+            return
+        if f"TLC {TLC}" not in self.used:
+            self.used.append(f"TLC {TLC}")
+        chains = []
+        if "tla" in self.kinds:
+            chains += [lambda: self.world(model, rules, "small"), lambda: self.each(
+                lambda rule: self.switched_off(model, rule), rules)]
+            if self.args.full:
+                chains.append(lambda: self.world(model, rules, "full"))
+        if "runs" in self.kinds:
+            chains.append(lambda: self.links.update({f"runs:{model['name']}": self.runs(model)}))
+        self.each(lambda chain: chain(), chains)
+
+    def world(self, model: dict, rules: list[dict], size: str) -> None:
+        """Every rule in one configuration; when something breaks, each rule alone, to see which."""
+        say(f"TLA+ {model['name']}: the {size} model")
+        limit = model.get("timeout", 600) if size == "small" else model.get("full_timeout", 3600)
+        name, workers = f"tla-{model['name']}-{size}", 2 if size == "small" else max(3, (os.cpu_count() or 2) // 2)
+        done = self.tlc(name, model, model["module"], model[size], limit, workers=workers,
+                        more=("-coverage", "1") if size == "small" else ())
+        found = tlc_state(done)
+        if found.state == BROKEN:
+            text = (self.copy.home / model["dir"] / model[size]).read_text(encoding="utf-8")
+
+            def alone(rule: dict) -> Result:
+                own = cfg_for(text, rule["tla"]["properties"], {})
+                return tlc_state(self.tlc(f"{name}-{rule['id']}", model, model["module"], f"gate-{size}-{rule['id']}.cfg",
+                                          limit, text=own, workers=2))
+            each = self.each(alone, rules)
+            for rule, result in zip(rules, each):
+                self.put([rule], "TLA+", Result(result.state, f"in the TLA+ model, {result.text}")
+                         if result.state == BROKEN else result)
+            if all(result.state == HOLDS for result in each) and rules == [r for r in self.m.rules if "tla" in r and
+                                                                          r["tla"]["model"] == model["name"]]:
+                why = re.search(r"^Error: (.*violated.*)", done.out, re.M)
+                self.put(rules, "TLA+", Result(FAILED, f"the model breaks a promise no rule names: {why[1] if why else ''}"))
+            return
+        self.put(rules, "TLA+", found)
+        idle = never_taken(done.out) if size == "small" and found.state == HOLDS else []
+        if idle:
+            self.put(rules, "TLA+", Result(FAILED, f"the model never takes the action `{'`, `'.join(idle)}`"))
+
+    def switched_off(self, model: dict, rule: dict) -> None:
+        """A rule that still holds without its protection says nothing about the protection."""
+        text = (self.copy.home / model["dir"] / model["small"]).read_text(encoding="utf-8")
+        off = rule["tla"]["off"]
+        done = self.tlc(f"tla-{model['name']}-off-{rule['id']}", model, model["module"], f"gate-off-{rule['id']}.cfg",
+                        model.get("timeout", 600), text=cfg_for(text, rule["tla"]["properties"], off))
+        found, what = tlc_state(done), ", ".join(f"{name} = {value}" for name, value in off.items())
+        if found.state == HOLDS:
+            self.put([rule], "TLA+", Result(FAILED, f"it still passes with {what}, so the model does not show it"))
+        elif found.state != BROKEN:
+            self.put([rule], "TLA+", Result(found.state, f"with {what}: {found.text}"))
+
+    def record(self, model: dict) -> tuple[Result, dict[str, list[dict]]]:
+        """The runs the real code makes now, by name."""
+        out = self.copy.base / "runs" / model["name"]
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        limit = model["runs"].get("timeout", 120)
+        done = self.runner.run(f"record-{model['name']}", model["runs"]["record"], limit, values={"out": out})
+        if done.code != 0:
+            return (out_of_time(done) if done.late else Result(FAILED, f"the recorder fails: {done.tail()}")), {}
+        runs = {}
+        for path in sorted(out.glob("*.ndjson")):
+            try:
+                runs[path.stem] = [json.loads(x) for x in lines_of(path)]
+            except ValueError:
+                return Result(FAILED, f"the recorded run {path.name} is not one JSON object per line"), {}
+            if not runs[path.stem]:
+                return Result(FAILED, f"the recorded run {path.name} has no events"), {}
+        return (Result(HOLDS) if runs else Result(FAILED, "the recorder wrote no *.ndjson file")), runs
+
+    def judge(self, model: dict, name: str, events: list[dict]) -> Result:
+        path = self.copy.base / "runs" / f"{model['name']}-{name}.judged"
+        path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        done = self.tlc(f"run-{model['name']}-{name}", model, model["runs"]["module"], model["runs"]["config"],
+                        model["runs"].get("timeout", 120), env={"RUN": str(path)})
+        return judge_run(done, len(events))
+
+    def runs(self, model: dict) -> Result:
+        """HOLDS when the model accepts every recorded run and refuses every damaged one."""
+        say(f"TLA+ {model['name']}: recorded runs")
+        state, runs = self.record(model)
+        if state.state != HOLDS:
+            return state
+
+        def good(name: str) -> Result:
+            found = self.judge(model, name, runs[name])
+            return found if found.state == HOLDS else Result(
+                UNFINISHED if found.state == UNFINISHED else FAILED,
+                f"the recorded run `{name}` of the real code is no behaviour of the model: {found.text}")
+
+        def bad(item: tuple[int, dict]) -> Result:
+            n, harm = item
+            what = f"the run `{harm['run']}` with {harm['do']} at {json.dumps(harm['at'])}"
+            if harm["run"] not in runs:
+                return Result(FAILED, f"there is no recorded run `{harm['run']}` to damage")
+            try:
+                found = self.judge(model, f"damaged-{n}", damaged(runs[harm["run"]], harm))
+            except Stop as stop:
+                return Result(FAILED, f"{what}: {stop}")
+            if found.state == BROKEN:
+                return Result(HOLDS)
+            return Result(FAILED, f"the model accepts {what}: it checks too little") if found.state == HOLDS \
+                else Result(found.state, f"{what}: {found.text}")
+
+        for results in (self.each(good, runs), self.each(bad, enumerate(model["runs"]["damage"], 1))):
+            wrong = [r for r in results if r.state != HOLDS]
+            if wrong:
+                return wrong[0]
+        return Result(HOLDS)
+
+    # planted faults
+
+    def planted(self) -> None:
+        texts = {f["file"]: (self.copy.home / f["file"]) for f in self.planned}
+        texts = {name: path.read_text(encoding="utf-8") if path.is_file() else "" for name, path in texts.items()}
+        cannot = {f["id"]: spots(texts[f["file"]], f) for f in self.planned}
+        cannot = {name: why for name, why in cannot.items() if why}
+        if not self.args.full or "faults" not in self.kinds:
+            stale = "; ".join(f"`{name}`: {why}" for name, why in cannot.items())
+            self.faults = f"not run ({'not picked' if self.args.full else 'quick'}){'; ' + stale if stale else ''}"
+            if stale:
+                self.problems.append(Result(FAILED, f"a planted fault cannot be planted: {stale}"))
+            return
+        wrong = []
+        for fault in self.planned:
+            why = cannot.get(fault["id"])
+            say(f"planted fault {fault['id']}")
+            found = Result(FAILED, f"not a test: {why}") if why else self.plant(fault, texts[fault["file"]])
+            if found.state != HOLDS:
+                wrong.append(f"`{fault['id']}` {found.text}")
+                self.problems.append(Result(found.state, ""))
+        total = len(self.planned)
+        self.faults = f"{total - len(wrong)} of {total} noticed" + ("; " + "; ".join(wrong) if wrong else "")
+
+    def plant(self, fault: dict, text: str) -> Result:
+        path, in_lean = self.copy.home / fault["file"], self.m.in_lean(fault["file"])
+        original = path.read_bytes()
+        try:
+            path.write_text(text.replace(fault["find"], fault["replace"]), encoding="utf-8")
+            for command in [] if in_lean else self.m.compile:
+                done = self.runner.run(f"fault-{fault['id']}-compile", command, 900, heavy=True)
+                if done.code != 0:
+                    return Result(UNFINISHED, f"not judged: {out_of_time(done).text}") if done.late \
+                        else Result(FAILED, f"not a test: it does not compile: {done.tail()}")
+            rules = [r for r in self.m.rules if r["id"] in fault["noticed_by"]]
+            jobs = [(n, tests) for n, suite in enumerate(self.m.tests) if self.in_suite(n, rules) for tests in
+                    ([(t,) for r in rules if self.in_suite(n, [r]) for t in r["tests"]] if "only" in suite else [()])]
+            suites = self.each(lambda job: (job[0], self.faulted_tests(fault, *job)), jobs)
+            found = self.each(lambda name: self.noticed(fault, name, suites), fault["noticed_by"])
+        finally:
+            path.write_bytes(original)
+            if in_lean:
+                self.build_lean()
+        return next((r for r in found if r.state != HOLDS), Result(HOLDS))
+
+    def faulted_tests(self, fault: dict, n: int, tests: tuple[str, ...]) -> Done:
+        """A suite on the faulted code; only the named test when the suite says how."""
+        suite, more = self.m.tests[n], [x.replace("{test}", t) for t in tests for x in self.m.tests[n]["only"]]
+        command = suite["command"]
+        command = {**command, "run": command["run"] + more} if isinstance(command, dict) else command + more
+        return self.runner.run(f"fault-{fault['id']}-tests-{n + 1}", command, suite.get("timeout", 600))
+
+    def noticed(self, fault: dict, name: str, suites: list[tuple[int, Done]]) -> Result:
+        """HOLDS when this check, which passes on the code as it is, fails on the faulted code."""
+        missed = Result(FAILED, f"was not noticed by {name}")
+        rule = next((r for r in self.m.rules if r["id"] == name), None)
+        if rule:
+            before = self.tests_of(rule, list(self.suites.items()))
+            if before.state != HOLDS:
+                return Result(UNFINISHED, f"not judged: the tests of {name} do not pass on the code as it is")
+            now = self.tests_of(rule, suites)
+            return Result(HOLDS) if now.state == BROKEN else missed if now.state == HOLDS \
+                else Result(FAILED, f"not a test: {now.text}")
+        if name == "lean":
+            done = self.lake(f"fault-{fault['id']}-lean", "build", heavy=True)
+            own = str(Path(fault["file"]).relative_to(self.m.lean["dir"])) if self.m.in_lean(fault["file"]) else "?"
+            if done.late:
+                return Result(UNFINISHED, f"not judged: {out_of_time(done).text}")
+            if f"error: {own}:" in done.out:
+                return Result(FAILED, "not a test: it does not compile")
+            return Result(HOLDS) if done.code and re.search(r"^error: \S+\.lean:\d+", done.out, re.M) else missed
+        if self.links.get(name, Result(UNFINISHED)).state != HOLDS:
+            return Result(UNFINISHED, f"not judged: {name} does not pass on the code as it is")
+        if name.startswith("cases:"):
+            cases = next(c for c in self.m.cases if f"cases:{c['name']}" == name)
+            if self.m.in_lean(fault["file"]):
+                return Result(FAILED, "not a test: name `lean` for a fault in the model")
+            done = self.answer(cases, "product")
+            asked, code, model = (lines_of(self.case_file(cases, x)) for x in ("jsonl", "product", "model"))
+            if done.late:
+                return Result(UNFINISHED, f"not judged: {out_of_time(done).text}")
+            if not code:
+                return Result(FAILED, f"not a test: the adapter does not run: {done.tail()}")
+            return Result(HOLDS) if compare_cases(asked, code, model) else missed
+        model = next(m for m in self.m.tla if f"runs:{m['name']}" == name)
+        state, runs = self.record(model)
+        if state.state != HOLDS:
+            return Result(state.state, f"not a test: {state.text}")
+        judged = self.each(lambda run: self.judge(model, run, runs[run]), runs)
+        return Result(HOLDS) if any(r.state == BROKEN for r in judged) else \
+            next((r for r in judged if r.state != HOLDS), missed)
+
+    # the report
+
+    def rules_changed(self) -> str:
+        base = base_of(self.copy.root, self.args.base)
+        if base is None:
+            self.problems.append(Result(UNFINISHED, ""))
+            return f"not compared: no commit {self.args.base or 'origin/main'} here; name one with --base <ref>"
+        home = self.m.home.relative_to(self.copy.root)
+        before = git(self.copy.root, "show", f"{base}:{(home / self.m.path.name).as_posix()}")
+        if before is None:
+            return f"all {len(self.m.rules)} rules are new: compare with the accepted plan"
+        try:
+            old = json.loads(before)
+        except ValueError:
+            old = {}
+        found = changed_rules(old, self.m.data)
+        for name in self.m.statement_files():
+            now = (self.m.home / name).read_text(encoding="utf-8")
+            if git(self.copy.root, "show", f"{base}:{Path(os.path.normpath(home / name)).as_posix()}") != now:
+                found.append(f"`{name}`")
+        return f"{', '.join(found)}: compare with the accepted plan" if found else "none"
+
+    def of(self, rule: dict) -> dict[str, Result]:
+        """What each check says, a model's answer counting only while the model is tied to the code."""
+        checks = dict(self.results[rule["id"]])
+        for check, link in (("Lean", f"cases:{rule.get('lean', {}).get('cases')}"),
+                            ("TLA+", f"runs:{rule.get('tla', {}).get('model')}")):
+            tie = self.links.get(link)
+            if tie and tie.state != HOLDS and (check not in checks or checks[check].state in (HOLDS, BROKEN)):
+                checks[check] = tie
+        return checks
+
+    def report(self, started: float) -> tuple[str, int]:
+        holds, broken, open_, codes = [], [], [], set()
+        for rule in self.rules:
+            checks, name = self.of(rule), f"`{rule['id']}`"
+            states = [r.state for r in checks.values()]
+            known = rule.get("known_broken")
+            if BROKEN in states:
+                why = "; ".join(r.text for r in checks.values() if r.state == BROKEN)
+                broken.append(f"{name}: known, {known}" if known else f"{name}: {why}")
+                codes.add(0 if known else 1)
+            elif known and states and set(states) == {HOLDS}:
+                open_.append((f"{name} holds now: remove its mark `known_broken` ({known})", [], ""))
+                codes.add(1)
+            elif FAILED in states or UNFINISHED in states:
+                for check, result in checks.items():
+                    if result.state in (FAILED, UNFINISHED):
+                        tail = "property tests pass" if check != "property" and \
+                            checks.get("property", Result(FAILED)).state == HOLDS else ""
+                        open_.append((f"{check}: {result.text}", [name], tail))
+                        codes.add(1 if result.state == FAILED else 2)
+            elif states:
+                holds.append(f"{name} ({', '.join(c for c in ('property', 'Lean', 'TLA+') if c in checks)})")
+        for problem in self.problems:
+            codes.add(1 if problem.state == FAILED else 2)
+            if problem.text and not problem.text.startswith("a planted fault cannot"):
+                open_.append((problem.text, [], ""))
+        grouped: dict[tuple[str, str], list[str]] = {}
+        for text, names, tail in open_:
+            grouped.setdefault((text, tail), []).extend(names)
+        rest = [f"{', '.join(names)}{' ' if names else ''}{text}{f'; {tail}' if tail else ''}"
+                for (text, tail), names in grouped.items()]
+        skipped = [k for k in KINDS if k not in self.kinds and k != "faults"]
+        rest += [f"not picked: {', '.join(skipped)}"] if skipped else []
+        code = 1 if 1 in codes else 2 if 2 in codes else 0
+        sha = (git(self.copy.root, "rev-parse", "HEAD") or "no commit").strip()
+        dirty = " plus uncommitted changes" if (git(self.copy.root, "status", "--porcelain") or "").strip() else ""
+        used = "; " + ", ".join(sorted(self.used)) if self.used else ""
+        seed = f"; seed {self.seed}" if any(k.startswith("cases:") for k in self.links) else ""
+        words = " ".join(["run", *(["--full"] if self.args.full else []), *(f"--rule {r}" for r in self.args.rule or []),
+                          *(f"--kind {k}" for k in self.args.kind or [])])
+        return "\n".join([
+            "## Logic proof",
+            f"- **Holds:** {', '.join(holds) or 'none'}",
+            f"- **Broken:** {' | '.join(broken) or 'none'}",
+            f"- **Not proved:** {' | '.join(rest) or 'none'}",
+            f"- **Assumed:** {' | '.join(self.assumed) or 'none'}",
+            f"- **Planted faults:** {self.faults}",
+            f"- **Rules changed:** {self.changed}",
+            f"- **Run:** `logic_gate.py {words}` at {sha}{dirty}: exit {code}, {clock(time.monotonic() - started)}"
+            f"{used}{seed}",
+        ]), code
+
+
+def lines_of(path: Path) -> list[str]:
+    return [x for x in path.read_text(encoding="utf-8", errors="replace").split("\n") if x.strip()] \
+        if path.exists() else []
+
+
+def clock(seconds: float) -> str:
+    return f"{int(seconds) // 60} min {int(seconds) % 60} s" if seconds >= 60 else f"{int(seconds)} s"
+
+
+def changed_rules(old: dict, new: dict) -> list[str]:
+    """What a reviewer compares with the accepted plan: rules, what checks them, what is covered and assumed."""
+    before = {r.get("id"): r for r in old.get("rules", [])}
+    now = {r["id"]: r for r in new["rules"]}
+    found = [f"`{name}` removed" for name in before if name not in now]
+    for name, rule in now.items():
+        was = before.get(name)
+        if was is None:
+            found.append(f"`{name}` new")
+            continue
+        for keys, word in ((("rule", "source", "allowed", "refused"), "wording"), (("tests", "lean", "tla"), "checks"),
+                           (("known_broken",), "known-broken mark")):
+            if [was.get(k) for k in keys] != [rule.get(k) for k in keys]:
+                found.append(f"`{name}` {word}")
+    for key, word in (("covered", "the covered files"), ("assumptions", "the assumptions"), ("cases", "the shared cases"),
+                      ("tla", "the TLA+ settings")):
+        if old.get(key, []) != new.get(key, []):
+            found.append(word)
+    left = {f["id"]: f for f in new.get("faults", [])}
+    gone = [f["id"] for f in old.get("faults", []) if left.get(f["id"]) != f]
+    return found + ([f"planted faults {', '.join(gone)}"] if gone else [])
+
+
+# ---------------------------------------------------------------- the commands
+
+
+def project(args: argparse.Namespace) -> tuple[Manifest, Path]:
+    manifest = Manifest(Path(args.manifest))
+    top = git(manifest.home, "rev-parse", "--show-toplevel")
+    if top and git(manifest.home, "check-ignore", "-q", str(manifest.path)) is not None:
+        top = None  # an ignored folder is no part of that repository's files
+    root = Path(args.root or (top.strip() if top else manifest.home)).resolve()
+    if not manifest.home.is_relative_to(root):
+        raise Stop(f"--root {root} does not hold the manifest {manifest.path}")
+    if manifest.problems:
+        raise Stop(f"{args.manifest} cannot be used:\n" + "\n".join(f"  {p}" for p in manifest.problems))
+    unknown = [r for r in getattr(args, "rule", None) or [] if r not in [x["id"] for x in manifest.rules]]
+    if unknown:
+        raise Stop(f"no rule {', '.join(unknown)} in {args.manifest}")
+    return manifest, root
+
+
+def run(args: argparse.Namespace) -> int:
+    started = time.monotonic()
+    manifest, root = project(args)
+    copy = Copy(root, manifest.home)
+    Copy.forget_gone()
+    with locked(copy.base.with_suffix(".lock"), f"the copy of {manifest.home}"):
+        started = time.monotonic()
+        shutil.rmtree(copy.logs, ignore_errors=True)
+        copy.sync()
+        say(f"logs: {copy.logs}")
+        gate = Gate(manifest, copy, args)
+        try:
+            gate.run()
+            text, code = gate.report(started)
+        finally:
+            gate.runner.stop()
+            gate.pool.shutdown(wait=False, cancel_futures=True)
+    print(text)
+    return code
+
+
+def covered(args: argparse.Namespace) -> int:
+    manifest, root = project(args)
+    base = base_of(root, args.base)
+    if base is None:
+        raise Stop(f"no commit {args.base or 'origin/main'} here; name one with --base <ref>")
+    names = (git(root, "diff", "--name-only", "-z", "--no-renames", base) or "").split("\0")
+    names += (git(root, "ls-files", "-z", "-o", "--exclude-standard") or "").split("\0")
+    hits = sorted({x for x in names if x and manifest.covers(os.path.relpath(root / x, manifest.home))})
+    print("\n".join(hits) if hits else "no covered file changed: this diff needs no gate")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["--self-test"]:
+        return self_test()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("setup").add_argument("--check", action="store_true")
+    for name in ("run", "changed", "check"):
+        command = sub.add_parser(name)
+        command.add_argument("--manifest", default="logic.json")
+        command.add_argument("--root")
+        if name != "check":
+            command.add_argument("--base")
+        if name == "run":
+            command.add_argument("--full", action="store_true")
+            command.add_argument("--rule", action="append")
+            command.add_argument("--kind", action="append", choices=KINDS)
+            command.add_argument("--seed", type=int)
+    args = parser.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        if args.cmd == "setup":
+            return setup(args.check)
+        if args.cmd == "run":
+            return run(args)
+        if args.cmd == "changed":
+            return covered(args)
+        project(args)
+        print(f"{args.manifest}: usable")
+        return 0
+    except Stop as stop:
+        print(f"logic_gate: {stop}", file=sys.stderr)
+        return 2
+
+# ---------------------------------------------------------------- the self-test
+#
+# A small project with stand-ins for lake and java, so every safeguard is tried through the real `run` on a machine
+# with neither. What the real tools do is tried by tests/logic_proof_test.sh.
+
+FAKE_LAKE = r'''#!/usr/bin/env python3
+"""`lake build` compares the model with the word it was proved for; `lake env lean` prints the facts of facts.json."""
+import json, pathlib, sys
+if sys.argv[1] == "build":
+    if "syntax error" in pathlib.Path("Model.lean").read_text():
+        sys.exit("error: Model.lean:1:0: unexpected token")
+    if "limit" not in pathlib.Path("Model.lean").read_text():
+        sys.exit("error: Proofs.lean:3:2: unsolved goals")
+elif sys.argv[2] == "lean":
+    for fact in json.loads(pathlib.Path("facts.json").read_text()):
+        print("LOGIC " + json.dumps(fact))
+elif sys.argv[2] == "leanchecker":
+    sys.exit(pathlib.Path("kernel.txt").read_text().strip() or 0)
+'''
+FAKE_JAVA = r'''#!/usr/bin/env python3
+"""Stands in for TLC: a world breaks when its protection is off, a run is fine when it equals the one story."""
+import json, os, pathlib, sys, time
+if sys.argv[1] == "-version":
+    sys.exit('openjdk version "17.0.1"') if False else (print('openjdk version "17.0.1"', file=sys.stderr), sys.exit(0))
+config = pathlib.Path(sys.argv[sys.argv.index("-config") + 1]).read_text()
+mode = pathlib.Path("mode.txt").read_text().split()
+if "slow" in mode and "Fence = TRUE" in config:
+    time.sleep(30)
+if "Judge" in config:
+    events = [json.loads(x) for x in open(os.environ["RUN"])]
+    story = [{"e": "claim", "t": 1}, {"e": "send"}, {"e": "finish", "ok": True}]
+    if "lax" in mode or events == story:
+        print(f'"RUN ACCEPTED, events {len(events) - ("blind" in mode)}"')
+    elif "crash" in mode:
+        print("Error: Parsing failed"); sys.exit(150)
+    else:
+        print('"RUN REFUSED at event 2: ..."')
+    sys.exit(0)
+if ("Fence = FALSE" in config and "weak" not in mode) or "broken" in mode:
+    print("Error: Invariant ONCE is violated.\nState 1: <Initial predicate>\nState 2: <Claim(1) line 3, col 1>\n"
+          "State 3: <Send(1) line 4, col 1>")
+    sys.exit(12)
+print("Model checking completed. No error has been found.\nThe coverage statistics at now:\n"
+      "<Init line 1, col 1 to line 1, col 4 of module M>: 1:1\n<Claim line 2, col 1 to line 2, col 4 of module M>: 3:5\n"
+      f"<Send line 3, col 1 to line 3, col 4 of module M>: {'0:0' if 'idle' in mode else '2:4'}")
+'''
+FAKE_TESTS = r'''import os, sys, time
+sys.path.insert(0, ".")
+import code_
+def check(name, ok, message):
+    if len(sys.argv) < 2 or sys.argv[1] == name:
+        print(("PASSED t.py::" if ok else "FAILED t.py::") + name + ("" if ok else " - AssertionError: " + message))
+    return ok
+if code_.SLOW:
+    time.sleep(30)
+got, sent = code_.pay(9, 5), code_.work()
+fine = [check("test_pay_r1", got <= 5, f"PAY-R1: asked 9, limit 5, expected 5, got {got}"),
+        check("test_out_r1", sent.count("send") == 1, "OUT-R1: expected one send"),
+        check("test_contract", code_.CONTRACT and os.environ["LOGIC_CASES"] == "100000", "the other side changed")]
+sys.exit(0 if all(fine) else 1)
+'''
+FAKE_CODE = r'''SLOW = False
+CONTRACT = True
+NAMES = {True: "paid", False: "cut"}
+def pay(asked, limit):
+    return min(asked, limit)
+def work():
+    return ["claim", "send", "finish"]
+'''
+FAKE_TOOLS = {
+    "code_.py": FAKE_CODE, "t.py": FAKE_TESTS,
+    "cases.py": "import json, random, sys\nr = random.Random(int(sys.argv[2]))\nfor _ in range(int(sys.argv[1])):\n"
+                "    print(json.dumps({'asked': r.randint(1, 9), 'limit': r.randint(1, 9)}))\n",
+    "adapter.py": "import json, sys\nfrom code_ import NAMES, pay\nfor line in sys.stdin:\n    c = json.loads(line)\n"
+                  "    n = pay(c['asked'], c['limit'])\n    print(json.dumps({'outcome': NAMES[n == c['asked']], 'n': n}))\n",
+    "model.py": "import json, sys\nfor line in sys.stdin:\n    c = json.loads(line)\n    n = min(c['asked'], c['limit'])\n"
+                "    print(json.dumps({'n': n, 'outcome': 'paid' if n == c['asked'] else 'cut'}))\n",
+    "record.py": "import json, pathlib, sys\nfrom code_ import work\nstep = {'claim': {'t': 1}, 'finish': {'ok': True}}\n"
+                 "pathlib.Path(sys.argv[1], 'calm.ndjson').write_text(''.join(\n"
+                 "    json.dumps({'e': e, **step.get(e, {})}) + '\\n' for e in work()))\n",
+    "lean/lean-toolchain": TOOLCHAIN + "\n", "lean/Model.lean": "min asked limit\n", "lean/Spec.lean": "PAY_R1\n",
+    "lean/Proofs.lean": "pay_r1\n", "lean/kernel.txt": "", "tla/M.tla": "Claim Send\n", "tla/Rules.tla": "ONCE == TRUE\n",
+    "tla/mode.txt": "", "tla/run.cfg": "SPECIFICATION RunSpec\nPOSTCONDITION Judge\n",
+    "tla/small.cfg": "SPECIFICATION Spec\nCONSTANTS\n  Fence = TRUE\nINVARIANT ONCE\n",
+    "tla/full.cfg": "SPECIFICATION Spec\nCONSTANTS\n  Fence = TRUE\nINVARIANTS ONCE\n",
+}
+PROOF = {"theorem": True, "matches": True, "axioms": ["propext"]}
+FACTS = [{"kind": "modules", "names": ["Model", "Spec", "Proofs"]},
+         {"kind": "statement", "name": "PAY_R1", "module": "Spec"},
+         {"kind": "rule", "rule": "PAY-R1", "statement": True, "module": "Spec", "proof": PROOF,
+          "against": {**PROOF, "matches": False}, "reached": PROOF}, {"kind": "end"}]
+
+
+def fake_manifest() -> dict:
+    words = {"source": "doc 1", "allowed": "asked 9, limit 5: 5", "refused": "the same: 9"}
+    return {
+        "covered": ["code_.py"], "compile": [["python3", "-c", "import ast; ast.parse(open('code_.py').read())"]],
+        "tests": [{"command": ["python3", "t.py"], "only": ["{test}"], "results": "pytest", "files": ["t.py"]}],
+        "lean": {"dir": "lean", "modules": ["Model", "Proofs"], "statements": ["lean/Spec.lean"]},
+        "cases": [{"name": "pay", "generate": ["python3", "cases.py", "{count}", "{seed}"], "count": 300,
+                   "product": ["python3", "adapter.py"], "model": ["python3", "model.py"], "outcomes": {"paid": 5, "cut": 5}}],
+        "tla": [{"name": "box", "dir": "tla", "module": "Rules", "statements": ["tla/Rules.tla"], "small": "small.cfg",
+                 "full": "full.cfg", "runs": {
+                     "record": ["python3", "record.py", "{out}"], "module": "Run", "config": "run.cfg", "damage": [
+                         {"run": "calm", "do": "drop", "at": {"e": "claim"}}, {"run": "calm", "do": "swap", "at": {"e": "send"}},
+                         {"run": "calm", "do": "change", "at": {"e": "claim"}, "set": {"t": 2}},
+                         {"run": "calm", "do": "double", "at": {"e": "send"}}]}}],
+        "rules": [
+            {"id": "PAY-R1", "rule": "never above the limit", "tests": ["test_pay_r1"], **words, "lean": {
+                "statement": "PAY_R1", "theorem": "pay_r1", "reached": "pay_r1_reached", "cases": "pay"}},
+            {"id": "OUT-R1", "rule": "sent once", "tests": ["test_out_r1"], **words, "tla": {
+                "model": "box", "properties": ["ONCE"], "off": {"Fence": "FALSE"}}}],
+        "faults": [
+            {"id": "F1", "file": "code_.py", "find": "min(asked, limit)", "replace": "asked", "noticed_by": ["PAY-R1", "cases:pay"]},
+            {"id": "F2", "file": "code_.py", "find": '"send", ', "replace": '"send", "send", ', "noticed_by": ["OUT-R1", "runs:box"]},
+            {"id": "F3", "file": "lean/Model.lean", "find": "min asked limit", "replace": "asked", "noticed_by": ["lean"]}],
+        "assumptions": [{"text": "they keep their word", "guard": {"test": "test_contract"}}],
+    }
+
+
+class Case:
+    """One project, changed in one way, and what the gate must say about it."""
+
+    def __init__(self, name: str, code: int, *words: str, change=None, args: str = "", files: dict | None = None,
+                 facts=None, uncommitted: dict | None = None, absent: str = "", tools: bool = True) -> None:
+        self.name, self.code, self.words, self.change, self.args = name, code, words, change, args
+        self.files, self.facts, self.uncommitted, self.absent, self.tools = files or {}, facts, uncommitted, absent, tools
+
+    def play(self, folder: Path) -> str:
+        """'' when the gate answers as it must."""
+        home, tools, programs = folder / "project", folder / "cache", folder / "bin"
+        manifest, facts = fake_manifest(), json.loads(json.dumps(FACTS))
+        if self.change:
+            self.change(manifest)
+        if self.facts:
+            self.facts(facts)
+        files = {**FAKE_TOOLS, "lean/facts.json": json.dumps(facts), "logic.json": json.dumps(manifest), **self.files}
+
+        def write(root: Path, texts: dict) -> None:
+            for name, text in texts.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+        write(home, files)
+        name = TOOLCHAIN.replace("/", "--").replace(":", "---")
+        write(tools, {"tla2tools.jar": "", "CommunityModules-deps.jar": "", "lean.ok": "",
+                      f"elan/toolchains/{name}/bin/lean": "", "elan/bin/lake": FAKE_LAKE})
+        write(programs, {"java": FAKE_JAVA})
+        for path in (tools / "elan/bin/lake", programs / "java"):
+            path.chmod(0o755)
+        if not self.tools:
+            (tools / "lean.ok").unlink()
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "LOGIC_TOOLS": str(tools),
+               "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": os.devnull}
+        for command in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit",
+                                                        "-qm", "base"]):
+            subprocess.run(["git", "-C", str(home), *command], env=env, check=True, capture_output=True)
+        before = {x: (home / x).read_bytes() for x in walk(home)}
+        if self.uncommitted:
+            write(home, {k: v if isinstance(v, str) else json.dumps(v(fake_manifest())) for k, v in self.uncommitted.items()})
+            before = {x: (home / x).read_bytes() for x in walk(home)}
+        words = self.args.split() if self.args.startswith(("changed", "check")) else \
+            ["run", "--base", "HEAD", *self.args.split()]
+        done = subprocess.run([sys.executable, os.path.abspath(__file__), *words], cwd=home, env=env, text=True,
+                              capture_output=True, timeout=120)
+        said = done.stdout + (done.stderr if done.returncode == 2 and "## Logic proof" not in done.stdout else "")
+        wrong = [] if done.returncode == self.code else [f"exit {done.returncode}, not {self.code}"]
+        wrong += [f"does not say {word!r}" for word in self.words if word not in said]
+        wrong += [f"says {self.absent!r}"] if self.absent and self.absent in said else []
+        if before != {x: (home / x).read_bytes() for x in walk(home)}:
+            wrong.append("the checkout was changed")
+        return f"{self.name}: {'; '.join(wrong)}\n{said}{done.stderr[-1500:]}" if wrong else ""
+
+
+def edit(*path, to):
+    """A change of the manifest: the value at `path` becomes `to` (None removes it)."""
+    def change(manifest: dict) -> dict:
+        at = manifest
+        for key in path[:-1]:
+            at = at[key]
+        if to is None:
+            del at[path[-1]]
+        else:
+            at[path[-1]] = to
+        return manifest
+    return change
+
+
+def fact(key: str, value):
+    """A change of what Lean says about PAY-R1."""
+    return lambda facts: facts[2].update({key: {**facts[2][key], **value} if isinstance(value, dict) else value})
+
+
+def also(**values):
+    return lambda facts: facts.insert(1, values)
+
+
+def code(old: str, new: str) -> dict:
+    assert old in FAKE_CODE, old
+    return {"code_.py": FAKE_CODE.replace(old, new)}
+
+
+def the_cases() -> list[Case]:
+    held, both = "`PAY-R1` (property, Lean), `OUT-R1` (property, TLA+)", "**Not proved:** `PAY-R1` Lean: "
+    out = "**Not proved:** `OUT-R1` TLA+: "
+    quick = ("tests", 0, "timeout")
+    return [
+        Case("all holds", 0, held, "**Broken:** none", "**Not proved:** none", "not run (quick)", "exit 0",
+             "they keep their word (guard: `test_contract`)", "**Rules changed:** none"),
+        Case("all holds, full", 0, held, "3 of 3 noticed", args="--full"),
+        # Lean audit
+        *[Case(f"audit: {axiom}", 1, both, words, "property tests pass", facts=fact("proof", {"axioms": ["propext", axiom]}))
+          for axiom, words in (("sorryAx", "`sorry`"), ("pay_r1._native.native_decide.ax_1", "`native_decide`"),
+                               ("Lean.ofReduceBool", "`native_decide`"), ("cheat", "the axiom `cheat`"))],
+        Case("audit: a new axiom", 1, "`cheat` is a new axiom", facts=also(kind="axiom", name="cheat")),
+        Case("audit: sorry in a lemma", 1, "`helper` uses `sorry`", facts=also(kind="uses", name="helper", axiom="sorryAx")),
+        Case("audit: other code runs", 1, "`pay` runs other code", facts=also(kind="override", name="pay")),
+        Case("audit: a file left out", 1, "Extra.lean is not part of the audited modules", files={"lean/Extra.lean": "x"}),
+        Case("audit: cut short", 1, both + "the audit fails", facts=lambda facts: facts.pop()),
+        Case("the second kernel check", 1, "the second kernel check refuses it", args="--full --kind lean",
+             files={"lean/kernel.txt": "mismatch"}),
+        # exact statement
+        Case("statement: another type", 1, both, "is not exactly `PAY_R1`", facts=fact("proof", {"matches": False})),
+        Case("statement: no theorem", 1, both, "no theorem `pay_r1`", facts=lambda facts: facts[2].update(proof=None, against=None)),
+        Case("statement: only a definition", 1, both, "no theorem `pay_r1`", facts=fact("proof", {"theorem": False})),
+        Case("statement: nothing settles it", 1, "no theorem settles the statement `PAY_R9`",
+             facts=also(kind="statement", name="PAY_R9", module="Spec")),
+        Case("statement: outside Spec", 1, both, "is not in a statement file", facts=fact("module", "Proofs")),
+        Case("statement: no Rule", 1, both, "is no `Rule`", facts=fact("statement", False)),
+        Case("statement: refuted", 1, "**Broken:** `PAY-R1`: refuted in Lean by `pay_r1`",
+             facts=lambda facts: (fact("proof", {"matches": False})(facts), fact("against", {"matches": True})(facts))),
+        Case("a stuck proof is said", 2, both + "no proof yet: nonlinear", "exit 2",
+             change=edit("rules", 0, "lean", to={"statement": "PAY_R1", "cases": "pay", "stuck": "nonlinear"})),
+        # empty proof
+        Case("empty: no input reaches it", 1, both + "the rule may be empty", facts=fact("reached", {"matches": False})),
+        Case("empty: reached by sorry", 1, both + "the rule may be empty", facts=fact("reached", {"axioms": ["sorryAx"]})),
+        # shared cases
+        Case("cases: the first difference", 1, both + "case ", '"asked"', "the code says", "the model says",
+             files={"model.py": FAKE_TOOLS["model.py"].replace("min(c['asked'], c['limit'])", "c['limit']")}),
+        Case("cases: an outcome never appears", 1, both, "`refused` 0 times", change=edit("cases", 0, "outcomes", "refused", to=1)),
+        Case("cases: too few answers", 1, both + "the code answered 299 of 300 cases",
+             files={"adapter.py": FAKE_TOOLS["adapter.py"].replace("for line in sys.stdin", "for line in list(sys.stdin)[:-1]")}),
+        Case("cases: too few cases", 1, both + "the generator printed 299 of 300 cases",
+             files={"cases.py": FAKE_TOOLS["cases.py"].replace("int(sys.argv[1])", "int(sys.argv[1]) - 1")}),
+        # TLA+ reach
+        Case("reach: an action never taken", 1, out + "the model never takes the action `Send`", files={"tla/mode.txt": "idle"}),
+        Case("reach: holds without its protection", 1, out + "it still passes with Fence = FALSE", files={"tla/mode.txt": "weak"}),
+        Case("a broken promise of the design", 1, "**Broken:** `OUT-R1`: in the TLA+ model, after Claim, Send",
+             files={"tla/mode.txt": "broken"}),
+        # recorded runs
+        Case("runs: a damaged copy is accepted", 1, out + "the model accepts the run `calm` with drop", files={"tla/mode.txt": "lax"}),
+        Case("runs: no events", 1, out + "the recorded run calm.ndjson has no events", files={"record.py": FAKE_TOOLS["record.py"].replace("in work()", "in []")}),
+        Case("runs: no file", 1, out + "the recorder wrote no", files={"record.py": ""}),
+        Case("runs: not the model", 1, out + "the recorded run `calm` of the real code is no behaviour", files=code('"claim", ', "")),
+        Case("runs: a crash is no refusal", 1, out, "Parsing failed", files={"tla/mode.txt": "crash"}),
+        Case("runs: events left unread", 1, out, "the model read 2 of 3 events", files={"tla/mode.txt": "blind"}),
+        Case("runs: nothing to damage", 1, "no event", change=edit("tla", 0, "runs", "damage", 0, "at", to={"e": "x"})),
+        # planted faults
+        Case("fault: nothing notices", 1, "2 of 3 noticed", "`F1` was not noticed by PAY-R1", args="--full",
+             change=edit("faults", 0, "replace", to="min(limit, asked)")),
+        Case("fault: does not compile", 1, "`F1` not a test: it does not compile", args="--full",
+             change=edit("faults", 0, "replace", to="min(")),
+        Case("fault: a model that does not compile", 1, "`F3` not a test: it does not compile", args="--full",
+             change=edit("faults", 2, "replace", to="syntax error")),
+        Case("fault: does not run", 1, "`F1` not a test", args="--full", change=edit("faults", 0, "replace", to="mim(asked, limit)")),
+        Case("fault: text missing", 1, "`F1` not a test: its text is not in code_.py", args="--full",
+             change=edit("faults", 0, "find", to="max(")),
+        Case("fault: text twice", 1, "its text is 3 times in code_.py", change=edit("faults", 0, "find", to="im")),
+        # rules changed
+        Case("changed: wording", 0, "**Rules changed:** `PAY-R1` wording: compare with the accepted plan",
+             uncommitted={"logic.json": edit("rules", 0, "rule", to="about the limit")}),
+        Case("changed: a statement file", 0, "**Rules changed:** `lean/Spec.lean`: compare", "plus uncommitted changes",
+             uncommitted={"lean/Spec.lean": "PAY_R1 weaker\n"}),
+        Case("changed: a rule is gone", 0, "`OUT-R1` removed", args="--kind property",
+             uncommitted={"logic.json": lambda m: edit("faults", 1, to=None)(edit("rules", 1, to=None)(m))}),
+        Case("changed: nothing to compare with", 2, "not compared: no commit nowhere", args="--base nowhere --kind property"),
+        # assumptions
+        Case("assumption: no guard", 1, "an assumption has no guard", change=edit("assumptions", 0, "guard", to=None)),
+        Case("assumption: no such test", 1, "no such test", change=edit("assumptions", 0, "guard", "test", to="test_gone")),
+        Case("assumption: broken", 1, "an assumption does not hold", files=code("CONTRACT = True", "CONTRACT = False")),
+        Case("assumption: no such alert", 1, "is not in code_.py", change=edit("assumptions", 0, "guard", to={"alert": "Late", "file": "code_.py"})),
+        Case("assumption: an alert", 0, "(guard: the alert `SLOW`)", change=edit("assumptions", 0, "guard", to={"alert": "SLOW", "file": "code_.py"})),
+        # time
+        Case("time: tests", 2, "`PAY-R1`, `OUT-R1` property: time limit after 1 s", "**Holds:** none", change=edit(*quick, to=1),
+             files=code("SLOW = False", "SLOW = True")),
+        Case("time: a model", 2, out + "time limit after 1 s; property tests pass", change=edit("tla", 0, "timeout", to=1),
+             files={"tla/mode.txt": "slow"}),
+        # the rest of the report
+        Case("a broken rule", 1, "**Broken:** `PAY-R1`: asked 9, limit 5, expected 5, got 9", files=code("min(asked, limit)", "asked")),
+        Case("a known broken rule", 0, "**Broken:** `PAY-R1`: known, #12", change=edit("rules", 0, "known_broken", to="#12"),
+             files=code("min(asked, limit)", "min(asked, limit) + 1"), args="--kind property"),
+        Case("a known broken rule that holds", 1, "`PAY-R1` holds now: remove its mark", change=edit("rules", 0, "known_broken", to="#12")),
+        Case("a test that is gone", 2, "the test test_pay_r1 did not run", args="--kind property",
+             files={"t.py": FAKE_TESTS.replace('check("test_pay_r1", got <= 5', 'True or check("test_pay_r1", got <= 5')}),
+        Case("no Lean", 2, both, "run `logic_gate.py setup`", "`OUT-R1` (property, TLA+)", tools=False),
+        Case("one rule: only its planted faults", 0, "1 of 1 noticed", args="--full --rule OUT-R1"),
+        Case("one rule, one kind", 0, "**Holds:** `PAY-R1` (property)", "not picked: lean", args="--rule PAY-R1 --kind property", absent="OUT-R1"),
+        # the manifest
+        Case("manifest: a typo", 2, "unknown field 'refuse'", change=edit("rules", 0, "refuse", to="x")),
+        Case("manifest: no property test", 2, "no 'tests'", change=edit("rules", 0, "tests", to=None)),
+        Case("manifest: a model without cases", 2, "nothing ties to the code", change=edit("rules", 0, "lean", "cases", to="x")),
+        Case("manifest: a missing damage", 2, "none of the kind double", change=edit("tla", 0, "runs", "damage", 3, to=None)),
+        Case("manifest: off changes nothing", 2, "has it already", change=edit("rules", 1, "tla", "off", "Fence", to="TRUE")),
+        Case("manifest: another Lean", 2, "lean-toolchain must say", files={"lean/lean-toolchain": "leanprover/lean4:v4.1.0\n"}),
+        Case("changed: a covered file", 0, "code_.py", args="changed --base HEAD", uncommitted=code("False", "0")),
+        Case("changed: another file", 0, "needs no gate", args="changed --base HEAD", uncommitted={"README.md": "x"}),
+    ]
+
+
+def self_test() -> int:
+    with tempfile.TemporaryDirectory(prefix="logic-gate-") as folder:
+        cases = the_cases()
+        assert len({c.name for c in cases}) == len(cases)
+        with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 2) // 2))) as pool:
+            jobs = [pool.submit(case.play, Path(folder, f"{n:02}")) for n, case in enumerate(cases)]
+            failures = [text for text in (job.result() for job in jobs) if text]
+        url = Path(folder, "file")
+        url.write_text("not the pinned bytes", encoding="utf-8")
+        with contextlib.redirect_stderr(open(os.devnull, "w", encoding="utf-8")):
+            for sha, fine in (("0" * 64, False), (digest(url), True)):
+                target = Path(folder, f"got-{fine}")
+                try:
+                    download(url.as_uri(), sha, target)
+                except Stop:
+                    pass
+                if target.exists() != fine or list(Path(folder).glob("*.part")):
+                    failures.append("download: only the pinned bytes may be kept")
+    for style, good, bad, other in (
+            ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
+            ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),
+            ("tap", "    ok 1 - pay_r1 never more", "not ok 1 - pay_r1 never more", "ok 1 - pay_r1 never more # SKIP"),
+            ("pytest", "PASSED tests/t.py::pay_r1", "FAILED tests/t.py::pay_r1 - x", "SKIPPED [1] tests/t.py:3: pay_r1")):
+        if [test_state(x, style, "pay_r1") for x in (good, bad, f"{good}\n{bad}", other)] != [HOLDS, BROKEN, BROKEN, UNFINISHED]:
+            failures.append(f"results of {style} are misread")
+    if failures:
+        print("\n".join(failures))
+        return 1
+    print(f"logic_gate self-test: ok ({len(cases)} projects)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
