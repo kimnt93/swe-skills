@@ -1,7 +1,7 @@
 // Package postgres implements the application ports with go-pg v10 and RAW SQL. SQL and `pg` tags
 // live here only.
 //
-// House rules for rows (see the go-postgres skill):
+// House rules for rows (see references/postgres.md of the go-code skill):
 //   - one plain struct per query shape, fields mapped with `pg:"column"`; helper/computed fields
 //     use `pg:"-"`;
 //   - NO pointers and NO omitempty: columns are NOT NULL with defaults, so a field is its zero

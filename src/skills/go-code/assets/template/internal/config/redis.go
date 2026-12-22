@@ -1,7 +1,7 @@
 package config
 
 // Redis is loaded from REDIS_HOST, REDIS_PORT, REDIS_DB, REDIS_PASSWORD[_FILE], REDIS_POOL_SIZE
-// (see redis.env.example in the go-redis skill).
+// (see assets/env/redis.env.example of the go-code skill).
 type Redis struct {
 	Host, Password     string
 	Port, DB, PoolSize int
