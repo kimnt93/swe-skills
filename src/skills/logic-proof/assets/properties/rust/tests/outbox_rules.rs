@@ -1,10 +1,15 @@
-//! The rules of the outbox on the real worker, with a death, an error or a slow call at any step. One test per rule; a
-//! failure starts with the rule's ID.
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+//! The rules of the outbox on the real worker, with a death, an error or a slow call at any step.
+//! One test per rule; a failure starts with the rule's ID.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use logic_example::outbox::{Job, Sender, Store, work_once};
+mod cases;
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+
+use logic_example::outbox::{work_once, Job, Sender, Store};
 use proptest::prelude::*;
+use serde_json::Value;
 
 const LEASE: i64 = 30;
 
@@ -32,11 +37,28 @@ struct Died;
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "event", rename_all = "lowercase")]
 enum Event {
-    Claim { worker: String, job: i64, token: i64 },
-    Send { worker: String, job: i64, new: bool },
-    Finish { worker: String, job: i64, token: i64, ok: bool },
-    Expire { job: i64 },
-    Crash { worker: String },
+    Claim {
+        worker: String,
+        job: i64,
+        token: i64,
+    },
+    Send {
+        worker: String,
+        job: i64,
+        new: bool,
+    },
+    Finish {
+        worker: String,
+        job: i64,
+        token: i64,
+        ok: bool,
+    },
+    Expire {
+        job: i64,
+    },
+    Crash {
+        worker: String,
+    },
 }
 
 /// Runs the real worker behind ports that can fail. The product code is not changed for it.
@@ -54,7 +76,13 @@ struct World {
 
 impl World {
     fn new(jobs: i64, script: &[Moment]) -> Self {
-        let job = |id: i64| Job { id, body: id.to_string(), done: false, token: 0, until: 0 };
+        let job = |id: i64| Job {
+            id,
+            body: id.to_string(),
+            done: false,
+            token: 0,
+            until: 0,
+        };
         Self {
             now: 0,
             jobs: (1..=jobs).map(job).collect(),
@@ -68,8 +96,12 @@ impl World {
 
     /// The clock moves past every lease.
     fn pass_time(&mut self) {
-        let held = self.jobs.iter().filter(|job| !job.done && job.until > self.now);
-        self.events.extend(held.map(|job| Event::Expire { job: job.id }));
+        let held = self
+            .jobs
+            .iter()
+            .filter(|job| !job.done && job.until > self.now);
+        self.events
+            .extend(held.map(|job| Event::Expire { job: job.id }));
         self.now += LEASE;
     }
 
@@ -138,19 +170,32 @@ impl Store for World {
                 Some(job.clone())
             })?;
             let worker = world.worker();
-            world.events.push(Event::Claim { worker, job: free.id, token: free.token });
+            world.events.push(Event::Claim {
+                worker,
+                job: free.id,
+                token: free.token,
+            });
             Some(free)
         })
     }
 
     fn finish(&mut self, id: i64, token: i64) -> Result<bool, PortFailed> {
         self.call(|world| {
-            let job = world.jobs.iter_mut().find(|job| job.id == id).expect("a job of this world");
+            let job = world
+                .jobs
+                .iter_mut()
+                .find(|job| job.id == id)
+                .expect("a job of this world");
             let done = job.finish(token);
             let ok = done.is_some();
             *job = done.unwrap_or_else(|| job.clone());
             let worker = world.worker();
-            world.events.push(Event::Finish { worker, job: id, token, ok });
+            world.events.push(Event::Finish {
+                worker,
+                job: id,
+                token,
+                ok,
+            });
             ok
         })
     }
@@ -161,7 +206,10 @@ impl Sender for World {
 
     fn send(&mut self, key: &str, body: &str) -> Result<(), PortFailed> {
         self.call(|world| {
-            let (job, new) = (body.parse().expect("a job's id"), world.keys.insert(key.to_owned()));
+            let (job, new) = (
+                body.parse().expect("a job's id"),
+                world.keys.insert(key.to_owned()),
+            );
             *world.delivered.entry(job).or_default() += usize::from(new);
             let worker = world.worker();
             world.events.push(Event::Send { worker, job, new });
@@ -169,62 +217,80 @@ impl Sender for World {
     }
 }
 
-/// Small in a normal test run; the gate asks for many.
-fn config() -> ProptestConfig {
-    let cases = std::env::var("LOGIC_CASES").ok().and_then(|n| n.parse().ok());
-    ProptestConfig { cases: cases.unwrap_or(300), failure_persistence: None, ..ProptestConfig::default() }
+/// How many jobs there are, and what happens at each call of the workers.
+type Story = (i64, Vec<Moment>);
+
+/// Plays the story of `logic.json`, then drawn ones; `broken` says what is wrong with a world.
+fn rule(id: &str, fixed: &[Moment], broken: impl Fn(World) -> Option<String>) {
+    let script = prop::collection::vec(prop::sample::select(MOMENTS.to_vec()), 0..=10);
+    cases::rule(
+        &[(1, fixed.to_vec())],
+        &(1_i64..=3, script),
+        |(jobs, script): &Story| {
+            broken(World::new(*jobs, script).play(4)).map_or(Ok(()), |problem| {
+                Err(format!("{id}: {jobs} jobs, script {script:?}, {problem}"))
+            })
+        },
+    );
 }
 
-fn scripts() -> impl Strategy<Value = Vec<Moment>> {
-    prop::collection::vec(prop::sample::select(MOMENTS.to_vec()), 0..=10)
-}
-
-proptest! {
-    #![proptest_config(config())]
-
-    #[test]
-    fn out_r1_one_message_per_job(jobs in 1_i64..=3, script in scripts()) {
-        let most = World::new(jobs, &script).play(4).delivered.into_values().max().unwrap_or(0);
-        prop_assert!(most <= 1, "OUT-R1: {jobs} jobs, script {script:?}, expected 1 message for a job, got {most}");
-    }
-
-    #[test]
-    fn out_r2_every_saved_job_is_sent(jobs in 1_i64..=3, script in scripts()) {
-        let sent = World::new(jobs, &script).play(4).delivered.len();
-        prop_assert!(sent as i64 == jobs, "OUT-R2: {jobs} jobs, script {script:?}, expected all sent, got {sent}");
-    }
-
-    #[test]
-    fn out_r3_done_only_after_the_message(jobs in 1_i64..=3, script in scripts()) {
-        let mut sent = HashSet::new();
-        for event in World::new(jobs, &script).play(4).events {
-            match event {
-                Event::Send { job, .. } => { sent.insert(job); }
-                Event::Finish { job, ok: true, .. } => prop_assert!(sent.contains(&job),
-                    "OUT-R3: {jobs} jobs, script {script:?}, expected job {job} sent before done, got done first"),
-                _ => {}
-            }
-        }
-    }
-
-    #[test]
-    fn out_r4_only_the_latest_lease_may_finish(jobs in 1_i64..=3, script in scripts()) {
-        let mut latest = HashMap::new();
-        for event in World::new(jobs, &script).play(4).events {
-            match event {
-                Event::Claim { job, token, .. } => { latest.insert(job, token); }
-                Event::Finish { job, token, ok: true, .. } => prop_assert!(latest[&job] == token,
-                    "OUT-R4: {jobs} jobs, script {script:?}, expected lease {token} refused, got job {job} done"),
-                _ => {}
-            }
-        }
-    }
-}
-
-/// The gate runs this one to record what the real worker does; without `LOGIC_RUNS` it writes nothing.
 #[test]
-fn record_runs() {
-    let Ok(folder) = std::env::var("LOGIC_RUNS") else { return };
+fn out_r1_one_message_per_job() {
+    rule("OUT-R1", &[Fine, DiesAfter], |world| {
+        let most = world.delivered.into_values().max().unwrap_or(0);
+        (most > 1).then(|| format!("expected 1 message for a job, got {most}"))
+    });
+}
+
+#[test]
+fn out_r2_every_saved_job_is_sent() {
+    rule("OUT-R2", &[Fine, DiesBefore], |world| {
+        let (jobs, sent) = (world.jobs.len(), world.delivered.len());
+        (sent < jobs).then(|| format!("expected all sent, got {sent}"))
+    });
+}
+
+#[test]
+fn out_r3_done_only_after_the_message() {
+    rule("OUT-R3", &[Fine, Fine, DiesAfter], |world| {
+        let mut sent = HashSet::new();
+        world.events.into_iter().find_map(|event| match event {
+            Event::Send { job, .. } => {
+                sent.insert(job);
+                None
+            }
+            Event::Finish { job, ok: true, .. } if !sent.contains(&job) => Some(format!(
+                "expected job {job} sent before done, got done first"
+            )),
+            _ => None,
+        })
+    });
+}
+
+#[test]
+fn out_r4_only_the_latest_lease_may_finish() {
+    rule("OUT-R4", &[Fine, Slow], |world| {
+        let mut latest = HashMap::new();
+        world.events.into_iter().find_map(|event| match event {
+            Event::Claim { job, token, .. } => {
+                latest.insert(job, token);
+                None
+            }
+            Event::Finish {
+                job,
+                token,
+                ok: true,
+                ..
+            } if latest[&job] != token => Some(format!(
+                "expected lease {token} refused, got job {job} done"
+            )),
+            _ => None,
+        })
+    });
+}
+
+/// The runs that are recorded for the TLA+ model; they are the same each time.
+fn runs() -> BTreeMap<String, Vec<Event>> {
     let runs: [(&str, i64, usize, &[Moment]); 6] = [
         ("calm", 2, 2, &[]),
         ("dies_with_the_job", 1, 1, &[Fine, DiesBefore]),
@@ -233,9 +299,57 @@ fn record_runs() {
         ("slow_send", 1, 1, &[Fine, Slow]),
         ("slow_finish", 2, 2, &[Fine, Fine, Slow]),
     ];
-    for (name, jobs, rounds, script) in runs {
-        let events = World::new(jobs, script).play(rounds).events;
-        let lines: Vec<String> = events.iter().map(|e| serde_json::to_string(e).expect("an event")).collect();
-        std::fs::write(format!("{folder}/{name}.ndjson"), lines.join("\n") + "\n").expect("the folder of the runs");
+    let play = |(name, jobs, rounds, script): (&str, i64, usize, &[Moment])| {
+        (
+            name.to_owned(),
+            World::new(jobs, script).play(rounds).events,
+        )
+    };
+    runs.into_iter().map(play).collect()
+}
+
+#[test]
+fn saved_outbox_runs() {
+    let (now, advice) = (runs(), cases::ADVICE);
+    let files = std::fs::read_dir("saved/outbox")
+        .expect("the saved runs")
+        .count();
+    assert!(
+        files == now.len(),
+        "expected {files} runs, got {}. {advice}",
+        now.len()
+    );
+
+    for (name, events) in now {
+        let text = cases::read(&format!("saved/outbox/{name}.json"));
+        let expected: Vec<Value> = serde_json::from_str(&text).expect("a list of events");
+        let got: Vec<Value> = events
+            .iter()
+            .map(|event| serde_json::json!(event))
+            .collect();
+
+        for n in 0..expected.len().max(got.len()) {
+            let (old, new) = (expected.get(n), got.get(n));
+            let at = n + 1;
+            assert!(
+                old == new,
+                "run {name}, event {at}, expected {old:?}, got {new:?}. {advice}"
+            );
+        }
+    }
+}
+
+/// The gate runs this one to record what the real worker does; without `LOGIC_RUNS` it writes
+/// nothing.
+#[test]
+fn record_runs() {
+    let Ok(folder) = std::env::var("LOGIC_RUNS") else {
+        return;
+    };
+
+    for (name, events) in runs() {
+        let line = |event: &Event| serde_json::to_string(event).expect("an event") + "\n";
+        let lines: String = events.iter().map(line).collect();
+        std::fs::write(format!("{folder}/{name}.ndjson"), lines).expect("the folder of the runs");
     }
 }
