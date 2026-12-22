@@ -45,15 +45,15 @@ python3 -I <security-review skill>/scripts/security_scan.py --base origin/main -
 python3 -I <security-review skill>/scripts/security_scan.py --tree <sha>                      # a repository
 ```
 
-Then list **every path data leaves by**, those the scan missed too ([outbound data](../security-review/references/outbound-data.md)):
-destination, data, where in the code, and the issue that asks for it. For a pull request, read that permission only
-through `issue_gate.py asked`; for a repository, name the accepted issue you found, or write `no issue found`. A path
-nobody asked for is a finding.
+Then list **every path data leaves by**, those the scan missed too ([outbound
+data](../security-review/references/outbound-data.md)): destination, data, where in the code, and the issue that asks
+for it. For a pull request, read that permission only through `issue_gate.py asked`; for a repository, name the accepted
+issue you found, or write `no issue found`. A path nobody asked for is a finding.
 
 ## 4. Auditor: work the topics, then prove
 
-Take each [topic](../security-review/SKILL.md#topics) the target touches and follow its *What to look for* and *Prove
-it*. List the topics that do not apply, with why.
+Take each [topic](../security-review/SKILL.md#topics) the target touches and follow its *Look for* and *Prove*. List the
+topics that do not apply, with why.
 
 **A finding is in the report only with its proof**: the command and what it printed, or two quoted lines that settle
 it. Proofs run **on your machine only**, with made-up data: a test, a local instance, a disposable database, a local
