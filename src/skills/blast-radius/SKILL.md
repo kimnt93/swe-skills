@@ -1,6 +1,6 @@
 ---
 name: blast-radius
-description: "Find what a change could break elsewhere before it ships, beyond the diff, and prove the one fact it is safe because of by running code. Use for a small-looking change to shared code, a config, a schema, a message format, an API response, or a dependency bump."
+description: "Find what a change could break elsewhere: shared code, an API response, a Kafka message, a schema, a config, a dependency bump. Looks past the diff to other services and proves why the change is safe."
 metadata:
   group: process
   summary: "Find what a change could break elsewhere, and prove why it is safe"
@@ -8,7 +8,7 @@ metadata:
 
 # Blast radius
 
-Reading the code says what it does; its history says why. Blast radius says what it breaks somewhere else.
+The diff shows what changed here. The question is what it breaks somewhere else.
 
 1. **Read the change**, including what the diff doesn't spell out: a changed default, a renamed JSON
    field, a new NOT NULL column, a narrower type, a different error code.
