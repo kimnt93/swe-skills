@@ -76,12 +76,22 @@ grep -q "orchestration worker-start .*--agent harness-a --model model-a --effort
 pass "cli: delegate starts one Orca worker from the table's row, and nothing without a table"
 
 # 7. Update command dry-run (tests/install_test.py runs it for real)
-mkdir -p "$tmp/home"
-up="$(PLUGIN_HOME="$tmp/home" "$cli" update --dry-run)" || fail "update --dry-run"
+mkdir -p "$tmp/src/scripts" "$tmp/src/dist/swe/scripts" && cp -R "$here" "$tmp/src/cli" && git init -q "$tmp/src"
+built="$tmp/src/dist/swe/scripts/install.py"
+dry() { "$tmp/src/cli/bin/main" update --dry-run 2>&1; }
+echo 'print("two harnesses")' | tee "$built" >"$tmp/src/scripts/install.py"
+up="$(dry)" || fail "update --dry-run"
 for step in pull build install; do
   grep -q "^would run $step:" <<<"$up" || fail "update --dry-run does not show the step $step"
 done
-pass "cli: update --dry-run shows its three steps"
+grep -q "^two harnesses" <<<"$up" || fail "update --dry-run does not list the harnesses"
+echo 'raise SystemExit("usage: an older one")' >"$built"
+up="$(dry)" || fail "update --dry-run fails only because the build is older"
+grep -q "listed only after the build" <<<"$up" && ! grep -q "usage" <<<"$up" || fail "update --dry-run with an older build"
+cp "$built" "$tmp/src/scripts/install.py"
+! up="$(dry)" || fail "update --dry-run ends with 0 though a step fails"
+grep -q "the step install would fail" <<<"$up" || fail "update --dry-run does not name the step that fails"
+pass "cli: update --dry-run shows its three steps, waits for a build that is older, and fails when a step would"
 
 # 8. The change log is the one of the project you stand in, never the plugin's
 mkdir -p "$tmp/app/deep" "$tmp/bare" && git init -q "$tmp/app"

@@ -88,10 +88,11 @@ if args[1] == "marketplace":
     say(f"{action}: done")
 
 if action == "list":
-    gone = [f"{n} at {p}: marketplace root does not contain a supported manifest" for n, p in market.items() if not Path(p).exists()]
+    gone = [f"`{n}` at {p}: marketplace root does not contain a supported manifest" for n, p in market.items() if not Path(p).exists()]
     if tool == "codex":
         if gone:
-            say("Error: failed to load " + "; ".join(gone), 1)
+            sys.exit("Warning: failed to list remote marketplace plugins: " + "request failed with status 401 Unauthorized; " * 9
+                     + "\nError: failed to load configured marketplace snapshot(s):\n" + "\n".join("- " + g for g in gone))
     if "--json" not in args:
         say("\n".join(f"{p['id']}  installed" for p in plugins))
     if tool == "codex":
@@ -107,6 +108,8 @@ key = next(a for a in args[2:] if "@" in a)
 name, place = key.split("@")
 same = [p for p in plugins if p["id"] == key and p["scope"] == scope and (scope == "user" or p["projectPath"] == here)]
 copy = base / "plugins/cache" / place / name
+if tool == "codex" and place in market and (Path(market[place]) / ".codex-plugin/plugin.json").exists():
+    copy /= json.loads((Path(market[place]) / ".codex-plugin/plugin.json").read_text())["version"]
 if action in ("install", "add"):
     if place not in market or not Path(market[place]).exists():
         say(f"{place} is not there", 1)

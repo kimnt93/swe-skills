@@ -428,7 +428,7 @@ CONFIG = {"claude": ("CLAUDE_CONFIG_DIR", ".claude", "plugins/installed_plugins.
 @dataclass(frozen=True)
 class State:
     kind: str  # absent | ok | off (switched off by the person) | broken
-    detail: str = ""
+    detail: str = ""  # broken: why; else: why the harness could not say it itself, so that its files had to
     source: Path | None = None  # the folder it was installed from, when the harness says so
 
     def __str__(self) -> str:
@@ -449,6 +449,31 @@ def names_it(tool: str) -> bool:
         return f'"{KEY}"' in (config_dir(tool) / CONFIG[tool][2]).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return False
+
+
+def codex_files() -> str:
+    """ok, off or '' (not proved), by Codex's own files. Its list fails as a whole when the folder of any marketplace is gone,
+    also one of another plugin, but it still loads this plugin from its cache."""
+    source = marketplace_source("codex")
+    if not source or (source.is_absolute() and not source.is_dir()):
+        return ""  # our own folder is the one that is gone: a new install repairs that
+    try:
+        text = (config_dir("codex") / "config.toml").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    table = re.search(rf'^\[plugins\."{re.escape(KEY)}"\][^\n]*\n((?!\[).*\n?)*', text, re.M)
+    if not table:
+        return ""
+    if re.search(r"^enabled\s*=\s*false\b", table.group(0), re.M):
+        return "off"
+    cached = config_dir("codex") / "plugins" / "cache" / MARKETPLACE / PLUGIN / STACK["version"] / "skills"
+    return "ok" if all((cached / name / "SKILL.md").is_file() for name in skill_names(None)) else ""
+
+
+def reason(listed: subprocess.CompletedProcess) -> str:
+    """What the harness said; when it names an error, without the warnings that it prints first."""
+    said = " ".join((listed.stderr or listed.stdout).split())
+    return said[max(said.find("Error: "), 0):][:300]
 
 
 def harness(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -517,8 +542,10 @@ def plugin_state(tool: str, scope: str | None, project_dir: Path) -> State:
         line = plain.stdout.partition(KEY)[1:]
         if not plain.returncode and line[0] and not re.search("not installed|failed to load", line[1][:300]):
             return State("ok", "", marketplace_source(tool))
-        text = " ".join((listed.stderr or listed.stdout).split()) or f"`{tool} plugin list --json` gave no answer"
-        return State("broken", text[:300], marketplace_source(tool)) if names_it(tool) else State("absent")
+        text = reason(listed) or f"`{tool} plugin list --json` gave no answer"
+        if not names_it(tool):
+            return State("absent")
+        return State((tool == "codex" and codex_files()) or "broken", text, marketplace_source(tool))
     source = marketplace_source(tool)
     if not found:
         lost = tool == "codex" and names_it(tool)  # its marketplace is gone: Codex then lists nothing
@@ -604,6 +631,30 @@ def uninstall_plugin(tool: str, scope: str, project_dir: Path, dry: bool) -> int
         run([tool, "plugin", "marketplace", "remove", MARKETPLACE, *(scoped if tool == "claude" else [])], dry, cwd)
     print(f"  -> {'would remove' if dry else 'removed'} the plugin")
     return 0
+
+
+def notes(key: str, state: State, scope: str, project_dir: Path) -> None:
+    """What the person should repair though the plugin is installed. Only said: nothing here is ours to change."""
+    if state.kind not in ("ok", "off"):
+        return
+    if state.detail:
+        print(f"  note: {key} cannot list its plugins, so its files were read; repair this: {state.detail}")
+    base = target_dir(AGENTS[key], scope, project_dir)
+    copies = {meta["skill"] for meta in owned_folders(base).values()} & set(skill_names(None))
+    if state.kind == "off" or not copies:
+        return
+    shared = any(other != key and target_dir(agent, scope, project_dir) == base for other, agent in AGENTS.items())
+    many = "every skill" if len(copies) == len(skill_names(None)) else f"{len(copies)} skills"
+    print(f"  note: {key} lists {many} twice, from the plugin and from the copies in {base}; to end it: "
+          f"{key} plugin {'remove' if key == 'codex' else 'uninstall'} {KEY}"
+          + (" (the copies stay: other harnesses read that folder)" if shared else ""))
+
+
+def all_notes(scope: str, project_dir: Path) -> None:
+    """After an install or an update, for every harness with the plugin: copies for one harness can double another's."""
+    for key, agent in AGENTS.items():
+        if agent.plugin and names_it(agent.plugin):
+            notes(key, plugin_state(agent.plugin, scope, project_dir), scope, project_dir)
 
 
 def holders(but: set[str], but_dirs: set[Path]) -> list[str]:
@@ -747,6 +798,8 @@ def main() -> int:
             print(f"  kept: {', '.join(left)} still {'has' if len(left) == 1 else 'have'} the skills")
         else:
             code |= commands(bin_dir, args.dry_run)
+    if args.command == "install":
+        all_notes(args.scope, project_dir)
     if failed:
         print(f"FAILED for: {', '.join(failed)}")
     return code
@@ -812,6 +865,7 @@ def refresh(args: argparse.Namespace, bin_dir: Path) -> int:
         if any(command_state(c, bin_dir) != "not installed" for c in COMMANDS):
             print("commands:")
             code |= install_commands(bin_dir, args.dry_run)
+    all_notes("user", home())
     return code
 
 
@@ -829,6 +883,8 @@ def status(agents: list[str], scope: str, project_dir: Path) -> int:
             code |= state.kind == "broken"
             parts = (parts if folders else []) + [f"plugin: {state}"]
         print(f"{key:15} {'; '.join(parts)}")
+        if agent.plugin:
+            notes(key, state, scope, project_dir)
     return int(code)
 
 
