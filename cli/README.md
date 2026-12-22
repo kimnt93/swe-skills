@@ -55,7 +55,7 @@ set the skill stops and says so.
 
 ## Delegation
 
-`swe-cli delegate` (the script of the [`bot-orchestration`](../src/skills/bot-orchestration/SKILL.md) skill) reads the row named by
+`swe-cli delegate` (the script of the [`delegate`](../src/skills/delegate/SKILL.md) skill) reads the row named by
 `--row` or by the brief's `Row:` line and runs `orca orchestration worker-start` with that row's harness, model and
 reasoning effort. It has no option that chooses any of them. Run it with `--dry-run` first: it prints the command and
 starts nothing. It checks nothing for you afterwards: read the diff and run the check before anything lands.

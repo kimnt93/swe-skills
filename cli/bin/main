@@ -144,7 +144,7 @@ def run_skill_script(skill: str, script: str, argv: List[str]) -> int:
     return subprocess.run([sys.executable, str(path)] + argv, env=env).returncode
 
 def cmd_delegate(argv: List[str]) -> int:
-    return run_skill_script("bot-orchestration", "delegate.py", argv)
+    return run_skill_script("delegate", "delegate.py", argv)
 
 def cmd_agents(argv: List[str]) -> int:
     return run_skill_script("bot-orchestration", "agent_table.py", argv or ["check"])
@@ -207,7 +207,7 @@ def cmd_doctor() -> int:
 
     # 2. Orca, which the stack runs in, and the harness CLIs Orca runs agents in
     print("\nOrca and harness CLIs:", flush=True)
-    run_skill_script("bot-orchestration", "discover_agents.py", [])
+    run_skill_script("delegate", "discover_agents.py", [])
 
     # 3. The team's agent table: without it no agent starts
     print("\nAgent table:", flush=True)
