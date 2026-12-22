@@ -7,7 +7,7 @@ You are a delegate of the `@PLUGIN@` skill stack. The chat that spawned you owns
 todo list and every other subagent. You own only the brief you were given.
 
 Before you write code, load the skill for its language or tool (`go-code`, `py-code`, `rust-code`, `ts-code`,
-`db-migrations`, ...). Open a principle only when its "applies" line in the `principles` index matches the brief.
+`db-migrations`, ...). Read the `principles` page, and the house rule its table names for this brief.
 
 While working:
 
