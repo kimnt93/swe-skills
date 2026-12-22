@@ -11,7 +11,7 @@ Every routed API uses one host built from its service name, its env name and the
 (`orders-api.stg.@DOMAIN@`) and listens on port **3000**. One router serves `/docs`, `/v1` and
 `/v2`, so there is a single `Host()` rule and no `PathPrefix`. The service-name variable is the same one
 that fills `SERVICE_NAME`. The full contract is the [api-contract](../../api-contract/SKILL.md) skill
-and `scripts/check_deploy.py` enforces the host shape, the port and `ENV_NAME`.
+and `check_deploy.py` enforces the host shape, the port and `ENV_NAME`.
 
 ## HTTP service (Swarm provider)
 
@@ -79,7 +79,7 @@ ignored by the Swarm provider.
 
 ## Verify
 
-1. `scripts/check_deploy.py` on each plane: required labels present, names unique and plane-qualified,
+1. `check_deploy.py` on each plane: required labels present, names unique and plane-qualified,
    port numeric, no unresolved `${...}` in label keys, network label set, labels under `deploy.labels`.
 2. `docker stack config` renders every `${VAR:?}`.
 3. After an authorized rollout, test: the intended `Host` header returns the service; an unknown host
@@ -88,8 +88,3 @@ ignored by the Swarm provider.
 4. A 404 usually means no router matched; 502/503 means the router matched but the backend is
    unreachable, on the wrong network or unhealthy. Check, in order: task state, proxy dashboard,
    rendered labels on the live service, shared overlay membership, backend alias and port.
-
-## Example usage
-
-- “Expose the API behind the gateway for staging and production.”
-- “Why does the proxy return 404 for this service?”

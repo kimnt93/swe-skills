@@ -61,6 +61,7 @@ Run on pull requests (same-repository only) and dispatch, on the project's trust
 - check out with `persist-credentials: false`;
 - render each plane: load `deploy/<plane>.env`, set dummy `RUN_ENV`/image variables, run
   `docker stack config` (and `docker compose -f docker-compose.local.yaml config`);
+- run `check_deploy.py` on each plane: `validate.yml` expects a copy of it in the project's `scripts/`;
 - lint workflows (`actionlint`) and declare self-hosted runner labels in `.github/actionlint.yaml`;
 - run the project's tests/vet/vulnerability checks in the same toolchain image the Dockerfile builds with;
 - optional weekly scheduled scan.
@@ -80,12 +81,7 @@ Fork-originated PRs must not run on self-hosted runners:
 
 ## Several targets
 
-For independent files/stacks, use one caller job per target or a matrix over `{stack, compose_file,
-image variable}` derived from project config; never send several partial models to the same stack.
-Set `fail-fast: false`, bound parallelism to host capacity and record partial success. Add migration
-completion gates rather than cross-stack `depends_on` ([multi-service](multi-service-pipelines.md)).
-
-## Example usage
-
-- “Add staging and production caller workflows for this service.”
-- “Add PR validation that renders both planes with dummy variables.”
+For independent files/stacks, use one caller job per target or a matrix over `{stack, compose_file, image variable}`
+derived from project config; never send several partial models to the same stack. Set `fail-fast: false`, bound
+parallelism to host capacity and record partial success. Add migration completion gates rather than cross-stack
+`depends_on` ([stacks](stacks-and-secrets.md)).

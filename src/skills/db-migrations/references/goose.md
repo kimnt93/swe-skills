@@ -62,7 +62,7 @@ scaffold's integration tests do this) so the unit of truth stays the SQL file.
 
 - **One one-shot job per deploy**, before the services that depend on the schema: `restart_policy: none`, completion
   gate, never a parallel matrix entry and never from each replica (`deployment-setup`: `migration_compose_file`,
-  `swarm-compose`, `multi-service-pipelines`).
+  `swarm-compose`, `stacks-and-secrets`).
 - Locking: the goose CLI does not lock against concurrent runners (the library's `Provider` has an optional session
   locker). The single job is the lock; do not start two.
 - Roll forward, not back, in production: a failed release is fixed with a new migration; `down` is for development and

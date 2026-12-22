@@ -24,7 +24,7 @@ Build several binaries/entrypoints into one image and select the process with `c
 `entrypoint:` per Compose service. Use this when services share code and a release cadence. Use one
 Dockerfile per component (named `Dockerfile.<component>` or `<component>/Dockerfile`) when
 dependencies, base images or release cadence differ; map each to its own image variable
-([multi-service](multi-service-pipelines.md)).
+([stacks](stacks-and-secrets.md)).
 
 ## Runtime base choice
 
@@ -43,11 +43,6 @@ the final user; check the process runs as non-root, writable paths work, `docker
 the grace period, the health probe passes and fails correctly (dependency down), and the log output
 is the project's expected format. Record what cannot be reproduced locally (private mirrors,
 host-only networks).
-
-## Example usage
-
-- “Write a production Dockerfile for this Go service with a cgo dependency.”
-- “Review this Dockerfile for secrets, non-root user and signal handling.”
 
 ## Frontends
 
