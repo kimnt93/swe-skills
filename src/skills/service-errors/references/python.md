@@ -52,8 +52,9 @@ cli.py                                setup_errors(...) after slog.configure_fro
 - **Standard `logging`** records (libraries, Litestar, `logging.getLogger(...)`) at `ERROR` and above: the SDK's
   `LoggingIntegration(event_level=ERROR)`. Automatic integrations stay off, so no request data is collected.
 - **The unified `Logger`** (`slog.get_logger("app").error("task failed", exc)`) does not use `logging`, so
-  `setup_errors` registers `service_logging.set_error_hook`; it reports the same line once. The exception, when given, travels
-  as type + stack (no text, no locals); the logger name becomes the `logger` tag and, with the message, the fingerprint.
+  `setup_errors` registers `service_logging.set_error_hook`; it reports the same line once. The exception, when given,
+  travels as type + stack (no text, no locals); the logger name becomes the `logger` tag and, with the message, the
+  fingerprint.
 
 ## Behaviour to keep
 

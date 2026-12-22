@@ -37,8 +37,8 @@ Cargo.toml.snippet                    sentry 0.49 (no default features) + sentry
 
    Dropping the guard flushes for up to 2 s, so `let _errors = ...` (not `let _ = ...`, which drops at once).
 4. **Trace id**: with OpenTelemetry (a `telemetry` module usually has a private `trace_ids()`), expose
-   `pub fn current_trace_id() -> Option<String>` that reads the active span context and pass it as `trace_id:
-   Some(telemetry::current_trace_id)`. It runs on the thread that logged, so it sees the right span. Without
+   `pub fn current_trace_id() -> Option<String>` that reads the active span context and pass it as
+   `trace_id: Some(telemetry::current_trace_id)`. It runs on the thread that logged, so it sees the right span. Without
    OpenTelemetry pass `None`.
 5. Panics: the SDK's `panic` feature captures a panic as an event with its backtrace; `scrub` removes the payload text.
    Keep `panic = "unwind"` in release if you want it (the axum task catches the panic per request).
@@ -48,10 +48,12 @@ Cargo.toml.snippet                    sentry 0.49 (no default features) + sentry
 - Only `tracing::error!` events are forwarded (`EventFilter::Ignore` for the rest). `scrub` keeps the message and stack
   and clears request, user, breadcrumbs, contexts, extra and modules, so the event's *fields* never leave.
 - Messages are constants: `tracing::error!(error = %e, order = %id, "order failed")` sends `order failed`.
-- `SKIPPED` lists messages that are not failures (`request completed`); `Throttle` allows one event per message per minute.
+- `SKIPPED` lists messages that are not failures (`request completed`); `Throttle` allows one event per message per
+  minute.
 - An unparsable DSN disables reporting instead of crashing: `client_options` never prints it, and a start-up check that
   *wants* a hard failure compares `cfg.sentry_dsn.parse::<sentry::types::Dsn>()` itself and says `SENTRY_DSN is invalid`.
-- `ClientOptions` is `#[non_exhaustive]`: build it field by field (the `allow(clippy::field_reassign_with_default)` is deliberate).
+- `ClientOptions` is `#[non_exhaustive]`: build it field by field (the `allow(clippy::field_reassign_with_default)` is
+  deliberate).
 
 ## Tests (shipped)
 
