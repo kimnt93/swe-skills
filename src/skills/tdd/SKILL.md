@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: "Write the failing test first, then the smallest fix or feature that makes it pass, in Go, Python, Rust or TypeScript. Use for a bug with a cheap local test path, when the user asks for TDD or a regression test, and in every bug-fix."
+description: "Fix a bug or add behaviour with a failing test first, or write a regression test, in Go, Python, Rust or TypeScript. Which test level and command to use in this stack, and what to do when a red test cannot be shown."
 metadata:
   group: process
   summary: "Failing test first, then the smallest change that makes it pass"
@@ -8,9 +8,7 @@ metadata:
 
 # TDD
 
-Red, then green, then clean. The test is the proof the bug existed and is gone.
-
-## Steps
+The test is the proof that the bug existed and is gone, so it must have failed first.
 
 1. **Pick the cheapest real level** that shows the behaviour:
 
@@ -26,10 +24,8 @@ Red, then green, then clean. The test is the proof the bug existed and is gone.
 2. **Write the test from the caller's view** (the **test-behavior-not-implementation** principle):
    the HTTP response, the use case's result, the row written, the rendered text. No mocks of your own
    adapters.
-3. **Run it and watch it fail for the right reason.** A test that fails on a typo or setup error is
-   not red yet. Paste the failure.
-4. **Make the smallest change** that turns it green. No extra features.
-5. **Run the whole suite** (`go test -race ./...`, `pytest`, `cargo test`, `vitest run`), then clean
-   up with the suite green.
-6. If you could not show red first (the bug needs production data, a race you can't trigger), say
+3. **Run it and see it fail for the right reason,** not for a typo or its setup. Paste the failure.
+4. **Make the smallest change** that turns it green, run the whole suite (`go test -race ./...`, `pytest`, `cargo test`,
+   `vitest run`), then clean up with the suite green.
+5. If you could not show red first (the bug needs production data, a race you can't trigger), say
    why and name the closest check you used instead (a replay, a property test, a log query).
