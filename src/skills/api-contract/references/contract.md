@@ -77,6 +77,8 @@ There is nothing else at the root: unversioned business routes, `/v1/healthz`, `
 ## Adding v2
 
 1. Register a `/v2` group with its routes, below the same middleware order as `/v1`.
-2. Add `"v2"` to the version list so `/healthz` shows it (`API_VERSIONS` in Python and TypeScript, `apiVersions` in Go, `health::API_VERSIONS` in Rust).
-3. Annotate the new handlers so the spec lists them (Go: `@Router /v2/... ` lines, then `make swagger`; Rust: add to `ApiDoc` paths).
+2. Add `"v2"` to the version list so `/healthz` shows it (`API_VERSIONS` in Python and TypeScript, `apiVersions` in Go,
+   `health::API_VERSIONS` in Rust).
+3. Annotate the new handlers so the spec lists them (Go: `@Router /v2/... ` lines, then `make swagger`; Rust: add to
+   `ApiDoc` paths).
 4. `python3 scripts/probe_api.py <url> --versions v1,v2`.

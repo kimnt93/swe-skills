@@ -9,10 +9,10 @@ the probe. Do not rewrite business logic: this is routing, docs, health, port an
 python3 scripts/audit_api.py path/to/service        # FAIL = contract broken, WARN = look by hand
 ```
 
-It reports by rule id: `PORT-1/2` (port), `HOST-1/2` (Traefik host and port label), `ENV-1`
-(env name), `HEALTH-1/2/3` (health route, probes, body), `INT-1` (`/internal` and the token header), `DOCS-1`, `VER-1` (unversioned routes).
-Read the project's own agent notes and deployment docs first; the audit does not know about
-hand-written routers or non-Compose deploys.
+It reports by rule id: `PORT-1/2` (port), `HOST-1/2` (Traefik host and port label), `ENV-1` (env name), `HEALTH-1/2/3`
+(health route, probes, body), `INT-1` (`/internal` and the token header), `DOCS-1`, `VER-1` (unversioned routes). Read
+the project's own agent notes and deployment docs first; the audit does not know about hand-written routers or
+non-Compose deploys.
 
 ## 2. Map old to new
 
@@ -36,9 +36,11 @@ hand-written routers or non-Compose deploys.
    dependency pings the old `/readyz` used. Delete `/readyz`, `/health`, `/livez` and any `/v1/healthz`, with their tests.
 4. **Docs**: wire `/docs` and `/docs/openapi.json` ([swagger docs](swagger-docs.md)); annotate every handler;
    regenerate; add or keep the drift test.
-4a. **Internal calls**: accept `x-internal-service-token` with or without `Bearer`, read `x-user-id` / `x-username` only after
-   it passed, and add `GET /internal` ([internal](internal.md)). Replace any ad hoc `Authorization` or `x-api-key` service auth.
-5. **Tests**: healthz fields and codes, `/internal` 401/200 and caller, the `Bearer` form, auth still enforced on `/v1`, old health paths gone, docs served.
+5. **Internal calls**: accept `x-internal-service-token` with or without `Bearer`, read `x-user-id` / `x-username` only
+   after it passed, and add `GET /internal` ([internal](internal.md)). Replace any ad hoc `Authorization` or `x-api-key`
+   service auth.
+6. **Tests**: healthz fields and codes, `/internal` 401/200 and caller, the `Bearer` form, auth still enforced on `/v1`,
+   old health paths gone, docs served.
 
 ## 4. Deploy files (deployment-setup)
 
@@ -48,7 +50,8 @@ hand-written routers or non-Compose deploys.
   default `/healthz`.
 - `deploy/<plane>.env`: `PUBLIC_DOMAIN=@DOMAIN@` (and the env label comes from `RUN_ENV`).
 - `scripts/health.sh`: take the current template (default path `/healthz`, port 3000).
-- Re-run `python3 ../deployment-setup/scripts/check_deploy.py docker-compose.yaml --env-file deploy/stg.env --set RUN_ENV=stg ...`.
+- Re-run
+  `python3 ../deployment-setup/scripts/check_deploy.py docker-compose.yaml --env-file deploy/stg.env --set RUN_ENV=stg ...`.
 
 ## 5. Callers and rollout
 
@@ -67,4 +70,5 @@ hand-written routers or non-Compose deploys.
 
 - `audit_api.py` prints `0 FAIL` (every WARN reviewed or explained).
 - `probe_api.py` prints `0 error(s)` against the local container and, after an authorized rollout, each environment.
-- Language tests, lint and `check_deploy.py` pass; no `/readyz`, `/v1/healthz`, `8080` or `8000` is left in the repository.
+- Language tests, lint and `check_deploy.py` pass; no `/readyz`, `/v1/healthz`, `8080` or `8000` is left in the
+  repository.

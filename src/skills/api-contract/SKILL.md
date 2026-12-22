@@ -1,6 +1,6 @@
 ---
 name: api-contract
-description: The HTTP API contract of the platform and how to refactor a service to it. Every API is versioned (/v1, /v2) with Swagger at /docs and one /healthz at the root that shows node, status, service name, env name, the served versions and non-secret config; internal callers send `x-internal-service-token` (plain or `Bearer`) plus `x-user-id` / `x-username`, and `GET /internal` is the token-protected health that shows the caller; it always listens on port 3000; the public host is {service_name}.{env_name}.{host} (orders-api.stg.@DOMAIN@) and the Traefik Host rule is labelled with the service name. Use when creating an API, adding a version, adding or fixing healthz or Swagger docs, changing the port or host, or auditing and refactoring an existing API project (Go, Python, Rust, TypeScript) to this contract, with an audit script and a live probe.
+description: "Add, change, audit or migrate an HTTP API: routes under /v1, Swagger at /docs, /healthz, /internal and its service token, port 3000, the public host name. The contract of every service, with an audit and a live probe."
 metadata:
   group: platform
   summary: "One shape for every HTTP API: /v1, /docs, one /healthz, port 3000, internal token"
@@ -9,12 +9,9 @@ metadata:
 
 # API contract
 
-One shape for every HTTP API of the platform, so a person or a tool can find any service, its docs, its
-versions and its health without reading its code. This skill holds the rules, the healthz template,
-a static audit and a live probe. The language skills hold the tested implementations; the
-[deployment-setup](../deployment-setup/SKILL.md) skill holds the Dockerfile, Swarm and Traefik files.
-
-## The contract
+One shape for every HTTP API, so that anybody finds a service, its docs, its versions and its health without reading its
+code. The language skills hold the tested implementations, [deployment-setup](../deployment-setup/SKILL.md) the
+Dockerfile, Swarm and Traefik files.
 
 | # | Rule | Concretely |
 |---|---|---|
@@ -34,8 +31,9 @@ orders-api.stg.@DOMAIN@/v1                 the v1 API
 orders-api.stg.@DOMAIN@/v2                 only when v2 exists
 ```
 
-Details: [URL, port, env and versions](references/contract.md) · [healthz spec and template](references/healthz.md) · [internal calls and `/internal`](references/internal.md) ·
-[Swagger docs](references/swagger-docs.md) · [refactor an existing API](references/refactor.md).
+Details: [URL, port, env and versions](references/contract.md) · [healthz spec and template](references/healthz.md) ·
+[internal calls and `/internal`](references/internal.md) · [Swagger docs](references/swagger-docs.md) · [refactor an
+existing API](references/refactor.md).
 
 ## Workflow
 
@@ -53,7 +51,7 @@ Details: [URL, port, env and versions](references/contract.md) · [healthz spec 
    `api_versions` by `/healthz`) and to the Swagger spec ([contract](references/contract.md#adding-v2)).
 4. **Verify** with both scripts and the language tests; report what each one checked.
 
-## Implementations (copy, do not re-invent)
+## Implementations to copy
 
 | Stack | `/healthz`, docs and version wiring |
 |---|---|
@@ -68,24 +66,12 @@ Details: [URL, port, env and versions](references/contract.md) · [healthz spec 
 The body is fixed by [assets/healthz.schema.json](assets/healthz.schema.json); a full example is
 [assets/healthz.example.json](assets/healthz.example.json).
 
-## Do not
+## Secrets and identity
 
-- Do not add `/v1/healthz`, `/v2/healthz`, `/readyz`, `/health` or `/livez`: health is the one root `/healthz`.
-- Do not put secrets, DSNs, tokens or the raw environment in `config`, or exception text in `checks`.
-- Do not require the service token on `/docs`, `/docs/openapi.json` or `/healthz`, and always require it on `/internal` and `/v1`.
-- Do not trust `x-user-id` or `x-username` before the token check, and never log or echo the token.
-- Do not publish a host port or listen on 8080/8000; Traefik reaches the container on 3000.
-- Do not build the host from a different name than `SERVICE_NAME`, and never leave out the env label.
+- No secret, DSN, token or raw environment in `config`, and no exception text in `checks`.
+- `/docs`, `/docs/openapi.json` and `/healthz` never ask for the service token; `/internal` and `/v1` always do.
+- `x-user-id` and `x-username` are not trusted before the token check, and the token is never logged or echoed.
 
-## Example usage
-
-- “Use $api-contract to audit and refactor this Fiber service to the API contract.”
-- “Use $api-contract to add /v2 to this Litestar service.”
-- “Use $api-contract to check that orders-api.stg.@DOMAIN@ follows the contract.”
-
-## Frontends
-
-Frontends (the `ts-code` skill) are callers of this contract: they generate their types from
-`/docs/openapi.json`, call versioned `/v1/...` paths, unwrap the envelope in one client, and never
-send `x-internal-service-token` from a browser. A frontend served as its own service also listens
-on port 3000 behind `{service_name}.{env_name}.{host}` and answers `/healthz`.
+A frontend (`ts-code`) is a caller: it generates its types from `/docs/openapi.json`, calls `/v1/...`, unwraps the
+envelope in one client, and **never sends `x-internal-service-token` from a browser**. Served as a service of its own,
+it also has port 3000, the same host rule and `/healthz`.
