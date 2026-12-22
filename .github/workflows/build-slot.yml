@@ -2,6 +2,7 @@ name: build-slot
 
 on:
   push:
+    branches: [main]
     paths:
       - src/skills/build-slot/**
       - tests/build_slot_test.py

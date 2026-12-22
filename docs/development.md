@@ -96,7 +96,7 @@ a 350 MB archive on a JVM, and analytics libraries that one variable has to swit
 |---|---|---|
 | `checks.yml` | every pull request, and `main` | `make validate`, also under another name and domain, and the light suites of `make test`, one job each; about 2 minutes |
 | `build-slot.yml` | a change to the build queue or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows |
-| `templates.yml` | every Monday, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one |
+| `templates.yml` | every Monday, a pull request that changes a skill's `assets/`, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one; a pull request only prints it |
 
 A suite that you add to `make test` runs in `checks.yml` by itself. `python3 tests/template_check.py --list` names the
 templates; run one with `swe-build-slot python3 tests/template_check.py <name>`. GitHub stops scheduled runs after 60 days
