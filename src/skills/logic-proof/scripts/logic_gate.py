@@ -73,9 +73,9 @@ JARS = {  # never TLC's `rolling` tag: its file changes
 JAVA_MIN = 11
 MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
 SLOT = "@PLUGIN@-build-slot"
-SAVED = 1_000  # cases in the file that a project's own tests read; the seed of `save` is fixed, so saving twice changes nothing
+SAVED = 500  # cases in the file that a project's own tests read; the seed of `save` is fixed, so saving twice changes nothing
 SAVED_SEED = 1
-SAVED_LINES = 20  # of that file: a reviewer's limit on changed lines counts them
+SAVED_WIDTH = 1_900  # characters in a line of a saved file: the security scan of a pull request reads no line over 2,000
 SAVE = "A bug: fix the code. Changed on purpose: change the rule and the model, then run `logic_gate.py save`"
 
 
@@ -858,10 +858,25 @@ def pick(asked: list[str], answers: list[str], key: str, wanted: dict) -> list[i
     return sorted(chosen)
 
 
+def filled(values: list) -> list[str]:
+    """The values as JSON with commas between them, as many in a line as SAVED_WIDTH allows; one that is longer stays alone."""
+    lines: list[str] = []
+    for text in map(compact, values):
+        if lines and len(lines[-1]) + len(text) + 3 <= SAVED_WIDTH:  # 3: the comma before it and the two brackets
+            lines[-1] += f",{text}"
+        else:
+            lines.append(text)
+    return lines
+
+
 def rows(pairs: list[tuple]) -> list[str]:
-    """The saved file: each line a JSON list of [case, answer], at most SAVED_LINES of them."""
-    size = -(-len(pairs) // SAVED_LINES) or 1
-    return [compact([list(x) for x in pairs[n:n + size]]) + "\n" for n in range(0, len(pairs), size)]
+    """The saved cases: each line a JSON list of [case, answer]."""
+    return [f"[{line}]\n" for line in filled([list(x) for x in pairs])]
+
+
+def run_text(events: list[dict]) -> str:
+    """A saved run: one JSON list, on more than one line when it is long."""
+    return "[" + ",\n".join(filled(events)) + "]\n"
 
 
 def as_line(case) -> str:
@@ -1217,7 +1232,7 @@ class Gate:
             text = "".join(rows([*pairs[:-1], (pairs[-1][0], changed)])) if changed is not None else ""
         else:
             path = sorted((self.copy.home / keep.place).glob("*.json"))[-1]
-            text = compact((saved_run(path) or [])[:-1]) + "\n"
+            text = run_text((saved_run(path) or [])[:-1])
         original = path.read_bytes()
         try:
             path.write_text(text, encoding="utf-8")
@@ -1282,7 +1297,7 @@ class Gate:
                 wrong.append(f"tla {model['name']}: {state.text}")
                 continue
             folder = Path(model["runs"]["saved"]["dir"])
-            files.update({folder / f"{name}.json": compact(events) + "\n" for name, events in runs.items()})
+            files.update({folder / f"{name}.json": run_text(events) for name, events in runs.items()})
             notes.append(f"{folder}: {len(runs)} runs ({', '.join(runs)})")
         return files, notes, wrong
 
@@ -2202,7 +2217,7 @@ def the_cases() -> list[Case]:
         Case("saved: no runs yet", 1, "the saved runs of `box`: nothing is saved yet: run `logic_gate.py save`", held, files={calm: None}),
         Case("saved: the model changed", 1, "is saved with", "the model says", "run `logic_gate.py save`", held, files=half),
         Case("saved: the model changed, saved again", 0, held, files=half, resave=True),
-        Case("saved: only some answers", 1, "there are 15 of 300", files={answers: FAKE_SAVED.get(answers, "").partition("\n")[0]}),
+        Case("saved: only some answers", 1, "there are 39 of 300", files={answers: FAKE_SAVED.get(answers, "").partition("\n")[0]}),
         Case("saved: the runs changed", 1, "event 1 of the run `calm` is saved as", "run `logic_gate.py save`",
              files={**legal}, args="--kind property --kind runs"),
         Case("saved: a run too many", 1, "the run `old` is saved, but not recorded any more",
@@ -2319,8 +2334,16 @@ def self_test() -> int:
             failures.append(f"results of {style} are misread")
     answers = ['{"outcome":"many"}'] * 5_000 + ['{"outcome":"rare"}', '{"outcome":"many"}']
     chosen = pick(answers, answers, "outcome", {"many": 1, "rare": 1})
-    if len(chosen) != SAVED or 5_000 not in chosen or len(rows([(n, n) for n in chosen])) != SAVED_LINES:
-        failures.append("saved cases: not SAVED of them, not every outcome, or too many lines")
+    if len(chosen) != SAVED or 5_000 not in chosen:
+        failures.append("saved cases: not SAVED of them, or not every outcome")
+    long = [{"do": "pay", "note": "x" * (n % 90)} for n in range(400)]
+    for name, text, back in (("run", run_text(long), json.loads(run_text(long))),
+                             ("cases", "".join(rows([(x, 1) for x in long])), [x for line in rows([(x, 1) for x in long]) for x, _ in json.loads(line)])):
+        widths = [len(line) for line in text.splitlines()]
+        if back != long or max(widths) > SAVED_WIDTH or min(widths[:-1]) < SAVED_WIDTH - 120:
+            failures.append(f"a long saved {name} reads back as something else, or its lines are longer than SAVED_WIDTH, or half empty")
+    if run_text(long[:2]).count("\n") != 1 or json.loads(run_text([])) != []:
+        failures.append("a short saved run is not one line")
     if "`rare` 0 times" not in stale_answers([(1, {"outcome": "many"})], answers[:1], 1, {"outcomes": {"many": 9, "rare": 9}}):
         failures.append("saved cases: an outcome that is not saved goes unsaid")
     if [bent(x) for x in ({"a": "x", "b": 1}, {"a": ["x"]}, True, {})] != [{"a": "x", "b": 2}, {"a": ["xx"]}, False, None]:

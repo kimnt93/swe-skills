@@ -91,6 +91,20 @@ if grep -qi 'logic' "$skills/github/scripts/pr_loop.py" "$skills/github/scripts/
 fi
 pass "no merge script reads the logic proof"
 
+# the security scan of a pull request lists a file with a longer line as unread
+python3 - "$skills" <<'PY' || fail "a saved file the security scan does not read"
+import sys
+from pathlib import Path
+skills = Path(sys.argv[1])
+sys.path[:0] = [str(skills / "security-review/scripts"), str(skills / "logic-proof/scripts")]
+import logic_gate, security_scan
+files = [p for p in (skills / "logic-proof/assets").glob("**/saved/**/*") if p.is_file()]
+long = [str(p) for p in files if max(map(len, p.read_text(encoding="utf-8").splitlines())) > security_scan.LONG_LINE]
+if long or not files or logic_gate.SAVED_WIDTH > security_scan.LONG_LINE:
+    sys.exit(f"{len(files)} saved files, longer than {security_scan.LONG_LINE}: {long}; SAVED_WIDTH is {logic_gate.SAVED_WIDTH}")
+PY
+pass "the security scan reads every saved file"
+
 # 3. what the gate prints lints clean in a pull request body and in a verdict, and both lint clean without it
 sha="$(printf 'a1b2c3d4%.0s' 1 2 3 4 5)"
 wrap() { # <pr|verdict> <file with the section, or /dev/null>

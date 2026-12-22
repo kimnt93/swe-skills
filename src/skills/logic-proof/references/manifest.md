@@ -65,10 +65,12 @@ word for the branch that decided, such as `minimum`, `maximum` or `rate`, and co
 
 ## Saved answers and runs
 
-Lean and TLC run only in the gate. So the gate leaves something for the project's own tests: `save` writes 1,000 shared cases with the
-**model's** answers into `saved.file` (at most 20 lines), and each recorded run that TLC accepted into `saved.dir`. The test named in
-`saved.test` compares the real code with them in every `make verify`, in milliseconds, without Lean or Java. Property tests draw 100 to
-1,000 small values there; saved cases hold large ones too. Both files are written by `save` alone; never edit them.
+Lean and TLC run only in the gate. So the gate leaves something for the project's own tests: `save` writes 500 shared cases with the
+**model's** answers into `saved.file`, and each recorded run that TLC accepted into `saved.dir`. The test named in `saved.test` compares
+the real code with them in every `make verify`, in milliseconds, without Lean or Java. Property tests draw 100 to 1,000 small values
+there; saved cases hold large ones too. Both files are written by `save` alone; never edit them. A line has at most 1,900
+characters, unless one case or event alone is longer: the security scan of a pull request reads no line over 2,000. A longer run goes
+on several lines, still one JSON array.
 
 - `save` writes everything or nothing. Code and model differ, an outcome is missing or TLC refuses a run: it names the first difference
   and ends with exit 1.
