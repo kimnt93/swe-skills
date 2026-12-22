@@ -1,6 +1,6 @@
 ---
 name: mobile-build
-description: "Build an Android or iOS app from a checkout and run it on a virtual device, headless, each run on a device of its own: Android on this machine (find the SDK, make and boot an emulator and wait for real boot, Gradle build including Expo and React Native, install, launch, screenshot, logs, stop and delete it), iOS on a Mac reached over SSH (the Mac is one SSH host alias set outside every repository; check it, send only what git tracks, install dependencies, build for a simulator with no account or certificate, install, launch, screenshot, logs, copy results back, delete the simulator). Scripts with self-tests do the fragile parts. Real devices, signing, store uploads and keychain unlocking are out of scope. Use when asked to build, run, install or look at a mobile app, or before testing one. For the tests themselves use mobile-testing."
+description: "Build, install, run or look at an Android or iOS app on a virtual device: an emulator on this machine, a simulator on a Mac over SSH. Use it before mobile-testing. Real devices, signing and stores are out of scope."
 metadata:
   group: process
   summary: "Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH)"
