@@ -1,6 +1,6 @@
 ---
 name: project
-description: "Run one project: keep its documents (README, ARCHITECTURE.md as the contract agents must not breach, ADRs, CHANGELOG (the changelog skill), RUNBOOK), set up its GitHub repo (labels, templates, rebase-only merges, protected main with the required verify check), keep the backlog of issues, and report status. Use when you manage a project, when starting or adopting a project, or when asked for project status."
+description: "Set up, start or adopt a project or repository on GitHub: labels, templates, protected main, ARCHITECTURE.md, ADRs, RUNBOOK. Also its backlog, and a project status report: what is open, merged, blocked."
 metadata:
   group: process
   summary: "Run a project's docs, GitHub repo setup, backlog and status"
@@ -8,8 +8,7 @@ metadata:
 
 # Project
 
-A project is one product with its repo(s), its manager. The manager orchestrates; it
-never edits product code, and it changes docs only through a PR like anyone else.
+A project is one product with its repositories. Its documents change only through a PR, like its code.
 
 | Task | Read |
 |---|---|
@@ -18,15 +17,10 @@ never edits product code, and it changes docs only through a PR like anyone else
 | issues, labels, milestones, triage | [backlog](references/backlog.md) |
 | weekly or on-request status | [status](references/status.md) |
 
-## Change logs
-
-Each repo keeps its own `CHANGELOG.md`. The PR that makes a change adds its entry, and the reviewer checks it; no merge
-gate does. Follow the **changelog** skill.
-
 ## Starting or adopting a project
 
 1. `scripts/setup_repo.sh <owner>/<repo> --dry-run`, read it, then run it without `--dry-run`.
 2. Copy `assets/github/` into the repo's `.github/` (PR and issue templates) and
    `assets/ARCHITECTURE.md` to the repo root; fill it in with the **architect** skill.
 3. Add `make verify` (the **verify-create** skill); its CI job becomes the required check.
-4. Open one issue per first unit of work (the **write-issue** skill) and run each through a playbook.
+4. Open one issue per first unit of work (the `write-issue` skill) and run each through a playbook.
