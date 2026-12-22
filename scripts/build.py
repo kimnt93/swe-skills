@@ -15,15 +15,19 @@ What the build does:
   * copies the installer, the validator and CHANGELOG.md, and writes build.json,
     LICENSE and README.md
   * fails when a placeholder is left, or the name is not a valid skill name or collides with a skill
+  * renders into a temporary folder beside dist/<name> and swaps it in at the end, so a build that fails leaves the
+    working one as it was: harnesses read dist/<name> where it lies
 """
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -186,6 +190,31 @@ claude --plugin-dir "$PWD"
 """
 
 
+def exchange(new: Path, old: Path) -> bool:
+    """Swap two folders in one step, so that neither name is ever missing. False where the system cannot."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        if sys.platform == "darwin":
+            return libc.renamex_np(os.fsencode(new), os.fsencode(old), 2) == 0  # RENAME_SWAP
+        return libc.renameat2(-100, os.fsencode(new), -100, os.fsencode(old), 2) == 0  # AT_FDCWD, RENAME_EXCHANGE
+    except (AttributeError, OSError, TypeError):  # no such call in this libc, or Windows
+        return False
+
+
+def swap_in(new: Path, dist: Path) -> None:
+    """Put the finished build in the place of the old one; the old one ends up in the temporary folder."""
+    if not dist.exists():
+        new.rename(dist)
+    elif not exchange(new, dist):  # two renames: the name is missing for a moment, never the content
+        aside = new.with_name(new.name + ".old")
+        dist.rename(aside)
+        try:
+            new.rename(dist)
+        except OSError:
+            aside.rename(dist)
+            raise
+
+
 def main() -> int:
     cfg = settings()
     name = cfg["PLUGIN_NAME"]
@@ -197,9 +226,23 @@ def main() -> int:
     if ROUTER not in sources:
         sys.exit(f"build: the router src/skills/{ROUTER}/SKILL.md is missing")
 
-    dist = ROOT / "dist" / name
-    if dist.exists():
-        shutil.rmtree(dist)
+    final = ROOT / "dist" / name
+    final.parent.mkdir(exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f".{name}-build-", dir=final.parent))
+    try:
+        stack = render(cfg, work / name)
+        swap_in(work / name, final)
+    except OSError as error:
+        sys.exit(f"build: {error}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print(f"built dist/{name}: {len(stack['skills'])} skills, entry /{name}, marketplace {stack['marketplace']}")
+    return 0
+
+
+def render(cfg: dict[str, str], dist: Path) -> dict:
+    """Write the whole plugin into the new folder `dist`; stops the build on the first mistake."""
+    name = cfg["PLUGIN_NAME"]
     skills = dist / "skills"
     shutil.copytree(SRC / "skills", skills, ignore=IGNORED)
     (skills / ROUTER).rename(skills / name)
@@ -250,7 +293,7 @@ def main() -> int:
     (dist / "scripts").mkdir()
     for script in ("install.py", "validate_skills.py"):
         shutil.copy2(ROOT / "scripts" / script, dist / "scripts" / script)
-    for extra in ("CHANGELOG.md", "config.example.json", "install.sh"):
+    for extra in ("CHANGELOG.md", "config.example.json"):
         source = ROOT / extra
         if source.is_dir():
             shutil.copytree(source, dist / extra)
@@ -285,8 +328,7 @@ def main() -> int:
     left += [str(p.relative_to(dist)) for p in dist.rglob("*") if PLACEHOLDER.search(p.name)]
     if left:
         sys.exit("build: placeholders left in " + ", ".join(left))
-    print(f"built dist/{name}: {len(stack['skills'])} skills, entry /{name}, marketplace {stack['marketplace']}")
-    return 0
+    return stack
 
 
 if __name__ == "__main__":
