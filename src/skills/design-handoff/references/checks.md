@@ -34,8 +34,8 @@ python3 tools/skills/design-handoff/scripts/browse_states.py . --url http://127.
     [--out .design/browse] [--baseline <last version's screenshots>] [--only <screen>[/<state>]]
 ```
 
-It drives agent-browser (`AGENT_BROWSER` names another binary). Install it once with
-`npm install -g agent-browser && agent-browser install --with-deps`; its own guide is `agent-browser skills get core`.
+It drives agent-browser (`AGENT_BROWSER` names another binary). Install it once: the first block of
+[agent-browser](../../web-testing/references/agent-browser.md).
 Over every state at every width of `design.json` it sets the viewport, light colours and reduced motion, and records
 a full-page screenshot, the axe audit with the WCAG 2.0, 2.1 and 2.2 A and AA rules, console and page errors, and CLS
 and LCP; with `--baseline`, a pixel diff and a diff image per state. The browser may reach only the host of `--url`.
