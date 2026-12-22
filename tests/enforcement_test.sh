@@ -1028,6 +1028,27 @@ for doc in sorted(skills.rglob("*.md")):
         bad.append(f"{doc.relative_to(skills)}: uses the unreviewed merge; only playbook-quick merges a head nobody judged")
 if {x for x in merges if merges[x]} != {"playbook-build", "playbook-quick", "playbook-solo", "playbook-ship", "playbook-design"}:
     bad.append(f"the merge command belongs to the five playbooks that merge, found it in {sorted(x for x in merges if merges[x])}")
+# an example merge comment shows what the command prints: the playbook's form, then each gate in order, on one head
+def gate_problems(page, text):
+    form, rule = {"playbook-quick": ("--unreviewed --head", "quick rules"), "playbook-solo": ("--self --head", "solo rules")}.get(page, ("", "review"))
+    head = re.search(r"\bat ([0-9a-f]{40}) after", text)
+    gate = text.split("## Gate")[-1].split("## Residual")[0]
+    call = re.search(r"(?m)^@PLUGIN@-work merge \d+ --repo <owner>/<repo> ?(.*)$", gate)
+    printed = re.findall(r"(?m)^ok ([\w ]+): (.*)$", gate)
+    if not head or not call or call[1] != f"{form} {head[1]}" * bool(form):
+        return [f"its Gate does not show {page}'s merge command on the merged head"]
+    if [x for x, _ in printed] != [rule, "issue", "checks", "branch", "merged", "closed"]:
+        return [f"its Gate does not show the lines of the merge command in order: {[x for x, _ in printed]}"]
+    return [f"its {x!r} line names another head" for x, said in printed if x in ("branch", "merged") and f"at {head[1]}" not in said]
+for page in ("playbook-build", "playbook-quick", "playbook-solo", "playbook-ship", "playbook-design"):
+    shown = (skills / page / "assets/example/merge.md").read_text(encoding="utf-8")
+    bad += [f"{page} merge.md: {x}" for x in gate_problems(page, shown)]
+    for old, new in (("ok checks:", "all required checks passed:"), ("@PLUGIN@-work merge", "gh pr merge"), ("no conflict, at ", "no conflict, at 0")):
+        if not gate_problems(page, shown.replace(old, new)):
+            bad.append(f"the check of the example gates misses {new!r} in {page}")
+gates = (skills / "github/scripts/work.py").read_text(encoding="utf-8")
+bad += [f"work.py has no gate {x!r}: the examples show one" for x in ("review", "quick rules", "solo rules", "issue", "checks", "branch", "merged", "closed")
+        if f'"{x}"' not in gates]
 for kind in ("reply", "decision", "status"):
     if "only by the repository owner" not in " ".join(L.lint_comment(kind, "Accepted by owner.\n\nCreated: Bot (CTO)\n")):
         bad.append(f"package_lint lets an agent write the owner's acceptance as a {kind} comment")
