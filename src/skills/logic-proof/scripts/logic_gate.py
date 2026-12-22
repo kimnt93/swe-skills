@@ -1166,6 +1166,7 @@ class Gate:
         self.rules = [r for r in manifest.rules if not args.rule or r["id"] in args.rule]
         self.seed = args.seed if args.seed is not None else secrets.randbelow(10**9)
         self.results: dict[str, dict[str, Result]] = {r["id"]: {} for r in self.rules}
+        self.places: dict[tuple[str, str], int] = {}
         self.links: dict[str, Result] = {}  # cases:<name> and runs:<name>: is the model still the code?
         self.confirmed: dict[str, Result] = {}  # runs:<name>: what TLC says about the runs that everystate accepted
         self.recorded: dict[str, dict[str, list[dict]]] = {}  # model -> its recorded runs
@@ -1189,13 +1190,16 @@ class Gate:
         self.used: set[str] = set()  # the tools that ran
         self.warned: set[str] = set()
 
-    def put(self, rules: list[dict], check: str, result: Result) -> None:
-        """Keep the worst: a check that failed once is not made good by a later step."""
+    def put(self, rules: list[dict], check: str, result: Result, place: int = 0) -> None:
+        """Keep the worst: a check that failed once is not made good by a later step. Of two that are equally bad the lower
+        place is told, so the report does not depend on which of two checks side by side ends first."""
         order = (HOLDS, UNFINISHED, FAILED, BROKEN)
-        for rule in rules:
-            old = self.results[rule["id"]].get(check)
-            if old is None or order.index(result.state) > order.index(old.state):
-                self.results[rule["id"]][check] = result
+        with self.runner.lock:
+            for rule in rules:
+                key = (rule["id"], check)
+                old = self.results[rule["id"]].get(check)
+                if old is None or (order.index(result.state), -place) > (order.index(old.state), -self.places[key]):
+                    self.results[rule["id"]][check], self.places[key] = result, place
 
     def each(self, work, items) -> list:
         return [f.result() for f in [self.pool.submit(work, item) for item in items]]
@@ -1590,6 +1594,7 @@ class Gate:
         say(f"TLA+ {model['name']}: the {size} model{', confirmed by TLC' if final else ''}")
         limit = model.get("timeout", 600) if size == "small" else model.get("full_timeout", 3600)
         name, workers = f"tla-{model['name']}-{size}{'-final' if final else ''}", 1 if size == "small" else 2
+        place = 0 if size == "small" else 1
         everyone = [r for r in self.m.rules if "tla" in r and r["tla"]["model"] == model["name"]]
         text = (self.copy.home / model["dir"] / model[size]).read_text(encoding="utf-8")
 
@@ -1612,13 +1617,13 @@ class Gate:
         if found.state == BROKEN:
             each = self.each(lambda rule: result(only([rule], f"gate-{size}-{rule['id']}.cfg")), rules)
             for rule, alone in zip(rules, each):
-                self.put([rule], "TLA+", alone)
+                self.put([rule], "TLA+", alone, place)
             if all(alone.state == HOLDS for alone in each) and (rules == everyone or not whole):
                 why = re.search(r"^Error: (.*violated.*)", done.out, re.M)
-                self.put(rules, "TLA+", Result(FAILED, f"the model breaks a promise no rule names: {why[1] if why else ''}"))
+                self.put(rules, "TLA+", Result(FAILED, f"the model breaks a promise no rule names: {why[1] if why else ''}"), place)
                 return []
             return [rule for rule, alone in zip(rules, each) if alone.state == HOLDS]
-        self.put(rules, "TLA+", found)
+        self.put(rules, "TLA+", found, place)
         idle = never_taken(done.out) if size == "small" and not final and found.state == HOLDS else []
         if idle:
             self.put(rules, "TLA+", Result(FAILED, f"the model never takes the action `{'`, `'.join(idle)}`"))
@@ -1635,9 +1640,9 @@ class Gate:
                             model.get("timeout", 600), text=cfg_for(text, rule["tla"]["properties"], off))
         found, what = world_state(done, FAST), ", ".join(f"{name} = {value}" for name, value in off.items())
         if found.state == HOLDS:
-            self.put([rule], "TLA+", Result(FAILED, f"it still passes with {what}, so the model does not show it"))
+            self.put([rule], "TLA+", Result(FAILED, f"it still passes with {what}, so the model does not show it"), 2)
         elif found.state != BROKEN:
-            self.put([rule], "TLA+", Result(found.state, f"with {what}: {found.text}"))
+            self.put([rule], "TLA+", Result(found.state, f"with {what}: {found.text}"), 2)
 
     def record(self, model: dict) -> tuple[Result, dict[str, list[dict]]]:
         """The runs the real code makes now, by name."""
@@ -2081,6 +2086,8 @@ if me.name == "java":
     print(name, file=open(me.with_name("started"), "a"))
 if "warns" in mode:
     print("Warning: the setting SYMMETRY is ignored")
+if "late" in mode and name == "small.cfg":
+    time.sleep(1)
 if "fails" in mode:
     print("Error: Parsing failed"); sys.exit(150)
 if "Judge" in config and "unread" in mode:
@@ -2367,6 +2374,8 @@ def the_cases() -> list[Case]:
              args="--full --kind tla --rule OUT-R1", tlc=("gate-small-final.cfg", "gate-full-final.cfg")),
         Case("everystate cannot check it", 1, out + f"{FAST} could not check it: Error: Parsing failed", args="--full --kind tla",
              files={"tla/mode.txt": "fails"}, tlc=()),
+        Case("everystate cannot check it, the small world ends last", 1, out + f"{FAST} could not check it: Error: Parsing failed",
+             args="--kind tla", files={"tla/mode.txt": "fails late"}),
         Case("a warning is said once", 0, args="--full --kind tla --kind runs", files={"tla/mode.txt": "warns tlc-warns"}, tlc=(*worlds, "run.cfg"),
              aloud="the setting SYMMETRY is ignored"),
         Case("no everystate", 2, out + f"{FAST}, the TLA+ checker, is not in", "run `logic_gate.py setup`", "`PAY-R1` (property, Lean)",
