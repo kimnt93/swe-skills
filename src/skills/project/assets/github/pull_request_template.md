@@ -21,4 +21,13 @@ Closes #<issue number, or "Refs #<n>" for partial work>
 - `<command>`: <result, for example 124 tests passed>
 - <a manual or live proof: what you ran and what you saw>
 
+## Logic proof <!-- optional -->
+- **Holds:** <only when the change holds risky logic or touches a file a logic.json covers: paste what logic_gate.py printed, unchanged (the logic-proof skill)>
+- **Broken:** <rule, input, expected, got; or: none>
+- **Not proved:** <rule and why; or: none>
+- **Assumed:** <assumption and its guard; or: none>
+- **Planted faults:** <n of n noticed; or: not run (quick)>
+- **Rules changed:** <what differs from the base; or: none>
+- **Run:** `logic_gate.py run --full` at <40-character sha>: <exit code, time, tool versions>
+
 Created: <author>
