@@ -111,8 +111,14 @@ def cmd_update(argv: List[str]) -> int:
     for step, command, after in steps:
         print(f"{'would run' if args.dry_run else '==>'} {step}: {' '.join(command)}", flush=True)
         if args.dry_run:
-            if step == "install" and installer.is_file():  # which harnesses that would be
-                subprocess.run([*command, "--dry-run"], cwd=str(ROOT_DIR))
+            if step != "install":
+                continue
+            source = ROOT_DIR / "scripts" / "install.py"  # the build copies it as it is
+            if not installer.is_file() or installer.read_bytes() != source.read_bytes():
+                print("the installer in dist/ is not the one of this code: the harnesses can be listed only after the build")
+            elif code := subprocess.run([*command, "--dry-run"], cwd=str(ROOT_DIR)).returncode:  # which harnesses that would be
+                print(f"update: the step {step} would fail (exit {code}): {after}", file=sys.stderr)
+                return 1
             continue
         code = subprocess.run(command, cwd=str(ROOT_DIR)).returncode
         if code:

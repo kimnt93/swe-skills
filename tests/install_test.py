@@ -142,6 +142,10 @@ class Case(unittest.TestCase):
         (folder / "SKILL.md").write_text(f"---\nname: {folder.name}\ndescription: My own notes.\n---\nSort log.txt.\n")
         return folder
 
+    def codex_cache(self) -> Path:
+        [version] = (self.home / ".codex/plugins/cache/swe-skills/swe").iterdir()
+        return version
+
     def commands(self) -> list[str]:
         return sorted(p.name for p in self.bin.iterdir()) if self.bin.is_dir() else []
 
@@ -344,6 +348,38 @@ class PluginTest(Case):
         self.assertEqual(out.count("from now on it is installed from " + str(moved)), 3)
         self.assertEqual(self.installer("status", "--agent", ",".join(TOOLS), source=moved).count("plugin: installed\n"), 3)
 
+    def test_codex_with_a_lost_marketplace_of_another_plugin(self) -> None:
+        self.fake("codex")
+        self.clone()
+        other = self.tmp / "gone"
+        (other / ".claude-plugin").mkdir(parents=True)
+        (other / ".claude-plugin/marketplace.json").write_text('{"name": "gone-skills"}')
+        self.ok([str(self.fakes / "codex"), "plugin", "marketplace", "add", str(other)])
+        shutil.rmtree(other)
+        why = rf"repair this: Error: failed to load .*`gone-skills` at {re.escape(str(other))}: .*supported manifest\n"
+        for out in (self.installer("install", "--agent", "codex"), self.update("--no-pull")):
+            self.assertRegex(out, r"-> installed, \d+ skills")
+            self.assertRegex(out, why)
+        self.assertRegex(self.installer("status", "--agent", "codex"), r"plugin: installed\n.*" + why)
+        self.ok([str(self.fakes / "codex"), "switch-off"])
+        self.assertIn("left as it is: it is switched off", self.update("--no-pull", code=1))
+        self.assertIn("plugin: installed, but switched off\n", self.installer("status", "--agent", "codex"))
+        self.installer("install", "--agent", "codex")
+        shutil.rmtree(self.codex_cache() / "skills/tdd")  # not every skill of this build
+        self.assertRegex(self.installer("status", "--agent", "codex", code=1), r"plugin: BROKEN: Error: failed to load .*gone-skills")
+
+    def test_every_skill_twice_is_said_and_left(self) -> None:
+        self.fake("codex")
+        self.clone()
+        end = "to end it: codex plugin remove swe@swe-skills (the copies stay: other harnesses read that folder)\n"
+        self.assertNotIn("twice", self.installer("install", "--agent", "codex"))
+        copies = self.home / ".agents/skills"
+        for out in (self.installer("install", "--agent", "pi"), self.update("--no-pull"), self.installer("status", "--agent", "codex")):
+            self.assertEqual(out.count(f"note: codex lists every skill twice, from the plugin and from the copies in {copies}; {end}"), 1)
+        self.ok([str(self.fakes / "codex"), "plugin", "remove", "swe@swe-skills"])
+        self.assertNotIn("twice", self.update("--no-pull"))
+        self.assertTrue((copies / "swe-tdd").is_dir())
+
     def test_a_harness_that_refuses_is_reported(self) -> None:
         self.fake(*TOOLS)
         self.clone()
@@ -396,7 +432,7 @@ class UpdateTest(Case):
         self.fake("codex")
         self.clone()
         self.installer("install", "--agent", "codex")
-        copy = self.home / ".codex/plugins/cache/swe-skills/swe/skills/tdd/SKILL.md"
+        copy = self.codex_cache() / "skills/tdd/SKILL.md"
         old = self.git(self.source, "rev-parse", "--short", "HEAD").strip()
         built = tree(self.source / "dist")
 

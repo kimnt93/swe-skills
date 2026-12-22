@@ -107,5 +107,7 @@ Installing:
 - A build that fails leaves the installed skills in place, and removing the skills keeps a skill of your own.
 - `swe-cli update` refreshes only the harnesses that have the plugin and stops at the first step that fails.
   `swe-cli changelog` reads the project you are in.
+- Installing, updating and `status` see the Codex plugin also when another plugin's marketplace is gone, and say what to
+  repair and when a harness lists every skill twice. `swe-cli update --dry-run` ends with exit 1 when a step would fail.
 - The documentation says each thing once: `docs/skills.md` lists every skill in a line, and the pages that retold the
   skills are gone. The plugin's home page is this repository.
