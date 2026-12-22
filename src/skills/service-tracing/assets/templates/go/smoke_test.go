@@ -217,6 +217,31 @@ func TestOptionsFromEnv(t *testing.T) {
 	}
 }
 
+// TestEnvironmentOrder: config, healthz, logs and traces read the environment's name in one order
+// (the api-contract skill, "Env name"); a blank value counts as not set.
+func TestEnvironmentOrder(t *testing.T) {
+	t.Setenv("SERVICE_NAME", "svc")
+	for _, tc := range []struct{ name, development, env, run, want string }{
+		{"development first", "dev", "stg", "prod", "dev"},
+		{"env name over run env", "", "stg", "prod", "stg"},
+		{"run env only", "", "", "prod", "prod"},
+		{"nothing set", "", "", "", "local"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DEVELOPMENT_ENVIRONMENT", tc.development)
+			t.Setenv("ENV_NAME", tc.env)
+			t.Setenv("RUN_ENV", tc.run)
+			o, err := OptionsFromEnv()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o.Environment != tc.want {
+				t.Fatalf("environment %q, want %q", o.Environment, tc.want)
+			}
+		})
+	}
+}
+
 // TestDemo exports one demo request to OTEL_EXPORTER_OTLP_ENDPOINT (see
 // references/verification.md):
 //

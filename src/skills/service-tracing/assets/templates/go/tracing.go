@@ -1,7 +1,7 @@
 // Package telemetry sets up service tracing for the dependency graph (see references/go.md and
 // references/env.md). Copy this file into internal/telemetry/ and build one *Tracing at startup:
 //
-//	// Reads SERVICE_NAME, RUN_ENV, OTEL_* ... (references/env.md).
+//	// Reads SERVICE_NAME, ENV_NAME, OTEL_* ... (references/env.md).
 //	opts, err := telemetry.OptionsFromEnv()
 //	tr, err := telemetry.New(ctx, opts)
 //
@@ -57,7 +57,7 @@ import (
 type Options struct {
 	// OTEL_SERVICE_NAME, else SERVICE_NAME: one stable logical name per service.
 	Service string
-	// DEPLOYMENT_ENVIRONMENT, else RUN_ENV, else ENV_NAME, else "local".
+	// DEVELOPMENT_ENVIRONMENT, else ENV_NAME, else RUN_ENV, else "local".
 	Environment string
 	// NODE_NAME; default the hostname (Swarm: "{{.Node.Hostname}}").
 	Node string
@@ -104,9 +104,9 @@ func OptionsFromEnv() (Options, error) {
 		}
 	}
 	environment := firstNonEmpty(
-		os.Getenv("DEPLOYMENT_ENVIRONMENT"),
-		os.Getenv("RUN_ENV"),
+		os.Getenv("DEVELOPMENT_ENVIRONMENT"),
 		os.Getenv("ENV_NAME"),
+		os.Getenv("RUN_ENV"),
 		"local",
 	)
 	endpoint := firstNonEmpty(

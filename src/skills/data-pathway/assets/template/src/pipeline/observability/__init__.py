@@ -6,8 +6,9 @@
     finally:
         stop()
 
-Logging reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME and
-LOG_LEVEL; tracing reads the OTEL_* variables; errors read SENTRY_DSN(_FILE).
+Logging reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV,
+NODE_NAME and LOG_LEVEL; tracing reads the OTEL_* variables; errors read
+SENTRY_DSN(_FILE).
 Each is off, never fatal, when its variables are empty.
 """
 

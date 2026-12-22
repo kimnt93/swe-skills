@@ -7,8 +7,21 @@
 """
 
 import logging
+import os
+from unittest import mock
 
 import service_logging as slog
+
+# one order for the environment's name (the api-contract skill, "Env name")
+for variables, expected in (
+    (("dev", "stg", "prod"), "dev"),
+    (("", "stg", "prod"), "stg"),
+    (("", "", "prod"), "prod"),
+    (("", "", ""), "local"),
+):
+    names = ("DEVELOPMENT_ENVIRONMENT", "ENV_NAME", "RUN_ENV")
+    with mock.patch.dict(os.environ, zip(names, variables, strict=True)):
+        assert slog.environment_name() == expected, variables
 
 slog.configure_from_env()
 log = slog.get_logger()

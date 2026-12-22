@@ -17,7 +17,7 @@ Required on every line:
 | Field | Value |
 |---|---|
 | `level` | `trace`, `debug`, `info`, `warn`, `error`, `fatal` (lowercase, exactly these) |
-| `development_environment` | from `DEVELOPMENT_ENVIRONMENT`, else `ENV_NAME`, else `local` |
+| `development_environment` | the environment's name, read in the [one order](../../api-contract/references/contract.md#env-name) (`DEVELOPMENT_ENVIRONMENT` first) |
 | `service_name` | from `SERVICE_NAME`; the pipeline/service name, identical to the OTel `service.name` of the metrics skill (`feed-ws`, `feed-ws-transform`) |
 | `node_name` | from `NODE_NAME`: the Docker/Kubernetes **host** (see below); fallback: the hostname |
 | `logger` | `root` for the process's default logger, or a module/component name (`api.request`, `kafka.producer`). In Rust it defaults to the module path (the `tracing` target) |
@@ -49,7 +49,7 @@ order: level, identity, logger, custom fields, trace ids, time, caller, message.
 | Variable | Meaning | Default |
 |---|---|---|
 | `SERVICE_NAME` | `service_name` | **required** (startup fails without it) |
-| `DEVELOPMENT_ENVIRONMENT` | `development_environment`; `ENV_NAME` is the accepted alternative, `DEVELOPMENT_ENVIRONMENT` wins when both are set | `local` |
+| `DEVELOPMENT_ENVIRONMENT`, `ENV_NAME`, `RUN_ENV` | `development_environment`: the first one set, in the [one order](../../api-contract/references/contract.md#env-name) | `local` |
 | `NODE_NAME` | `node_name` | the hostname |
 | `LOG_LEVEL` | minimum level; `warning` and `critical` are accepted aliases of `warn` and `fatal` | `info` |
 | `LOG_CALLER` | TypeScript only: `false` drops `caller` where capturing a stack per line is too costly | `true` |

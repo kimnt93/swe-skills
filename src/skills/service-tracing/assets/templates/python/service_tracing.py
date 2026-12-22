@@ -4,7 +4,7 @@ references/env.md).
 Copy this file into the service, build one `Tracing` at startup, and shut it
 down on exit:
 
-    # Reads SERVICE_NAME, RUN_ENV, OTEL_* ... (references/env.md).
+    # Reads SERVICE_NAME, ENV_NAME, OTEL_* ... (references/env.md).
     tracing = Tracing.from_env()
     try:
         run()
@@ -185,9 +185,9 @@ class Tracing:
         ratio = _env("OTEL_TRACES_SAMPLER_ARG", "1.0")
         options = Options(
             service=service,
-            environment=_env("DEPLOYMENT_ENVIRONMENT")
-            or _env("RUN_ENV")
+            environment=_env("DEVELOPMENT_ENVIRONMENT")
             or _env("ENV_NAME")
+            or _env("RUN_ENV")
             or "local",
             node=_env("NODE_NAME"),
             version=_env("SERVICE_VERSION")

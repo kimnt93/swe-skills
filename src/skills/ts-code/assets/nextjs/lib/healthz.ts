@@ -23,6 +23,11 @@ export interface Identity {
   startedAt: Date;
 }
 
+// The environment's name, in the one order of config, healthz, logs and traces (api-contract skill, "Env name").
+export function environmentName(env: Record<string, string | undefined>): string {
+  return env.DEVELOPMENT_ENVIRONMENT || env.ENV_NAME || env.RUN_ENV || "local";
+}
+
 export function buildHealthz(identity: Identity, now: Date): Healthz {
   return {
     status: "ok",

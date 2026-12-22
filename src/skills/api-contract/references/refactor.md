@@ -28,7 +28,7 @@ hand-written routers or non-Compose deploys.
 
 ## 3. Code, in this order
 
-1. **Config**: add `ENV_NAME` (order: `DEVELOPMENT_ENVIRONMENT`, `ENV_NAME`, `RUN_ENV`), `NODE_NAME`,
+1. **Config**: add `ENV_NAME` (read in the [one order](contract.md#env-name)), `NODE_NAME`,
    `SERVICE_VERSION`, `PORT` default `3000`; a `public config` function returning the allowlist.
 2. **Versions**: move every business route under a `/v1` group (keep handlers as they are). Keep the
    auth middleware on the group; `/healthz` and `/docs` stay at the root, outside it and public.

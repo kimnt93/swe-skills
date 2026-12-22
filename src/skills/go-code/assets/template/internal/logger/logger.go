@@ -1,7 +1,7 @@
 // Package logger configures zerolog for the unified service log format (see
 // references/log-format.md). Copy this file into internal/logger/ and call once at startup:
 //
-//	// Reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME, LOG_LEVEL.
+//	// Reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME, LOG_LEVEL.
 //	if _, err := logger.ConfigureFromEnv(); err != nil {
 //		panic(err)
 //	}
@@ -35,7 +35,7 @@ import (
 // Options configures Configure. Service is required.
 type Options struct {
 	Service     string    // SERVICE_NAME
-	Environment string    // DEVELOPMENT_ENVIRONMENT or ENV_NAME; default "local"
+	Environment string    // DEVELOPMENT_ENVIRONMENT, ENV_NAME or RUN_ENV; default "local"
 	Node        string    // NODE_NAME; default the hostname (a container id in a bridge network)
 	Level       string    // LOG_LEVEL; default "info"
 	Output      io.Writer // default os.Stdout
@@ -49,7 +49,7 @@ var (
 )
 
 // ConfigureFromEnv reads SERVICE_NAME (required), DEVELOPMENT_ENVIRONMENT else ENV_NAME else
-// "local", NODE_NAME (in Docker set it to the host name) and LOG_LEVEL.
+// RUN_ENV else "local", NODE_NAME (in Docker set it to the host name) and LOG_LEVEL.
 func ConfigureFromEnv() (zerolog.Logger, error) {
 	service := os.Getenv("SERVICE_NAME")
 	if service == "" {
@@ -59,6 +59,7 @@ func ConfigureFromEnv() (zerolog.Logger, error) {
 	environment := firstNonEmpty(
 		os.Getenv("DEVELOPMENT_ENVIRONMENT"),
 		os.Getenv("ENV_NAME"),
+		os.Getenv("RUN_ENV"),
 		"local",
 	)
 

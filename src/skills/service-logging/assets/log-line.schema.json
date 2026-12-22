@@ -7,7 +7,7 @@
   "required": ["level", "development_environment", "service_name", "node_name", "logger", "time", "caller", "message"],
   "properties": {
     "level": { "enum": ["trace", "debug", "info", "warn", "error", "fatal"] },
-    "development_environment": { "type": "string", "minLength": 1, "description": "DEVELOPMENT_ENVIRONMENT or ENV_NAME: local, stg, prod, common" },
+    "development_environment": { "type": "string", "minLength": 1, "description": "DEVELOPMENT_ENVIRONMENT, ENV_NAME or RUN_ENV: local, stg, prod, common" },
     "service_name": { "type": "string", "minLength": 1, "description": "SERVICE_NAME, the pipeline/service name; equals the OTel service.name" },
     "node_name": { "type": "string", "minLength": 1, "description": "NODE_NAME: the Docker/Kubernetes host" },
     "logger": { "type": "string", "minLength": 1, "description": "root, or a module/component name such as api.request" },

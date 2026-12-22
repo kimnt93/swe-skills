@@ -13,6 +13,7 @@ python3 smoke.py demo     export one demo request to
 
 import os
 import sys
+from unittest import mock
 
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
@@ -40,7 +41,25 @@ def make(service: str, **kw) -> tuple[Tracing, InMemorySpanExporter]:
     return tracing, exporter
 
 
+def test_environment_order() -> None:
+    """One order for the environment's name in config, healthz, logs and
+    traces (the api-contract skill, "Env name")."""
+    names = ("DEVELOPMENT_ENVIRONMENT", "ENV_NAME", "RUN_ENV")
+    for values, expected in (
+        (("dev", "stg", "prod"), "dev"),
+        (("", "stg", "prod"), "stg"),
+        (("", "", "prod"), "prod"),
+        (("", "", ""), "local"),
+    ):
+        variables = dict(zip(names, values, strict=True), SERVICE_NAME="svc")
+        with mock.patch.dict(os.environ, variables):
+            tracing = Tracing.from_env(set_global=False)
+        attributes = tracing.provider.resource.attributes
+        assert attributes["deployment.environment"] == expected, values
+
+
 def test() -> None:
+    test_environment_order()
     os.environ.update(
         POSTGRES_HOST="db.internal",
         POSTGRES_PORT="5432",

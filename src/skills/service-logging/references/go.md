@@ -1,8 +1,8 @@
 # Go (zerolog)
 
 Template: `assets/templates/go/logger.go` (`package logger`; copy to `internal/logger/`). Smoke
-test: `smoke_test.go`. Library: [rs/zerolog](https://github.com/rs/zerolog). Tested with Go 1.26,
-zerolog 1.35, otel-go 1.47.
+test: `smoke_test.go`. Library: [rs/zerolog](https://github.com/rs/zerolog). Tested on 2026-12-22 with Go 1.26,
+zerolog 1.35, otel-go 1.48.
 
 ```bash
 go get github.com/rs/zerolog go.opentelemetry.io/otel/trace
@@ -12,7 +12,7 @@ go get go.opentelemetry.io/otel/sdk   # only for the smoke test
 ## Use
 
 ```go
-if _, err := logger.ConfigureFromEnv(); err != nil { // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME, LOG_LEVEL
+if _, err := logger.ConfigureFromEnv(); err != nil { // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME, LOG_LEVEL
     panic(err)
 }
 log.Info().Uint64("messages_received", n).Int("channel_depth", len(queue)).Msg("message statistics")

@@ -1,8 +1,8 @@
 # Python
 
 Template: `assets/templates/python/service_tracing.py` (copy into the service). Tests and demo:
-`assets/templates/python/smoke.py`. Tested with Python 3.13 and `opentelemetry-sdk` /
-`opentelemetry-exporter-otlp-proto-http` 1.45.
+`assets/templates/python/smoke.py`. Tested on 2026-12-22 with Python 3.14 and `opentelemetry-sdk` /
+`opentelemetry-exporter-otlp-proto-http` 1.46.
 
 ```bash
 uv add opentelemetry-sdk opentelemetry-exporter-otlp-proto-http      # or pip install
@@ -13,7 +13,7 @@ uv add opentelemetry-sdk opentelemetry-exporter-otlp-proto-http      # or pip in
 ```python
 from service_tracing import Tracing
 
-tracing = Tracing.from_env()        # OTEL_SERVICE_NAME|SERVICE_NAME, RUN_ENV, OTEL_* (references/env.md)
+tracing = Tracing.from_env()        # OTEL_SERVICE_NAME|SERVICE_NAME, ENV_NAME, OTEL_* (references/env.md)
 try:
     run()
 finally:

@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { buildHealthz } from "@/lib/healthz";
+import { buildHealthz, environmentName } from "@/lib/healthz";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ export function GET() {
   const body = buildHealthz(
     {
       serviceName: process.env.SERVICE_NAME ?? "web",
-      envName: process.env.ENV_NAME ?? "local",
+      envName: environmentName(process.env),
       nodeName: process.env.NODE_NAME ?? hostname(),
       serviceVersion: process.env.SERVICE_VERSION ?? "0.0.0",
       startedAt,

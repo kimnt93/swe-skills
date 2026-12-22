@@ -10,7 +10,7 @@ four templates read exactly these names (`Tracing.from_env()`, `OptionsFromEnv()
 | Variable | Default | Meaning |
 |---|---|---|
 | `OTEL_SERVICE_NAME` (else `SERVICE_NAME`) | **required** | Stable logical service name: the node name in the dependency graph. Same value as the logger/metrics `SERVICE_NAME` and the Compose service. |
-| `DEPLOYMENT_ENVIRONMENT` (else `RUN_ENV`, `ENV_NAME`) | `local` | `deployment.environment` and `deployment.environment.name` resource attributes. |
+| `DEVELOPMENT_ENVIRONMENT`, `ENV_NAME`, `RUN_ENV` | `local` | `deployment.environment` and `deployment.environment.name` resource attributes: the first one set, in the [one order](../../api-contract/references/contract.md#env-name). `DEPLOYMENT_ENVIRONMENT` is not read. |
 | `NODE_NAME` | hostname | `host.name`: the host, not the container id (Swarm: `"{{.Node.Hostname}}"`). |
 | `SERVICE_VERSION` | none | `service.version`: an immutable revision/release. Also accepted as `service.version=` in `OTEL_RESOURCE_ATTRIBUTES`. |
 | `OTEL_RESOURCE_ATTRIBUTES` | none | Extra process attributes `k=v,k=v`. Never request/user IDs. |

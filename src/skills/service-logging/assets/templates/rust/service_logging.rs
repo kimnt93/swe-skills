@@ -70,7 +70,15 @@ pub struct Options {
     pub root: String,
 }
 
-/// SERVICE_NAME (required); DEVELOPMENT_ENVIRONMENT else ENV_NAME else "local"; NODE_NAME (in
+/// The environment's name, in the one order of config, logs and traces.
+fn environment_name(get: impl Fn(&str) -> Option<String>) -> String {
+    ["DEVELOPMENT_ENVIRONMENT", "ENV_NAME", "RUN_ENV"]
+        .iter()
+        .find_map(|name| get(name))
+        .unwrap_or_else(|| "local".into())
+}
+
+/// SERVICE_NAME (required); DEVELOPMENT_ENVIRONMENT else ENV_NAME else RUN_ENV else "local"; NODE_NAME (in
 /// Docker set it to the host name; default the hostname); LOG_LEVEL (default info).
 pub fn options_from_env(root: &str) -> Result<Options, String> {
     let get = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
@@ -78,9 +86,7 @@ pub fn options_from_env(root: &str) -> Result<Options, String> {
         .ok_or("SERVICE_NAME is required (the pipeline/service name, e.g. feed-ws)")?;
     Ok(Options {
         service,
-        environment: get("DEVELOPMENT_ENVIRONMENT")
-            .or_else(|| get("ENV_NAME"))
-            .unwrap_or_else(|| "local".into()),
+        environment: environment_name(get),
         node: get("NODE_NAME")
             .unwrap_or_else(|| gethostname::gethostname().to_string_lossy().into_owned()),
         level: get("LOG_LEVEL").unwrap_or_else(|| "info".into()),
@@ -284,5 +290,27 @@ where
             "{}",
             serde_json::to_string(&line).map_err(|_| fmt::Error)?
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::environment_name;
+
+    /// Config, healthz, logs and traces read the name in one order (the api-contract skill).
+    #[test]
+    fn environment_order() {
+        for (set, want) in [
+            (
+                vec!["DEVELOPMENT_ENVIRONMENT", "ENV_NAME", "RUN_ENV"],
+                "DEVELOPMENT_ENVIRONMENT",
+            ),
+            (vec!["ENV_NAME", "RUN_ENV"], "ENV_NAME"),
+            (vec!["RUN_ENV"], "RUN_ENV"),
+            (vec![], "local"),
+        ] {
+            let get = |name: &str| set.contains(&name).then(|| name.to_string());
+            assert_eq!(environment_name(get), want, "set: {set:?}");
+        }
     }
 }

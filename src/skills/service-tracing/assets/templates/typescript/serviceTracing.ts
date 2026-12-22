@@ -2,7 +2,7 @@
  * Service tracing for the dependency graph (see references/typescript.md and references/env.md).
  * Copy this file into the service, build one ServiceTracing at startup, and shut it down on exit:
  *
- *   const tracing = ServiceTracing.fromEnv();          // SERVICE_NAME, RUN_ENV, OTEL_* ... (references/env.md)
+ *   const tracing = ServiceTracing.fromEnv();          // SERVICE_NAME, ENV_NAME, OTEL_* ... (references/env.md)
  *   process.on('SIGTERM', async () => { await tracing.shutdown(); process.exit(0); });
  *
  * Default (dependency) mode records boundary spans only. Auto-instrumentation (http, undici, pg, ioredis,
@@ -42,7 +42,7 @@ import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 export interface Options {
   /** OTEL_SERVICE_NAME, else SERVICE_NAME: one stable logical name per service. */
   service: string;
-  /** DEPLOYMENT_ENVIRONMENT, else RUN_ENV, else ENV_NAME, else "local". */
+  /** DEVELOPMENT_ENVIRONMENT, else ENV_NAME, else RUN_ENV, else "local". */
   environment?: string;
   node?: string;
   version?: string;
@@ -121,7 +121,7 @@ export class ServiceTracing {
     delete extra['service.version'];
     return new ServiceTracing({
       service,
-      environment: env('DEPLOYMENT_ENVIRONMENT') || env('RUN_ENV') || env('ENV_NAME') || 'local',
+      environment: env('DEVELOPMENT_ENVIRONMENT') || env('ENV_NAME') || env('RUN_ENV') || 'local',
       node: env('NODE_NAME'),
       version,
       endpoint: env('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT').replace(/\/v1\/traces$/, '') || env('OTEL_EXPORTER_OTLP_ENDPOINT'),
