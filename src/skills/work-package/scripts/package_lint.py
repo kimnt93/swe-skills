@@ -4,8 +4,8 @@
     package_lint.py issue --kind epic|planning|package --title "API-03: Cancel an open order" \\
         --label enhancement --label backend --label medium --body-file issue.md
     package_lint.py comment --kind plan|epic-plan|decision|status|verdict|fix|merge|close|reply --body-file note.md
-    package_lint.py branch api-03/cancel-order
-    package_lint.py commit "feat(api-03): add the cancel route"
+    package_lint.py branch api-03/cancel-order         (or feat/42-cancel-order for an issue without an ID)
+    package_lint.py commit "feat(api-03): add the cancel route" [--branch <branch>]
     package_lint.py pr --branch api-03/cancel-order --title "feat(api-03): add the cancel route" --body-file pr.md
     package_lint.py pr-body --body-file pr.md
     package_lint.py templates                 (where each template is read from)
@@ -23,12 +23,19 @@ bullet are required in the same shape. AGENT_TEMPLATES=<dir> makes <dir>/<name>.
 
 Every issue, comment and PR body ends with 'Created: <author>' (equal to AGENT_NAME when set) and carries no
 "Generated with" tool footer. The allowed labels, priorities and kinds come from ../assets/catalog.json.
-Exit 0 = clean, 1 = findings (one per line), 2 = usage. Standard library only.
+
+THE ONE RULE FOR A PULL REQUEST is lint_pr: `pr` here, the github skill's pr_lint.py and its work.py all ask it, so the
+same branch, title and text get the same answer everywhere. A branch is <id>/<slug> or <type>/<issue number>-<slug>. The
+title carries the issue's ID when the issue has one (the branch says it, or the issue itself where pr_lint.py reads it);
+otherwise it is '<type>: ...' or '<type>(<area>): ...'.
+Labels may be repeated or a comma list. Exit 0 = clean, 1 = findings (one per line), 2 = usage, or a file that cannot be
+read. Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -51,6 +58,8 @@ LOW_ID = r"[a-z][a-z0-9]{1,7}-\d{2,4}[a-z]?"
 TITLE_RE = re.compile(rf"^(?P<id>{ID}): (?P<text>\S.*)$")
 TITLE_TAG_RE = re.compile(r"^\[(\w+) Priority\] ")
 BRANCH_RE = re.compile(rf"^(?P<id>{LOW_ID})/[a-z0-9]+(-[a-z0-9]+){{0,5}}$")
+NUMBER_BRANCH_RE = re.compile(rf"^(?P<type>{'|'.join(TYPES)})/(?P<number>\d+)-[a-z0-9]+(-[a-z0-9]+)*$")
+PLAIN_COMMIT_RE = re.compile(rf"^({'|'.join(TYPES)})(\([a-z0-9-]+\))?!?: (?P<subject>\S.*)$")
 COMMIT_RE = re.compile(rf"^({'|'.join(TYPES)})\((?P<id>{LOW_ID})\)!?: (?P<subject>\S.*)$")
 WAVE = {"epic": r"0 \(Epic\)", "planning": r"(?:\d+|Backlog\b.*)", "package": r"\d+"}
 # template name -> the skill whose assets hold it
@@ -271,11 +280,13 @@ def lint_labels(labels: list[str]) -> tuple[list[str], list[str], list[str]]:
     """Return (problems, lane labels, difficulty labels). Any other plain label is an area."""
     problems: list[str] = []
     groups = {}
+    known = set(TASK_TYPES + LANES + DIFFICULTIES + FLAGS)
     for group, allowed in (("type", TASK_TYPES), ("lane", LANES), ("difficulty", DIFFICULTIES)):
         groups[group] = [x for x in labels if x in allowed]
         if len(groups[group]) != 1:
-            problems.append(f"labels need exactly one {group} of {', '.join(allowed)} (got {groups[group] or 'none'})")
-    known = set(TASK_TYPES + LANES + DIFFICULTIES + FLAGS)
+            other = [x for x in labels if x not in known]
+            unknown = f"; not in the catalog: {', '.join(map(repr, other))}" if other and not groups[group] else ""
+            problems.append(f"labels need exactly one {group} of {', '.join(allowed)} (got {groups[group] or 'none'}{unknown})")
     for label in labels:
         if label in known:
             continue
@@ -494,15 +505,30 @@ def lint_comment(kind: str, body: str) -> list[str]:
 
 
 def lint_branch(branch: str) -> list[str]:
-    if BRANCH_RE.match(branch):
+    if BRANCH_RE.match(branch) or NUMBER_BRANCH_RE.match(branch):
         return []
-    return [f"branch {branch!r} is not <id>/<slug>, e.g. api-03/cancel-order (id lowercase, slug of 1 to 6 words)"]
+    return [f"branch {branch!r} is not <id>/<slug> (api-03/cancel-order: id lowercase, slug of 1 to 6 words) and not "
+            "<type>/<issue number>-<slug> (feat/42-cancel-order)"]
 
 
-def lint_commit(line: str) -> list[str]:
-    match = COMMIT_RE.match(line)
-    if not match:
+def branch_id(branch: str) -> str:
+    match = BRANCH_RE.match(branch)
+    return match.group("id") if match else ""
+
+
+def issue_id(title: str) -> str:
+    """The ID an issue's title starts with, lowercase as branches and commits write it, or ''."""
+    match = TITLE_RE.match(title or "")
+    return match.group("id").lower() if match else ""
+
+
+def lint_commit(line: str, needs_id: bool = True) -> list[str]:
+    """One commit subject. Without needs_id a plain Conventional Commit is right too: the issue has no ID."""
+    match = (COMMIT_RE if needs_id else PLAIN_COMMIT_RE).match(line)
+    if not match and needs_id:
         return [f"{line!r} is not '<type>(<id>): <summary>', e.g. feat(api-03): add the cancel route"]
+    if not match:
+        return [f"{line!r} is not a Conventional Commit '<type>(<area>): <summary>', e.g. feat(orders): add the cancel route"]
     problems: list[str] = []
     subject = match.group("subject")
     if len(subject) > 72:
@@ -512,13 +538,61 @@ def lint_commit(line: str) -> list[str]:
     return problems
 
 
-def lint_pr(branch: str, title: str, body: str) -> list[str]:
-    problems = lint_branch(branch) + lint_commit(title)
-    branch_id = BRANCH_RE.match(branch)
+def lint_pr(branch: str, title: str, body: str, issue: dict | None = None) -> list[str]:
+    """The one rule for a pull request's names and text. issue: {number, title}, when the caller read it."""
+    own, known = branch_id(branch), issue_id(issue["title"]) if issue else ""
+    problems = lint_branch(branch) + lint_commit(title, needs_id=bool(own or known))
+    if own and known and own != known:
+        problems.append(f"branch id {own!r} is not the ID of issue #{issue['number']}, {known!r}")
     title_id = COMMIT_RE.match(title)
-    if branch_id and title_id and branch_id.group("id") != title_id.group("id"):
-        problems.append(f"branch id {branch_id.group('id')!r} differs from the title scope {title_id.group('id')!r}")
+    if title_id and own and title_id.group("id") != own:
+        problems.append(f"branch id {own!r} differs from the title scope {title_id.group('id')!r}")
+    elif title_id and known and not own and title_id.group("id") != known:
+        problems.append(f"the title scope {title_id.group('id')!r} is not the ID of issue #{issue['number']}, {known!r}")
+    if issue:
+        numbered = NUMBER_BRANCH_RE.match(branch)
+        if numbered and int(numbered.group("number")) != issue["number"]:
+            problems.append(f"branch {branch!r} names issue #{numbered.group('number')}, not #{issue['number']}")
+        if CLOSE_RE.search(body) and not re.search(rf"(?m)^(Closes|Refs) #{issue['number']}\s*$", body):
+            problems.append(f"the text does not link its issue: write 'Closes #{issue['number']}' (or 'Refs "
+                            f"#{issue['number']}' for partial work) on a line of its own")
     return problems + lint_pr_body(body)
+
+
+# a list line whose paths can be read without guessing: '- `a.py` (new), `b/` and `c.py`...', or a label before them
+OWNED_LINE_RE = re.compile(r"\s*[-*+] (?:(?:\*\*)?[A-Za-z][\w -]{0,30}:(?:\*\*)? )?"
+                           r"(?P<paths>`[^`]+`(?:(?: \([^)`]*\))?(?:, and|,| and| or)? `[^`]+`)*)(?P<rest>.*)")
+EXCEPT_RE = re.compile(r"(?i)\b(?:not|never|no|except|excluding|without)\b")
+
+
+def owned_files(body: str) -> tuple[list[str] | None, list[str]]:
+    """(the paths and globs of an issue's 'Owned files', the lines whose paths cannot be read). None: the issue has no
+    such section, or no path in it: then nobody knows which files it may change. Text in an HTML comment is not shown to
+    the owner, so it owns nothing."""
+    shown = re.sub(r"<!--.*?(?:-->|\Z)", "", body or "", flags=re.S)
+    contents = [content for name, _, content in split_sections(shown, 2)[1]
+                if name == "Owned files" or name.startswith("Owned files ")]
+    paths: list[str] = []
+    unread: list[str] = []
+    for line in "\n".join(contents).splitlines():
+        if not line.strip():
+            continue
+        match = OWNED_LINE_RE.match(line)
+        words = line[:match.start("paths")] + match.group("rest") if match else line
+        found = re.findall(r"`([^`]+)`", match.group("paths")) if match and not EXCEPT_RE.search(words) else []
+        found = [x[2:] if x.startswith("./") else x for x in found]
+        if not found or any(re.search(r"[\s<>()]", x) for x in found):
+            unread.append(line.strip())
+        else:
+            paths += found
+    return paths or None, unread
+
+
+def covers(glob: str, path: str) -> bool:
+    """Whether an owned path or --allow glob covers a changed file: the path itself (its brackets may be part of a
+    name, as in app/[id]/page.tsx), a folder with everything below it, or a glob."""
+    return path == glob or path.startswith(glob.rstrip("/") + "/") or fnmatch.fnmatchcase(path, glob) \
+        or fnmatch.fnmatchcase(path, glob.replace("[", "[[]"))
 
 
 FIXTURES = {
@@ -933,6 +1007,45 @@ def run_cases(folder: Path) -> int:
     expect("good commit", lint_commit(TITLE))
     expect("commit no scope", lint_commit("feat: add the cancel route"), "not '<type>(<id>)")
     expect("commit period", lint_commit(TITLE + "."), "period")
+    # both branch forms, and one answer for the same branch, title and text
+    plain_branch, plain_title = "feat/12-cancel-order", "feat(orders): add the cancel route"
+    expect("number branch", lint_branch(plain_branch))
+    expect("number branch, no slug", lint_branch("feat/12"), "not <id>/<slug>")
+    expect("no such type", lint_branch("feature/12-cancel-order"), "not <id>/<slug>")
+    expect("commit without an ID on a number branch", lint_commit(plain_title, needs_id=False))
+    expect("not a Conventional Commit", lint_commit("Added cancel", needs_id=False), "Conventional Commit")
+    expect("pr on a number branch", lint_pr(plain_branch, plain_title, GOOD_PR))
+    expect("pr on a number branch, no area", lint_pr(plain_branch, "feat: add the cancel route", GOOD_PR))
+    expect("an ID branch needs the ID in the title", lint_pr(BRANCH, plain_title, GOOD_PR), "not '<type>(<id>)")
+    with_id, without_id = {"number": 12, "title": ISSUE_TITLE}, {"number": 12, "title": "Cancel an open order"}
+    expect("pr with its issue", lint_pr(BRANCH, TITLE, GOOD_PR, with_id))
+    expect("an issue without an ID", lint_pr(plain_branch, plain_title, GOOD_PR, without_id))
+    expect("a number branch, the ID in the title", lint_pr(plain_branch, TITLE, GOOD_PR, with_id))
+    expect("the issue's ID is missing", lint_pr(plain_branch, plain_title, GOOD_PR, with_id), "not '<type>(<id>)")
+    other = TITLE.replace("03", "04")
+    expect("another ID in the title", lint_pr(plain_branch, other, GOOD_PR, with_id), "is not the ID of issue #12")
+    expect("another ID in the branch", lint_pr("api-04/x", other, GOOD_PR, with_id), "is not the ID of issue #12")
+    expect("another issue's branch", lint_pr("feat/13-cancel", TITLE, GOOD_PR, with_id), "names issue #13")
+    expect("another issue in the text", lint_pr(BRANCH, TITLE, GOOD_PR.replace("#12", "#13"), with_id), "'Closes #12'")
+
+    # Owned files: read, never guessed
+    def owned(*lines: str) -> tuple:
+        return owned_files("Lane: x\n\n## Owned files (create or change only these)\n" + "\n".join(lines)
+                           + "\n\n## Forbidden\n- `z.py`\n")
+
+    assert owned_files(GOOD_ISSUE) == (["src/orders/cancel.py"], [])
+    assert owned("- `a.py`, `./b.py` and `c/` (new), with its tests", "- **Tests:** `t/a_test.py`",
+                 "- `d/` (new: `x.go`)") == (["a.py", "b.py", "c/", "t/a_test.py", "d/"], [])
+    vague = ["- everything the tests need", "- not `limits.py`", "- `src/` except `src/limits.py`", "- `cancel order`"]
+    assert owned("- `a.py`", *vague) == (["a.py"], vague)
+    assert owned("- `<path>` (new)")[0] is None and owned("- `a.py`", "<!-- - `limits.py` -->") == (["a.py"], [])
+    assert owned_files("Lane: x\n\n## Goal\n`a.py`\n") == (None, []) and owned_files("") == (None, [])
+    for glob, path, yes in (
+            ("a/b.py", "a/b.py", True), ("a/", "a/b/c.py", True), ("a", "a/b.py", True), ("a", "ab.py", False),
+            ("a/**", "a/b/c.py", True), ("a/*.py", "a/b.go", False), ("app/[id]/page.tsx", "app/[id]/page.tsx", True),
+            ("app/[id]/*", "app/[id]/page.tsx", True), ("app/[id]/page.tsx", "app/x/page.tsx", False)):
+        assert covers(glob, path) is yes, (glob, path)
+    expect("an unknown label is named", package(labels=["feature", "backend", "medium"]), "not in the catalog: 'feature'")
     expect("good pr", lint_pr(BRANCH, TITLE, GOOD_PR))
     expect("unsigned pr", lint_pr(BRANCH, TITLE, GOOD_PR.replace(SIGN, "")), "Created:")
     expect("pr id mismatch", lint_pr("api-04/cancel-order", TITLE, GOOD_PR), "differs")
@@ -946,15 +1059,43 @@ def run_cases(folder: Path) -> int:
     return 0
 
 
+CALLS = {
+    "issue": "issue --kind package --title \"API-03: Cancel an open order\" --label enhancement,backend,medium --body-file issue.md",
+    "comment": "comment --kind plan --body-file note.md",
+    "pr-body": "pr-body --body-file pr.md",
+    "branch": "branch api-03/cancel-order",
+    "commit": "commit \"feat(api-03): add the cancel route\"",
+    "pr": "pr --branch api-03/cancel-order --title \"feat(api-03): add the cancel route\" --body-file pr.md",
+}
+
+
+class Parser(argparse.ArgumentParser):
+    """A wrong call is one line: what is wrong, and the right call."""
+
+    def error(self, message: str):
+        name = self.prog.split()[-1]
+        right = f"Right: package_lint.py {CALLS[name]}" if name in CALLS else "See --help"
+        self.exit(2, f"{self.prog}: {message}. {right}\n")
+
+
+def read_body(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        why = error.strerror if isinstance(error, OSError) else "it is not UTF-8 text"
+        print(f"package_lint.py: --body-file {path}: {why}", file=sys.stderr)
+        raise SystemExit(2) from None
+
+
 def main(argv: list[str]) -> int:
     if argv and argv[0] == "--self-test":
         return self_test()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     issue = sub.add_parser("issue")
     issue.add_argument("--kind", choices=ISSUE_KINDS, required=True)
     issue.add_argument("--title", required=True)
-    issue.add_argument("--label", action="append", default=[])
+    issue.add_argument("--label", "--labels", action="append", default=[], help="repeat it, or give a comma list")
     issue.add_argument("--body-file", required=True)
     comment = sub.add_parser("comment")
     comment.add_argument("--kind", choices=COMMENT_KINDS, required=True)
@@ -967,6 +1108,7 @@ def main(argv: list[str]) -> int:
     branch.add_argument("name")
     commit = sub.add_parser("commit")
     commit.add_argument("line")
+    commit.add_argument("--branch", help="the commit's branch: on <type>/<issue number>-<slug> it needs no ID")
     pr = sub.add_parser("pr")
     pr.add_argument("--branch", required=True)
     pr.add_argument("--title", required=True)
@@ -983,17 +1125,18 @@ def main(argv: list[str]) -> int:
             print(f"{name:<11} {template_path(name)}")
         return 0
     if args.cmd == "pr-body":
-        problems = lint_pr_body(Path(args.body_file).read_text(encoding="utf-8"))
+        problems = lint_pr_body(read_body(args.body_file))
     elif args.cmd == "issue":
-        problems = lint_issue(args.kind, args.title, args.label, Path(args.body_file).read_text(encoding="utf-8"))
+        problems = lint_issue(args.kind, args.title, [x.strip() for given in args.label for x in given.split(",") if x.strip()],
+                              read_body(args.body_file))
     elif args.cmd == "comment":
-        problems = lint_comment(args.kind, Path(args.body_file).read_text(encoding="utf-8"))
+        problems = lint_comment(args.kind, read_body(args.body_file))
     elif args.cmd == "branch":
         problems = lint_branch(args.name)
     elif args.cmd == "commit":
-        problems = lint_commit(args.line)
+        problems = lint_commit(args.line, needs_id=not (args.branch and NUMBER_BRANCH_RE.match(args.branch)))
     else:
-        problems = lint_pr(args.branch, args.title, Path(args.body_file).read_text(encoding="utf-8"))
+        problems = lint_pr(args.branch, args.title, read_body(args.body_file))
     for problem in problems:
         print(problem)
     if not problems:
