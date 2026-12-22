@@ -14,7 +14,7 @@ Read-only. Assume the human remembers their last message and nothing after it.
    card and CI run this work touched (`gh pr view`, `gh pr checks`, `ORCA orchestration worker-list`). Check every
    number against its source.
 2. **Open with one sentence** naming what waits on the human, or that nothing does.
-3. **What happened:** under 100 words. One plain line per thing they asked for: what came of it and
+3. **What happened:** one plain line per thing they asked for: what came of it and
    whether it is done, running, failed or not checked. "The orders API now rejects over-limit orders",
    not "PR 42: done". Name bugs found and fixed on the way.
 4. **Decisions waiting on them:** only what [the asking rule](../principles/references/never-block-on-the-human.md) says

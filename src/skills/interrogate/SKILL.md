@@ -18,14 +18,15 @@ findings; don't fix them.
 
 ## Fan out
 
-- **If you are an agent a bot briefed to start no helpers:** apply the lenses yourself, one after another.
-- **In one harness:** 2–3 adversaries (in Claude Code, `subagent_type: "@PLUGIN@:adversary"`), each
-  in its own worktree, on the issue's [row](../bot-orchestration/references/routing.md) of the agent table.
-- **A second agent (preferred for a PR):** a bot starts an Orca worker on the same row to review in its own worktree
-  (the `delegate` skill). It is another model family only when the table's row gives one.
-- **Wide or risky change:** two adversaries on the same diff, each read-only.
+- **You are an agent:** be the adversary yourself. Apply the attacks below one after another.
+- **You are a bot (preferred for a PR):** you may start an Orca worker on the issue's
+  [row](../bot-orchestration/references/routing.md) of the agent table to review in its own worktree (the `delegate`
+  skill). It is another model family only when the table's row gives one. A wide or risky change may get two, each
+  read-only.
+- **The person you work for asks for several adversaries at once:** each is a read-only subagent on that row
+  ([harness map](../@PLUGIN@/references/harness.md)).
 
-Brief each adversary with the scope, the intent, and:
+Work to this brief, or give it to each adversary with the scope and the intent:
 
 > Break this change. Prove each finding with a run against the real code: a failing test, a repro
 > script, or command output showing the wrong behaviour. Report the title, the exact command, the

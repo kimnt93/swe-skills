@@ -20,10 +20,10 @@ or a regression (report it).
 1. **Find the target:** `.agents/skills/verify-*/` (or `.claude/skills/verify-*/`). None: use the
    **verify-create** skill instead.
 2. **Index:** fix missing, extra or dead entries in `features/README.md`.
-3. **Source pass:** one read-only subagent per feature file (the `verifier` or `developer` agent), in parallel. Each
-   checks the feature against the code (routes in the Fiber router, the OpenAPI file, Next.js `app/`
-   routes or React Router routes, topic names, model entry points) and returns drift with `file:line`
-   and one drive recipe.
+3. **Source pass:** go through the feature files one after the other. For each,
+   check the feature against the code (routes in the Fiber router, the OpenAPI file, Next.js `app/`
+   routes or React Router routes, topic names, model entry points) and note drift with `file:line`
+   and one drive recipe. A bot may give a feature file to another agent.
 4. **Live pass:** you drive every feature once, serially, on one healthy instance: run Doctor before
    the first drive and after any surprise; keep the evidence; stop what you started.
 5. **Triage:** a wrong description is drift (fix it); working behaviour the harness can't drive is a
