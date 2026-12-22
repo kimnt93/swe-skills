@@ -1,52 +1,36 @@
 ---
 name: docs-sync
-description: "How the docs agent keeps a repo's docs/ true to one card's change: compare the diff with the existing docs, add or update the usage in docs/references/*.md and the summary index in docs/README.md, run every command it shows, commit in the card's worktree and hand back to the developer, who opens the PR. It never plans and never edits source. Use when your brief asks you to sync the docs of a change."
+description: "Write, correct or update documentation: docs/, a README, a runbook, an ADR or doc comments, after a change or because it is stale or missing. Every command and path in it is tried. For the change log use changelog."
 metadata:
   group: process
-  summary: "Docs sync: compare a change with docs/, update the README index and references, hand back"
+  summary: "Docs: bring docs/, README, runbook or ADR in line with the code, every command and path tried"
 ---
 
-# Docs sync
+# Docs
 
-Every implementation changes what a reader of the repo needs to know. You follow that change in `docs/`. You do not
-plan: you compare, then update. Another repo that depends on this one reads `docs/README.md` first and opens a reference
-file only for the section it needs, so `docs/` is the repo's public usage.
+A change is finished when `docs/` describes it. Another repository that depends on this one reads `docs/README.md` first
+and opens a reference file only for the section it needs, so `docs/` is the public usage. Where each kind of content goes:
+[layout](references/layout.md).
 
-| Task | Read |
+| You | Do |
 |---|---|
-| where each kind of content goes, the README index, a reference file | [layout](references/layout.md) |
+| build an issue that changes documented behaviour | update `docs/` from your own diff, in the same PR |
+| are started to sync the docs of somebody's change | the same from their diff, committed in their worktree; no push and no PR: they open it with your commit in it |
+| have a docs-only issue | the changes since the docs were last touched (`git log -1 --format=%H -- docs`), or `docs/` again from the code when it is stale or missing, in a PR of its own ([developer](../developer/SKILL.md)) |
 
-## Two modes (your brief says which; with a card it is always `follow`)
+1. **Compare.** `git diff <base>...HEAD` against `docs/README.md` and `ls -R docs/`. In a rewrite, read the entry points, the
+   public API, the commands and the config keys instead. For another document, read what it describes first.
+2. **Each changed public behaviour** (an endpoint, a command, a flag, a config key, an event or table other repositories
+   use, an exit code, an error) has one section: correct it, or add it to its topic's file, `docs/references/<topic>.md`. An
+   internal change (a refactor, a test, a private function) writes nothing. Delete what the code no longer has.
+3. **Keep the index true:** one line per reference file in `docs/README.md`, with what it covers and when to open it.
+4. **Run every command and open every path and link you wrote.** One that fails is a finding: fix the doc when the doc is
+   wrong, report it when the code is. Never change code or tests to fit a doc, and never describe what the code does not do.
+5. Plain words, short sentences, one idea per paragraph (`deslop`). Commit as `docs(<scope>): ...`, one topic per commit.
 
-- **follow** (default): update `docs/` for the changes since the docs were last touched. The base is the card's base,
-  or, in a docs-only task, the newest commit that changed `docs/` (`git log -1 --format=%H -- docs`).
-- **rewrite**: `docs/` is stale or missing. Read the code (entry points, public API, commands, config keys) and write
-  `docs/` again from it in the layout below; delete a reference the code no longer has. Still no plan: go topic by topic
-  from what the code exposes.
+A decision that changes gets an ADR, a change users see gets its `CHANGELOG.md` line (`changelog`). A README, a runbook, an
+ADR and doc comments follow the same steps 2, 4 and 5: change only what was asked.
 
-When the brief tells you to open the PR (a docs-only
-task), do it as the **github** skill says; inside a card you never do.
-
-## Steps
-
-1. **Compare.** `git diff <base>...HEAD` (the base is in your brief) lists what changed (in rewrite mode, list the code instead); `ls -R docs/` and
-   `docs/README.md` list what the docs say today. Nothing else is read except the code the diff touches.
-2. **Decide per change, not per plan.** For each changed public behaviour (an endpoint, a command, a flag, a
-   config key, an event or table other repos use, an exit code, an error), find the section that describes it:
-   - it exists and is now wrong: update it;
-   - it does not exist: add it to the reference file of its topic, or a new `docs/references/<topic>.md`;
-   - the change is internal (a refactor, a test, a private function): write nothing.
-3. **Keep the index true.** `docs/README.md` stays a short summary plus an index: one line per reference file, with
-   what it covers and when to open it. A new reference file gets its line in the same commit.
-4. **Check.** Run every command you wrote or changed, open every path and link. A command that fails is a finding:
-   fix the doc if the doc is wrong; if the code is wrong, stop and report it.
-5. **Commit** `docs(<scope>): ...` in the card's worktree (small, one topic per commit), plain words (the **deslop**
-   skill). Do not push and do not open a PR: the developer does, with your commit in it.
-
-6. **Report** once to whoever started you, in the [agent report](../bot-orchestration/assets/agent-report.template.md) format:
-   the head SHA and the docs you changed (or "no docs change"), or the one reason you are blocked.
-
-## Never
-
-Plan, split or create cards, edit source or tests, invent behaviour the diff does not have, ask the human, push, or
-leave a command unrun.
+An agent reports once to whoever started it, in the
+[agent report](../bot-orchestration/assets/agent-report.template.md) format: the head and the docs it changed, or "no docs
+change".
