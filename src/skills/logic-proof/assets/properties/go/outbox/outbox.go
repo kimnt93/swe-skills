@@ -1,7 +1,7 @@
 // Package outbox sends each saved job once. A worker leases a job, sends it, then marks it done.
 //
-// Every decision is a method of Job, with no I/O, so it can be checked. The store adapter only runs it in one
-// transaction with the row locked; see references/stack.md for what PostgreSQL adds.
+// Every decision is a method of Job, with no I/O, so it can be checked. The store adapter only runs
+// it in one transaction with the row locked; see references/stack.md for what PostgreSQL adds.
 package outbox
 
 import "context"
@@ -34,7 +34,8 @@ func (j Job) Finish(token int64) (Job, bool) {
 	return j, true
 }
 
-// Store holds the jobs. Each method is one transaction that locks the row, calls the method of Job and saves its result.
+// Store holds the jobs. Each method is one transaction that locks the row, calls the method of Job
+// and saves its result.
 type Store interface {
 	// Claim leases the first job that Job.Claim allows; false when there is none.
 	Claim(ctx context.Context, now, lease int64) (Job, bool, error)

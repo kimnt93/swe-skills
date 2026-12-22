@@ -1,4 +1,5 @@
-// Package inbox applies each message of a Kafka topic once to PostgreSQL, although Kafka may deliver it many times.
+// Package inbox applies each message of a Kafka topic once to PostgreSQL, although Kafka may
+// deliver it many times.
 package inbox
 
 import (
@@ -6,7 +7,8 @@ import (
 	"fmt"
 )
 
-// Message is one record. ID comes from the producer and is the same when it sends the message again; the offset is not.
+// Message is one record. ID comes from the producer and is the same when it sends the message
+// again; the offset is not.
 type Message struct {
 	Offset int64
 	ID     string
@@ -15,23 +17,27 @@ type Message struct {
 
 // Tx is one open transaction.
 type Tx interface {
-	// Remember saves the ID under a unique key; false when it was there: INSERT ... ON CONFLICT DO NOTHING.
+	// Remember saves the ID under a unique key; false when it was there: INSERT ... ON CONFLICT DO
+	// NOTHING.
 	Remember(ctx context.Context, id string) (bool, error)
 	// Add is the effect of a message.
 	Add(ctx context.Context, amount int64) error
 }
 
-// Store runs work in one transaction: all of it is saved, or nothing when work returns an error or the process dies.
+// Store runs work in one transaction: all of it is saved, or nothing when work returns an error or
+// the process dies.
 type Store interface {
 	InTx(ctx context.Context, work func(Tx) error) error
 }
 
-// Offsets commits how far the consumer group has come. The broker refuses a consumer that lost the partition.
+// Offsets commits how far the consumer group has come. The broker refuses a consumer that lost the
+// partition.
 type Offsets interface {
 	Commit(ctx context.Context, offset int64) error
 }
 
-// Handle applies one message and then commits its offset. After an error the message is delivered again.
+// Handle applies one message and then commits its offset. After an error the message is delivered
+// again.
 func Handle(ctx context.Context, store Store, offsets Offsets, m Message) error {
 	err := store.InTx(ctx, func(tx Tx) error {
 		fresh, err := tx.Remember(ctx, m.ID)

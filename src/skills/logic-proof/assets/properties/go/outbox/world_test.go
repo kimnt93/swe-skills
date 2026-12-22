@@ -22,7 +22,11 @@ type world struct {
 }
 
 func newWorld(jobs int, script ...cases.Moment) *world {
-	w := &world{keys: map[string]bool{}, delivered: map[int64]int{}, script: cases.Script{Left: script}}
+	w := &world{
+		keys:      map[string]bool{},
+		delivered: map[int64]int{},
+		script:    cases.Script{Left: script},
+	}
 	for id := range int64(jobs) {
 		w.jobs = append(w.jobs, outbox.Job{ID: id + 1, Body: fmt.Sprint(id + 1)})
 	}
@@ -44,8 +48,9 @@ func (w *world) round() (worked bool) {
 	w.busy++
 	defer func() { w.busy-- }()
 	me := &ports{w, fmt.Sprintf("w%d", w.busy)}
+	clock := func() int64 { return w.now }
 	alive := cases.Lives(func() (err error) {
-		worked, err = outbox.WorkOnce(context.Background(), me, me, func() int64 { return w.now }, lease)
+		worked, err = outbox.WorkOnce(context.Background(), me, me, clock, lease)
 		return err
 	})
 	if !alive {

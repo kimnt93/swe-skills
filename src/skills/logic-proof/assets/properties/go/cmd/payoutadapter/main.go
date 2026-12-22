@@ -1,4 +1,5 @@
-// Command payoutadapter answers shared cases with the real code: one JSON object per line in, one per line out.
+// Command payoutadapter answers shared cases with the real code: one JSON object per line in, one
+// per line out.
 package main
 
 import (
