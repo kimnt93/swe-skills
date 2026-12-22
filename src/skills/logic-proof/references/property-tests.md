@@ -29,7 +29,8 @@ the same tests with 100,000 cases through one environment variable, `LOGIC_CASES
 4. **Check the answer against the inputs**, not against a second copy of the code.
 5. **Run the rule's own cases first:** its allowed and its refused case from `logic.json`, as fixed examples, every time. The helper
    `rule` (or `every`) of each example does it.
-6. **Let the library shrink and say what it found.** Do not catch the failure yourself. What each one prints without your help:
+6. **Let the library shrink and say what it found.** Do not catch the failure yourself, and do not switch shrinking off. What each one
+   prints without your help:
 
    | Library | Prints | The same failure again |
    |---|---|---|
@@ -40,10 +41,11 @@ the same tests with 100,000 cases through one environment variable, `LOGIC_CASES
 
    In TypeScript write `await fc.assert(...)`: without `await` the test passes although the property failed.
 7. The library usually costs more than the code. When 100,000 cases take longer than a minute, draw one number and calculate the
-   input from it, and put many cases into one example, as `every.py` and the polars tests do.
+   input from it, and put many cases into one example, as `every.py` and the polars tests do. Keep their `phases` too: they shrink, and
+   leave out only Hypothesis's last phase, `explain`, which tries hundreds of changes of the smallest example: minutes with many cases in one.
 8. **See it fail.** List a planted fault for each rule in `logic.json`. A fault that nothing notices is a hole in the rules or the
    generator: fix that, not the fault. In the polars example such a fault showed that every table came in day order, so a
-   missing sort was invisible.
+   missing sort was invisible. A fault that one run notices and the next one does not: add the case that showed it as a fixed case.
 
 For a use case behind ports (a worker, a consumer) the input is a **script of moments**: at each call the process lives, dies
 before or after it, gets an error, gets an error although the call worked, or is so slow that its lease ends. The world behind

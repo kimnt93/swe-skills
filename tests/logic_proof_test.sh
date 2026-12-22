@@ -204,15 +204,15 @@ says example '^- \*\*Planted faults:\*\* 10 of 10 noticed$'
 pass "the example with real Lean and TLC: every rule holds, every planted fault is noticed"
 
 # the two pieces of Lean on the page for Lean compile, and rest on nothing invented
-python3 - "$skill/references/lean.md" "$tmp" <<'PY'
+python3 - "$skill/references/lean.md" "$tmp" "$skill/assets/example/lean/Payout/Rule.lean" <<'PY'
 import re, sys
 from pathlib import Path
 blocks = re.findall(r"^```lean\n(.*?)^```$", Path(sys.argv[1]).read_text(encoding="utf-8"), re.M | re.S)
 assert len(blocks) == 2, f"{len(blocks)} blocks"
-for n, (block, most) in enumerate(zip(blocks, (20, 40)), 1):
+for n, (block, most) in enumerate(zip(blocks, (20, 50)), 1):
     assert len(block.splitlines()) <= most, f"block {n} has more than {most} lines"
     names = re.findall(r"^theorem (\w+)", block, re.M)
-    Path(sys.argv[2], f"Block{n}.lean").write_text(block + "".join(f"#print axioms {name}\n" for name in names), encoding="utf-8")
+    Path(sys.argv[2], f"Block{n}.lean").write_text(Path(sys.argv[3]).read_text(encoding="utf-8") + block + "".join(f"#print axioms {name}\n" for name in names), encoding="utf-8")
 PY
 lean="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import logic_gate; print(logic_gate.cache())' "$skill/scripts")"
 lean="$(ls -d "$lean"/elan/toolchains/*/bin/lean | head -1)"

@@ -45,7 +45,7 @@ cases, saved answers. Only reading finds such a branch: [compare code and model 
 | `lean-toolchain`, `lakefile.toml` | the pinned version; one library, one program | no Mathlib: it adds gigabytes; if a proof needs it, make the model simpler |
 | `Payout/Rule.lean` | the shape of a rule: `applies`, `holds`, `Always`, `Reached` | copy it unchanged; the gate reads the two fields |
 | `Payout/Model.lean` | the code, line by line, with a comment that names `file:function` | same order of steps, same names; whole numbers of minor units |
-| `Payout/Spec.lean` | one `def PAY_R1 : Rule Request` per rule. Statements only | uses the input and the answer, never a helper of the model |
+| `Payout/Spec.lean` | one `def PAY_R1 : Rule Request` per rule. Statements only | uses the input and the answer, never a helper of the model; for a [history](#a-state-that-many-calls-change) also `step` and `play` |
 | `Payout/Proofs.lean` | `theorem pay_r1 : PAY_R1.Always` and `theorem pay_r1_reached : PAY_R1.Reached` | the type is exactly the statement, nothing added |
 | `Main.lean` | reads one JSON object per line and answers with the model | same field names as the code's adapter |
 
@@ -83,6 +83,7 @@ cd lean && ELAN_HOME=$T/elan PATH=$T/elan/bin:$PATH lake build
 
 One answer per input is not enough for a stock, a balance or a counter: the mistake sits in a **history**. Model the state, one
 call, and a fold over all calls. One call keeps the promise, so every history does; a promise that is false has a short history that shows it.
+The input of the rule is the history, `Rule (List Call)`; `Rule` comes from `Rule.lean`.
 
 ```lean
 /-- The bikes of one station. Every call changes this state. -/
@@ -102,25 +103,42 @@ def step (s : Station) : Call → Station
 /-- The station after a whole history of calls. -/
 def play (s : Station) (calls : List Call) : Station := calls.foldl step s
 
+/-- BIKE-R1: no bike appears from nowhere, and none is lost. -/
+def BIKE_R1 : Rule (List Call) where
+  applies _ := True
+  holds calls := (play ⟨3, 0⟩ calls).free + (play ⟨3, 0⟩ calls).lent = 3
+
+/-- BIKE-R2: never more free bikes than the 3 of the station. -/
+def BIKE_R2 : Rule (List Call) where
+  applies _ := True
+  holds calls := (play ⟨3, 0⟩ calls).free ≤ 3
+
 /-- One call keeps the promise ... -/
 theorem step_keeps (s : Station) (c : Call) :
     (step s c).free + (step s c).lent = s.free + s.lent := by
   cases c <;> grind [step]
 
-/-- ... so every history does. BIKE-R1: no bike appears from nowhere, and none is lost. -/
-theorem bike_r1 (calls : List Call) : ∀ s : Station,
+/-- ... so every history does, from any start. -/
+theorem play_keeps (calls : List Call) : ∀ s : Station,
     (play s calls).free + (play s calls).lent = s.free + s.lent := by
   induction calls with
   | nil => intro s; rfl
   | cons c rest keeps => intro s; rw [← step_keeps s c]; exact keeps (step s c)
 
-/-- BIKE-R2, "never more free bikes than the 3 of the station", is false: bring one nobody took. -/
-theorem bike_r2_broken : ¬ ∀ calls : List Call, (play ⟨3, 0⟩ calls).free ≤ 3 :=
-  fun always => absurd (always [.bring]) (by decide)
+theorem bike_r1 : BIKE_R1.Always := fun calls _ => play_keeps calls ⟨3, 0⟩
+theorem bike_r1_reached : BIKE_R1.Reached := ⟨[.take], trivial⟩
+
+/-- BIKE-R2 is false: bring a bike nobody took. -/
+theorem bike_r2 : ¬ BIKE_R2.Always := fun always =>
+  absurd (always [.bring] trivial) (by simp [BIKE_R2, play, step])
+theorem bike_r2_reached : BIKE_R2.Reached := ⟨[.bring], trivial⟩
 ```
 
+A statement about histories may use `step` and `play`, because they are the code itself. It uses no other helper of the model: what it
+counts or looks up in the calls, it counts and looks up for itself.
+
 The shared cases of such a model: one line is a whole sequence of calls, and the answer holds the result of each call and the state at
-the end.
+the end. Its `outcome` is the answer of the last call, or one word for what happened in the history, such as `over` or `empty`.
 
 ## When a proof does not go through
 

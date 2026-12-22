@@ -49,8 +49,8 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
    kinds of [what you deliver](#what-you-deliver) go in this branch. A money-path card whose code handles a stream of
    events (orders, fills, messages) also gets a replay test (**replay-test**). Risky logic: write its rules and their
    property tests before the code (**logic-proof**); take the rules from the accepted plan or the issue, word for word,
-   and never change one to get a pass. Neither has them: write them in `logic.json`, and say in one line of the PR body
-   that nobody has accepted them yet.
+   and never change one to get a pass. Neither has them, or some are missing: add the missing ones in `logic.json`, and say
+   in one line of the PR body that nobody has accepted these yet.
    A mobile app (`mobile-code` for how to write it): see it run on a virtual device of your own (`mobile-build`), and
    prove a user-visible change with `mobile-testing`; delete the device when done.
 3. Small Conventional Commits (the **github** skill), one feature function, a small diff. Run **deslop** before

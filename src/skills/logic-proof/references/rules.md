@@ -24,7 +24,8 @@ they are: a proof of a wrong rule proves the wrong thing.
 3. Ask of every step: what if the process dies right after it, it runs twice, it runs late, another replica does it too?
 4. Say what the code **must do**, not only what it must not. "Never above the limit" is met by code that always answers 0, so
    add "pays the largest allowed amount". For a worker, "never twice" needs "every job is done sooner or later".
-5. One promise per rule. Two promises in one rule hide the second mistake behind the first.
+5. One promise per rule. Two promises in one rule hide the second mistake behind the first. A sentence of a document that makes two
+   promises becomes two rules with the same source; "word for word" is about rules with an ID in an accepted plan or issue.
 6. Look for two rules that cannot both hold, before you build. Ask then; do not pick one quietly.
 
 Rules by kind of code are in [property tests](property-tests.md#rules-worth-stating-by-kind-of-code), and by building block in
@@ -44,7 +45,7 @@ Rules by kind of code are in [property tests](property-tests.md#rules-worth-stat
 Write each statement on its own, in terms of the input and the answer. Never call the product's helper functions, or the
 helper functions of the model, in a statement: a mistake in the helper then changes the promise too, and nothing notices.
 Measured in a trial: statements that reused the model's helpers caught 7 of 12 planted faults; the same rules written on their
-own caught 11.
+own caught 11. The one exception is a [history of calls](lean.md#a-state-that-many-calls-change).
 
 ## After the plan is accepted
 
@@ -79,4 +80,11 @@ model beside the wrong code, the saved answers stay red and the gate exits 1, be
 2. Refute the rule in Lean, `theorem pay_r1 : ¬ PAY_R1.Always`, or leave the missing protection `FALSE` in TLA+.
 3. Run `python3 $G save`. The gate then shows the rule as `known` and exits 0, and the ordinary tests pass.
 
-The fix changes code and model together, proves the rule, removes the marks and runs `save` again.
+The fix changes code and model together, proves the rule, removes the marks and runs `save` again. Until then the test of the saved answers
+turns red for whoever fixes the bug, on purpose. So write into the bug's issue what the fix has to change: the model, the refutation, both
+marks, then `save`.
+
+**Write the same rule once more, with its own ID, for every case in which the known bug plays no part.** A known broken rule catches nothing
+new: one failing check is enough for `known`, and its planted faults wait. The second rule must hold, and it carries the planted faults.
+Example: `R1`, "never more captured and held than was deposited", is broken because a hold can be released twice; `R8` is `R1` for every
+history in which no hold is released twice.
