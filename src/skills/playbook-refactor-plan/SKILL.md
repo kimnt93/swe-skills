@@ -1,6 +1,6 @@
 ---
 name: playbook-refactor-plan
-description: "The refactoring-plan pipeline, planning only: the CTO/CEO sends the request to the planner/architect, who reads every repository in scope with its issues, analyses and plans, and writes the complete new issues plus what happens to every open one; the CTO/CEO posts that bundle unchanged with a script that creates the new issues first and then closes the replaced ones as not planned. No code, no branch, no PR, no merge, nothing deleted. Use only when a refactoring plan is asked for; to build something use playbook-build, the default."
+description: "Use only when a refactoring plan is asked for: the architect reads the repositories and open issues and writes the new issues, posted as written while the replaced ones close. No code; to build, use playbook-build."
 metadata:
   group: start
   summary: "Refactoring plan only: the architect writes the issues, the CTO/CEO posts them unchanged"
@@ -21,10 +21,7 @@ Commands and a full run: [example](references/example.md). Who may message whom:
 [bot-orchestration](../bot-orchestration/SKILL.md).
 
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); this playbook still only
-plans and posts.
-
-In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
-`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+plans and posts. `<this skill>` is the folder of this `SKILL.md`.
 
 ## Roles
 
@@ -98,14 +95,6 @@ Keep the bundle directory until the run is done. One run at a time.
 | some say `exists as #n`, or listed removals are still open | run `post` again with the same digest |
 | a failed check | back to the architect. After posting began it may add or change `old` entries under the same bundle name (a new digest); the text of a posted issue cannot change under that name |
 | every new issue exists; each removal is closed or reported | step 4 |
-
-## One good, one bad
-
-- **Good:** the CEO hands over "plan the order code refactor" with both repositories. The architect returns a directory,
-  a digest and "4 new, 4 remove, 1 keep". The CEO runs `post` and reports the parent issue and the one issue left open
-  because a pull request is linked to it.
-- **Bad:** the CEO reads the issues, shortens two, drops a "duplicate" and closes old issues by hand first. The plan is
-  now nobody's, and an interrupted run has lost work.
 
 ## Never
 
