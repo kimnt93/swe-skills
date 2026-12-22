@@ -1,6 +1,6 @@
 ---
 name: write-issue
-description: "How every agent creates an issue the same way: pick the kind (epic parent, planning card, build package), take type, lane, difficulty and priority only from the one catalog, write the fixed body sections, sign it with 'Created: <agent name>', lint it, create it and read it back. Use whenever you create, split, rewrite or relabel an issue, or need the list of what an agent may create and write."
+description: "Write, split, rewrite or relabel an issue, or turn a chat message, an email, a bug report or user feedback into one. The kinds, the allowed labels, the fixed sections and the lint. For a comment use write-comment."
 metadata:
   group: process
   summary: "Create an issue: kind, catalog labels, priority, difficulty, body sections, signature, lint"
@@ -11,21 +11,22 @@ metadata:
 An issue says **what** and **why** so that an agent who never saw the chat can act on it. How it will be built goes in
 the plan comment (the `write-comment` skill).
 
+In commands, `<github skill>` (any `<name skill>`) is the folder `github` beside this one, or `<prefix>-github` in an
+install whose folders carry a prefix.
+
 | Need | Read |
 |---|---|
 | **the only list** of kinds, types, lanes, difficulties, priorities, flags and comment kinds | [catalog](references/catalog.md) |
-| which template each kind uses, header values | [kinds](references/kinds.md) |
+| which template each kind uses, header values, **how to split work into packages** | [kinds](references/kinds.md) |
+| what to do with a message from a chat or an inbox | [from a message](references/from-a-message.md) |
 | **all templates (issue, plan, PR, PR comment), and how to change them** | [templates](references/templates.md) |
 | copy-ready bodies | [epic](assets/epic.template.md), [planning card](assets/planning.template.md), [package](assets/package.template.md) |
 | a filled epic; a filled planning card | [epic example](assets/example/epic.md), [planning example](../playbook-plan/assets/example/card.md) |
 
-In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
-`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
-
 ## Steps
 
 1. **Search first:** `gh issue list --repo <owner>/<repo> --state all --search "<words>"`. A match gets a comment, not a
-   second issue.
+   second issue. The work came as a message: read [from a message](references/from-a-message.md) first.
 2. **Pick the kind:**
 
    | The work | Kind |
@@ -62,6 +63,10 @@ In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill
 
 7. **Link the family.** A child names its parent under `Depends on` or `Notes` (`Refs #<epic>`); the parent's plan
    comment lists every child.
+
+An unknown on the way: decide it as [the asking rule](../principles/references/never-block-on-the-human.md) says, and write
+the choice in the issue with its reason, or a stated assumption. What that rule keeps for a person stays an open question in
+the issue, with your recommendation; the other issues do not wait for it.
 
 ## One good, one bad
 
