@@ -3,7 +3,7 @@
 // env, yaml, db or bun. Structs that hold dependencies (clients, loggers) have no such tags and are
 // skipped. A field may opt out with a trailing comment: //structcheck:allow <reason>.
 //
-//	go run ./scripts/structcheck <dir> [<dir>...]   exit 0 = clean, 1 = findings
+//	go -C <skill>/scripts/structcheck run . <absolute dir> [<dir>...]   exit 0 = clean, 1 = findings
 package main
 
 import (

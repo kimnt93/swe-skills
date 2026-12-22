@@ -31,6 +31,30 @@ rc=0
   || { cat "$tmp/arch.txt"; fail "archcheck on the breaching fixture"; }
 pass "go: archcheck passes the template, fails a domain I/O import and an application -> adapter import"
 
+# 1c. `make verify` of the Go template, on a small module laid out as the scaffold page says (the template itself needs
+# its dependencies from the network). GOLANGCI names the linter: "true" stands in for one with no findings
+mini="$tmp/mini"
+mkdir -p "$mini/internal/domain/order" "$mini/tools/skills/go-code/scripts"
+cp "$skills/go-code/assets/template/Makefile" "$mini/"
+cp -r "$sc" "$ac" "$mini/tools/skills/go-code/scripts/"
+printf 'module example.com/mini\n\ngo 1.22\n' >"$mini/go.mod"
+printf '// Package order is the sample domain.\npackage order\n\n// Order is one order.\ntype Order struct {\n\tID string `json:"id"`\n}\n' >"$mini/internal/domain/order/order.go"
+go_verify() { rc=0; (cd "$mini" && env -u CI "$@" make verify) >"$tmp/verify.txt" 2>&1 || rc=$?; }
+want_verify() { [ "$rc" "$1" 0 ] && grep -q "$2" "$tmp/verify.txt" || { cat "$tmp/verify.txt"; fail "go template: make verify, $3"; }; }
+go_verify GOLANGCI=true;                 want_verify -eq "archcheck run" "clean, with a linter"
+go_verify GOLANGCI=no-such-linter;       want_verify -eq "NOT RUN: golangci-lint" "clean, without a linter"
+go_verify GOLANGCI=no-such-linter CI=1;  want_verify -ne "golangci-lint is not installed" "a missing linter must fail in CI"
+printf '\nvar  spaced = 1\n' >>"$mini/internal/domain/order/order.go"
+go_verify GOLANGCI=no-such-linter;       want_verify -ne "not formatted: internal/domain/order/order.go" "an unformatted file must fail"
+rm "$mini/internal/domain/order/order.go"
+cp "$root/tests/fixtures/bad-go/order.go" "$mini/internal/domain/order/"
+go_verify GOLANGCI=true;                 want_verify -ne "Order.Price is a pointer" "a pointer in a data struct must fail"
+rm "$mini/internal/domain/order/order.go"
+cp -r "$root/tests/fixtures/bad-arch-go/internal/domain" "$mini/internal/"
+go_verify GOLANGCI=true;                 want_verify -ne "the domain does no I/O" "a breached layer must fail"
+! grep -rn -- '-tags e2e' "$skills"/{tdd,go-code,router} "$root/docs" || fail "the Go template's build tag is integration, not e2e"
+pass "go template: make verify passes a clean module, names a linter that did not run (fails in CI), fails format, structs and layers"
+
 # 2. Python imports: no pydantic, no pandas (ruff TID251 in the py-code template)
 ruff=(ruff)
 command -v ruff >/dev/null || ruff=(uv tool run ruff)
@@ -1123,6 +1147,10 @@ for needle in ("orders, fills, executions, positions, balances, margin, risk lim
                "**Prove it on a replay, not only on unit tests.**", "They remove nothing named here."):
     if needle not in money:
         bad.append(f"money-path.md: missing {needle!r}")
+# the router names the same high-risk list as the principle
+router = " ".join((root / "src/skills/router/SKILL.md").read_text(encoding="utf-8").split())
+if "orders, fills, executions, positions, balances, margin, risk limits, fees and P&L, and to the messages and tables" not in router:
+    bad.append("router/SKILL.md: its money-path list differs from the principle's")
 if bad:
     print("\n".join(bad[:30])); sys.exit(1)
 PY

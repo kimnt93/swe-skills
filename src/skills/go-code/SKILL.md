@@ -56,11 +56,11 @@ a measured hot path to `rust-code`, web UIs to `ts-code` (which calls this servi
   operands (more: one `if` per rule, each with its own error), a chain has at most three calls per line, a function fits one screen, a blank line between steps, and
   **SQL is written multi-line, one clause and one column per line**. Never compress code to save lines ([readable-code](references/readable-code.md): bad/good examples).
 - **Structs:** plain value fields, **no pointers and no `omitempty`** (rows, JSON models, config) so every field has a zero default.
-  Enforced: `go run scripts/structcheck <dir>` (run by `make verify`) fails on any data struct that breaks it;
+  Enforced: `structcheck` ([Verify](#verify)) fails on any data struct that breaks it;
   a field that truly needs a pointer says why with `//structcheck:allow <reason>`. Rows use raw SQL
   constants and `pg:"col,use_zero"` tags, `pg:"-"` for ignored fields; columns are `NOT NULL DEFAULT ...`.
 - **Layers:** `interfaces -> application -> domain`; adapters implement ports; domain does no I/O and reads no clock; handlers are thin.
-  Enforced: `go run scripts/archcheck <module root>` (run by `make verify`) fails any import that crosses the layers;
+  Enforced: `archcheck` ([Verify](#verify)) fails any import that crosses the layers;
   only `bootstrap`, `cmd` and `e2e` wire everything together.
 - **Environment only:** one `config` package; variables follow the contract below; secrets from `NAME` or `NAME_FILE` with **no default**; `.env.example`
   lists everything with secrets blank; errors name the variable and never print a value.
@@ -76,12 +76,21 @@ The loaders are `assets/template/internal/config/` (`loader.go` plus one file pe
 
 ## Verify
 
+A project made from the template: `make verify` runs the first four lines. In any other, run them from its folder:
+
 ```bash
 golangci-lint fmt --diff ./... && golangci-lint run ./...      # formatting and lint: no output / 0 issues
 go vet ./... && go test -race ./...
+go -C <this skill>/scripts/structcheck run . "$PWD"            # each checker is a module of its own: -C enters it, so
+go -C <this skill>/scripts/archcheck run . "$PWD"              # the project's folder is given as an absolute path
 docker compose -f docker-compose.infra.local.yaml up -d && scripts/health.sh --wait postgres,redis,kafka,s3     # deployment-setup templates
 set -a; . ./.env; set +a; go test -tags integration -race ./internal/e2e/...                                      # live adapters
 ```
+
+**No `golangci-lint` on the machine:** install the version these files were checked with,
+`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0` (it lands in `$(go env GOPATH)/bin`). Where you
+cannot, `gofmt -s -l .` (prints nothing), `go vet` and the two checkers count instead, and the pull request says that the
+linter did not run. `make verify` does the same and prints that line; with `CI` set it fails.
 
 ## Example prompts
 

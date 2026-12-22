@@ -18,6 +18,43 @@ Test behaviour at the lowest layer that can show it. Reference: `assets/template
 - **Risky logic has property tests**, one per rule (`rapid`): start from the [Go example](../../logic-proof/assets/properties/go/payout/rules_test.go) of the [logic-proof](../../logic-proof/references/property-tests.md) skill.
 - A new safeguard needs a test that fails when the safeguard is removed.
 
+## Command-line programs
+
+`main` only calls `run`, so a test gives arguments and reads output and exit code without a process:
+
+```go
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int { ... } // flag.NewFlagSet(name, flag.ContinueOnError), SetOutput(stderr)
+```
+
+```go
+func TestRun(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		code int
+		out  string
+		err  string
+	}{
+		{"adds", []string{"-by", "2", "40"}, 0, "42\n", ""},
+		{"not a number", []string{"x"}, 2, "", "not a number"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr strings.Builder
+			code := run(tc.args, &stdout, &stderr)
+			if code != tc.code || stdout.String() != tc.out || !strings.Contains(stderr.String(), tc.err) {
+				t.Fatalf("exit %d, out %q, err %q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+```
+
+One functional test runs the real program: `go build -o` into `t.TempDir()`, `exec.CommandContext(t.Context(), bin, args...)`, then
+the output and `cmd.ProcessState.ExitCode()`.
+
 ## Integration tests (`//go:build integration`)
 
 Real PostgreSQL, Redis and Kafka, never mocks, for SQL, locking, TTLs and consumer behaviour. Keep them in
