@@ -631,6 +631,7 @@ class Copy:
         self.tree = self.base / "tree"
         self.home = self.tree / home.relative_to(root)
         self.logs = self.base / "logs"
+        self.checks = self.base / "tla"  # a folder for each run of a TLA+ checker: what the gate writes for it
 
     def sync(self) -> None:
         """Make the copy equal to the checkout, uncommitted files included. A file that differs is written with a new
@@ -1167,6 +1168,7 @@ class Gate:
         self.seed = args.seed if args.seed is not None else secrets.randbelow(10**9)
         self.results: dict[str, dict[str, Result]] = {r["id"]: {} for r in self.rules}
         self.places: dict[tuple[str, str], int] = {}
+        self.turn = itertools.count(1)  # of the TLA+ checkers
         self.links: dict[str, Result] = {}  # cases:<name> and runs:<name>: is the model still the code?
         self.confirmed: dict[str, Result] = {}  # runs:<name>: what TLC says about the runs that everystate accepted
         self.recorded: dict[str, dict[str, list[dict]]] = {}  # model -> its recorded runs
@@ -1522,16 +1524,22 @@ class Gate:
     # TLA+
 
     def checker(self, name: str, model: dict, module: str, config: str, limit: int, *, text: str | None = None, workers: int = 1,
-                more: tuple[str, ...] = (), env: dict | None = None, final: bool = False) -> Done:
+                more: tuple[str, ...] = (), events: list[dict] | None = None, final: bool = False) -> Done:
         """One run of everystate, or with `final` of TLC, never two of those at a time. With `text`, `config` is the name of a
-        configuration written for this run."""
+        configuration written for this run. All that the gate writes for it goes into a folder of its own, because many runs go
+        on side by side and models may share a folder."""
         folder, who = self.copy.home / model["dir"], FINAL if final else FAST
+        own, env = self.copy.checks / str(next(self.turn)), None
+        own.mkdir(parents=True)
         if text is not None:
-            (folder / config).write_text(text, encoding="utf-8")
+            (own / config).write_text(text, encoding="utf-8")
+            config = str(own / config)
+        if events is not None:
+            (own / "run.ndjson").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+            env = {"RUN": str(own / "run.ndjson")}
         self.used.add(who)
         if final:
-            states = self.copy.base / "states" / name
-            shutil.rmtree(states, ignore_errors=True)
+            states = own / "states"
             command = final_command(config, module, states, self.copy.base / "tmp", workers=workers, more=more)
             with self.runner.one_tlc:  # outside `run`, so the time limit starts with this TLC and not while it waits
                 done = self.runner.run(name, command, limit, env=env, folder=folder)
@@ -1604,18 +1612,18 @@ class Gate:
                 return Result(BROKEN, IN_MODEL + found.text + (MISSED if final else ""))
             return Result(found.state, f"the final check: {found.text}") if final and found.state != HOLDS else found
 
-        def only(some: list[dict], config: str) -> Done:
+        def only(some: list[dict], what: str) -> Done:
             own = cfg_for(text, list(dict.fromkeys(p for r in some for p in r["tla"]["properties"])), {})
-            return self.checker(f"{name}-{'-'.join(r['id'] for r in some)}", model, model["module"], config, limit, text=own,
+            return self.checker(f"{name}-{what}", model, model["module"], f"gate-{size}{'-final' if final else ''}.cfg", limit, text=own,
                                 workers=workers, final=final)
 
         whole = not final or rules == everyone  # else TLC is asked only about the rules that hold so far
         done = self.checker(name, model, model["module"], model[size], limit, workers=workers, final=final,
                             more=("-coverage", "1") if size == "small" and not final else ()) if whole \
-            else only(rules, f"gate-{size}-final.cfg")
+            else only(rules, "-".join(r["id"] for r in rules))
         found = result(done)
         if found.state == BROKEN:
-            each = self.each(lambda rule: result(only([rule], f"gate-{size}-{rule['id']}.cfg")), rules)
+            each = self.each(lambda rule: result(only([rule], rule["id"])), rules)
             for rule, alone in zip(rules, each):
                 self.put([rule], "TLA+", alone, place)
             if all(alone.state == HOLDS for alone in each) and (rules == everyone or not whole):
@@ -1636,7 +1644,7 @@ class Gate:
             return
         text = (self.copy.home / model["dir"] / model["small"]).read_text(encoding="utf-8")
         off = rule["tla"]["off"]
-        done = self.checker(f"tla-{model['name']}-off-{rule['id']}", model, model["module"], f"gate-off-{rule['id']}.cfg",
+        done = self.checker(f"tla-{model['name']}-off-{rule['id']}", model, model["module"], "gate-off.cfg",
                             model.get("timeout", 600), text=cfg_for(text, rule["tla"]["properties"], off))
         found, what = world_state(done, FAST), ", ".join(f"{name} = {value}" for name, value in off.items())
         if found.state == HOLDS:
@@ -1664,10 +1672,8 @@ class Gate:
         return (Result(HOLDS) if runs else Result(FAILED, "the recorder wrote no *.ndjson file")), runs
 
     def judge(self, model: dict, name: str, events: list[dict], final: bool = False) -> Result:
-        path = self.copy.base / "runs" / f"{model['name']}-{name}.judged"
-        path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
         done = self.checker(f"run-{model['name']}-{name}{'-final' if final else ''}", model, model["runs"]["module"], model["runs"]["config"],
-                            model["runs"].get("timeout", 120), env={"RUN": str(path)}, final=final)
+                            model["runs"].get("timeout", 120), events=events, final=final)
         return judge_run(done, len(events), FINAL if final else FAST)
 
     def runs(self, model: dict) -> Result:
@@ -1953,7 +1959,8 @@ def gate_of(args: argparse.Namespace):
     copy = Copy(root, manifest.home)
     Copy.forget_gone()
     with locked(copy.base.with_suffix(".lock"), f"the copy of {manifest.home}"):
-        shutil.rmtree(copy.logs, ignore_errors=True)
+        for old in (copy.logs, copy.checks):
+            shutil.rmtree(old, ignore_errors=True)
         copy.sync()
         say(f"logs: {copy.logs}")
         gate = Gate(manifest, copy, args)
@@ -2072,9 +2079,8 @@ import fcntl, json, os, pathlib, sys, time
 me = pathlib.Path(sys.argv[0])
 if "-version" in sys.argv or "--version" in sys.argv:
     print('openjdk version "17.0.1"' if me.name == "java" else me.name.replace("-", " "), file=sys.stderr); sys.exit(0)
-name = sys.argv[sys.argv.index("-config") + 1]
-config = pathlib.Path(name).read_text()
-words = pathlib.Path("mode.txt").read_text().split()
+path = pathlib.Path(sys.argv[sys.argv.index("-config") + 1])
+name, words = path.name, pathlib.Path("mode.txt").read_text().split()
 mode = [w for w in words if not w.startswith("tlc-")]
 if me.name == "java":
     mode = [w[4:] for w in words if w.startswith("tlc-")]
@@ -2084,9 +2090,14 @@ if me.name == "java":
     except OSError:
         print("Error: a second TLC at the same time"); sys.exit(1)
     print(name, file=open(me.with_name("started"), "a"))
+    if "late" in mode:
+        time.sleep(1)
+config = path.read_text()
+if ("Jobs = " in config) != (sys.argv[-1] == "Tray"):
+    print("Error: The configuration is not the one of this module"); sys.exit(150)
 if "warns" in mode:
     print("Warning: the setting SYMMETRY is ignored")
-if "late" in mode and name == "small.cfg":
+if "late" in mode and name == "small.cfg" and me.name != "java":
     time.sleep(1)
 if "fails" in mode:
     print("Error: Parsing failed"); sys.exit(150)
@@ -2331,6 +2342,12 @@ def the_cases() -> list[Case]:
 
     def two_rules(**more):
         return lambda manifest: manifest["rules"].append({**second, **more})
+    def two_models(manifest: dict) -> None:
+        box = manifest["tla"][0]
+        runs = {**box["runs"], "saved": {**box["runs"]["saved"], "dir": "saved/tray"}}
+        manifest["tla"].append({**box, "name": "tray", "module": "Tray", "small": "tray-small.cfg", "full": "tray-full.cfg", "runs": runs})
+        for model, name in (("box", "OUT-R2"), ("tray", "TRAY-R1"), ("tray", "TRAY-R2")):
+            manifest["rules"].append({**second, "id": name, "tla": {**second["tla"], "model": model}})
     both_worlds = {f"tla/{name}": FAKE_TOOLS[f"tla/{name}"].replace(" ONCE", " ONCE TWICE") for name in worlds}
     legal = {"record.py": FAKE_TOOLS["record.py"].replace("{'t': 1}", "{'t': 1, 'by': 'w1'}"), "tla/mode.txt": "lax"}
     blind = FAKE_TESTS.replace('return all(code_.pay(c["asked"], c["limit"]) == a["n"] for c, a in pairs)', "return True")
@@ -2372,6 +2389,10 @@ def the_cases() -> list[Case]:
              tlc=("gate-small-final.cfg", "gate-full-final.cfg")),
         Case("final: one rule of two", 0, "**Holds:** `OUT-R1` (TLA+)", change=two_rules(), files=both_worlds,
              args="--full --kind tla --rule OUT-R1", tlc=("gate-small-final.cfg", "gate-full-final.cfg")),
+        Case("final: two models in one folder, a part of the rules of each", 0, "**Holds:** `OUT-R1` (TLA+), `TRAY-R1` (TLA+)",
+             change=two_models, files={**both_worlds, "tla/mode.txt": "tlc-late", "tla/Tray.tla": FAKE_TOOLS["tla/Rules.tla"], **{
+                 f"tla/tray-{name}": both_worlds[f"tla/{name}"].replace("Fence", "Jobs = 1\n  Fence") for name in worlds}},
+             args="--full --kind tla --rule OUT-R1 --rule TRAY-R1", tlc=None, resave=True),
         Case("everystate cannot check it", 1, out + f"{FAST} could not check it: Error: Parsing failed", args="--full --kind tla",
              files={"tla/mode.txt": "fails"}, tlc=()),
         Case("everystate cannot check it, the small world ends last", 1, out + f"{FAST} could not check it: Error: Parsing failed",
