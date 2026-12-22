@@ -29,7 +29,7 @@ human; do not start cards until they decide.
 
 - **Inside the fork (default):** `gh pr create --repo <fork-owner>/<repo> --base main --head <branch> ...`.
 - **To upstream** (only when the project says so): `gh pr create --repo <upstream-owner>/<repo> --base main
-  --head <fork-owner>:<branch> ...`. Upstream's contribution rules (template, commit style, CLA) win over ours.
+  --head <fork-owner>:<branch> ...`; `submit` works only inside the fork. Upstream's contribution rules (template, commit style, CLA) win over ours.
 - Issues and labels live in the repo the PR targets. `Closes #N` only closes an issue in that same repo.
 
 ## Rules
