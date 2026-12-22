@@ -9,6 +9,11 @@
 **Stack:** <languages, libraries, storage; each new dependency and why, or no new dependency>
 **Rejected:** <the other approach and why it lost>
 
+### Logic rules <!-- optional -->
+| Rule ID | Rule | Source | Allowed | Refused | Check | Package |
+|---|---|---|---|---|---|---|
+| `<AREA>-R1` | <one promise in plain words, for risky logic only (the logic-proof skill)> | <document and paragraph, or issue> | <a case with numbers> | <a case with numbers> | <property; + Lean or TLA+> | `<ID>a` |
+
 ### Planned Packages (split into child cards when promoted)
 1. **`<ID>a` (<Backend title>):** <files, functions, routes, schemas, formulas, its own unit and functional tests>
 2. **`<ID>b` (<Web title>):** <files, screens, strings>

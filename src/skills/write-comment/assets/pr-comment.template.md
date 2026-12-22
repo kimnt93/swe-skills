@@ -17,6 +17,15 @@
 - **Risk:** <no proven finding, or the findings under Blocking>
 - **Not checked:** <what, or: none>
 
+## Logic proof <!-- optional -->
+- **Holds:** <only when the change holds risky logic or touches a file a logic.json covers: paste what your own run of logic_gate.py printed, unchanged; it adds no merge condition (the logic-proof skill)>
+- **Broken:** <rule, input, expected, got; or: none>
+- **Not proved:** <rule and why; or: none>
+- **Assumed:** <assumption and its guard; or: none>
+- **Planted faults:** <n of n noticed; or: not run (quick)>
+- **Rules changed:** <what differs from the base; or: none>
+- **Run:** `logic_gate.py run --full` at <40-character sha>: <exit code, time, tool versions>
+
 ## Gate <!-- needs fence -->
 ```text
 <command, run on the head above>

@@ -243,7 +243,7 @@ def lint_pr_body(body: str) -> list[str]:
     problems = lint_sections("pr", body)
     if not CLOSE_RE.search(body):
         problems.append("body has no closing line 'Closes #N' (or 'Refs #N' for partial work)")
-    return problems + lint_signature(body)
+    return problems + logic_problems(body) + lint_signature(body)
 
 
 def lint_signature(body: str) -> list[str]:
@@ -361,21 +361,25 @@ ASKED_RE = re.compile(r"asked for by #(\d+): `([^`]+)` +\S.*")
 NONE_OUT_RE = re.compile(r"(?:none added or widened|`none added or widened`)(?:[.:].*| \(.*)?")
 
 
-def security_lines(body: str) -> tuple[int, dict[str, list[str]]]:
-    """(how many '## Security' sections GitHub shows, the labelled lines of the first). A section or a line inside an
-    HTML comment (closed or not) or a code block is not shown as the verdict's own, so it never counts."""
+def labelled_lines(body: str, section: str, labels: tuple[str, ...]) -> tuple[int, dict[str, list[str]]]:
+    """(how many sections of this name GitHub shows, the labelled lines of the first). A section or a line inside an
+    HTML comment (closed or not) or a code block is not shown as the text's own, so it never counts."""
     shown = re.sub(r"<!--.*?(?:-->|\Z)", "", body or "", flags=re.S)
-    found = [content for name, _, content in split_sections(shown, 2)[1] if name == "Security"]
-    lines: dict[str, list[str]] = {label: [] for label in SECURITY_LABELS}
+    found = [content for name, _, content in split_sections(shown, 2)[1] if name == section]
+    lines: dict[str, list[str]] = {label: [] for label in labels}
     fenced = False
     for line in (found[0].splitlines() if found else []):
         if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         elif not fenced:
-            match = re.match(rf"- \*\*({'|'.join(SECURITY_LABELS)}):\*\*[ \t]+(\S.*?)[ \t]*$", line)
+            match = re.match(rf"- \*\*({'|'.join(labels)}):\*\*[ \t]+(\S.*?)[ \t]*$", line)
             if match:
                 lines[match[1]].append(match[2])
     return len(found), lines
+
+
+def security_lines(body: str) -> tuple[int, dict[str, list[str]]]:
+    return labelled_lines(body, "Security", SECURITY_LABELS)
 
 
 def asked_paths(body: str) -> list[tuple[int, str]]:
@@ -425,6 +429,37 @@ def security_problems(body: str) -> list[str]:
     return problems
 
 
+LOGIC_LABELS = ("Holds", "Broken", "Not proved", "Assumed", "Planted faults", "Rules changed", "Run")
+LOGIC_RUN_RE = re.compile(r"`logic_gate\.py run\b[^`]*` at ([0-9a-f]{40})\b(.*)")
+
+
+def logic_problems(body: str) -> list[str]:
+    """The shape of a '## Logic proof' section, only when there is one. It is never required and never judged: what the
+    section says about the rules changes neither this answer nor a merge."""
+    count, lines = labelled_lines(body, "Logic proof", LOGIC_LABELS)
+    if not count:
+        return []
+    if count > 1:
+        return ["one '## Logic proof' section is enough"]
+    problems = []
+    for label in LOGIC_LABELS:
+        if len(lines[label]) != 1:
+            problems.append(f"'Logic proof' needs the line '- **{label}:** ...' exactly once: paste what logic_gate.py printed")
+        elif lines[label][0].startswith("<"):
+            problems.append(f"'Logic proof' still has the template's placeholder on the '{label}' line")
+    if problems:
+        return problems
+    run = LOGIC_RUN_RE.match(lines["Run"][0])
+    if not run:
+        return ["the 'Run' line of 'Logic proof' names `logic_gate.py run ...` and the 40-character SHA it ran on"]
+    if "uncommitted changes" in run[2]:
+        problems.append("'Logic proof' comes from a checkout with uncommitted changes: commit, then run the gate again")
+    verdict = VERDICT_RE.match(body.lstrip())
+    if verdict and run[1] != verdict[2]:
+        problems.append("the 'Run' line of 'Logic proof' names another commit than this verdict: run the gate on this head")
+    return problems
+
+
 def lint_comment(kind: str, body: str) -> list[str]:
     if OWNER_ONLY_RE.match(body.lstrip()):
         return ["'Accepted by owner' is written only by the repository owner; an agent never posts it"]
@@ -455,7 +490,7 @@ def lint_comment(kind: str, body: str) -> list[str]:
         problems += lint_sections("pr-comment", body, outcome, kind)
     if kind == "verdict":
         problems += security_problems(body)
-    return problems + lint_signature(body)
+    return problems + logic_problems(body) + lint_signature(body)
 
 
 def lint_branch(branch: str) -> list[str]:
@@ -501,6 +536,9 @@ VERIFIED = "\n\n## Verified\n1. **Scope & Diff:** only `src/orders.py`."
 BLOCKING = "\n\n## Blocking — double cancel\n`src/orders.py:9` cancels twice.\n\n**Smallest fix:** check the status first."
 SECURITY = (f"\n\n## Security\n- **Scan:** `security_scan.py --base origin/main --head {SHA}`: exit 0, no item\n"
             "- **Outbound data:** none added or widened\n- **Risk:** no proven finding\n- **Not checked:** none")
+LOGIC = ("\n\n## Logic proof\n- **Holds:** `PAY-R1` (property, Lean)\n- **Broken:** `PAY-R2`: asked 1 <= 2, expected 0, got 1\n"
+         "- **Not proved:** none\n- **Assumed:** none\n- **Planted faults:** 4 of 4 noticed\n- **Rules changed:** none\n"
+         f"- **Run:** `logic_gate.py run --full` at {SHA}: exit 1, 2 min 41 s; Lean 4.37.1")
 SIGN = "\nCreated: Builder (Developer)\n"
 GOOD_ISSUE = """Lane: backend
 Wave: 1
@@ -817,6 +855,39 @@ def run_cases(folder: Path) -> int:
     own.write_text(FIXTURES["pr-comment"], encoding="utf-8")
     expect("a decision needs no security section", lint_comment("decision", f"Stopped by CTO (Boss). PR #3 at {SHA}."
                                                                 + BLOCKING + GATE + SIGN))
+    # the logic section: never required, its shape checked when it is there, its result never judged
+    with_logic = GOOD_PR.replace(SIGN, LOGIC + "\n" + SIGN)
+    for where, lint in (("pr body", lambda text: lint_pr_body(with_logic.replace(LOGIC, text))),
+                        ("verdict", lambda text: verdict("PASS", VERIFIED, SECURITY, text, GATE)),
+                        ("fail", lambda text: verdict("FAIL", BLOCKING, SECURITY, text, GATE))):
+        expect(f"{where} without a logic section", lint(""))
+        expect(f"{where} with a logic section, a broken rule in it", lint(LOGIC))
+        for label in LOGIC_LABELS:
+            line = next(x for x in LOGIC.splitlines() if x.startswith(f"- **{label}:**"))
+            expect(f"{where}: no {label} line", lint(LOGIC.replace(line, "- other `x`")), f"'- **{label}:** ...' exactly once")
+            expect(f"{where}: {label} twice", lint(LOGIC.replace(line, line + "\n" + line)), "exactly once")
+            expect(f"{where}: {label} unfilled", lint(LOGIC.replace(line, f"- **{label}:** <what `x` says>")), "placeholder")
+        expect(f"{where}: two logic sections", lint(LOGIC + LOGIC), "one '## Logic proof'")
+        expect(f"{where}: another command", lint(LOGIC.replace("logic_gate.py run", "make test")), "names `logic_gate.py run")
+        expect(f"{where}: a short sha", lint(LOGIC.replace(SHA, SHA[:12])), "40-character SHA")
+        expect(f"{where}: not committed", lint(LOGIC.replace(f"{SHA}:", f"{SHA} plus uncommitted changes:")), "uncommitted")
+    expect("a verdict's logic section is of its head", verdict("PASS", VERIFIED, SECURITY, LOGIC.replace(SHA, "b" * 40), GATE),
+           "another commit")
+    expect("a pr body may name an earlier commit", lint_pr_body(with_logic.replace(SHA, "b" * 40)))
+    # and with the built-in templates: a text of before this section, and the same text with it, are clean
+    fixtures = os.environ.pop("AGENT_TEMPLATES")
+    for kind in ("plan", "verdict", "decision", "merge", "fix"):
+        expect(f"built-in templates: {kind} as before", lint_comment(kind, GOOD_COMMENTS[kind]))
+    built_in = GOOD_PR.replace("- `pytest", "- **Unit tests:** `tests/test_cancel.py`\n- **Functional tests:** `tests/test_api.py`\n- `pytest")
+    expect("built-in templates: a pr body as before", lint_pr_body(built_in))
+    expect("built-in templates: a pr body with a logic section", lint_pr_body(built_in.replace(SIGN, LOGIC + "\n" + SIGN)))
+    expect("built-in templates: a verdict with a logic section", verdict("PASS", VERIFIED, SECURITY, LOGIC, GATE))
+    rules = ("### Logic rules\n| Rule ID | Rule | Source | Allowed | Refused | Check | Package |\n|---|---|---|---|---|---|---|\n"
+             "| `PAY-R1` | never above the limit | issue 4 | limit 3: 3 | limit 3: 4 | property, Lean | `API-04a` |\n\n")
+    expect("built-in templates: a plan with rules", plan("### Planned Packages", rules + "### Planned Packages"))
+    expect("a rule names its package", plan("### Planned Packages", rules.replace("`API-04a`", "later") + "### Planned Packages"),
+           "no table row with a package ID")
+    os.environ["AGENT_TEMPLATES"] = fixtures
     expect("gate needs output", plan("```text\nmake verify\n  12 passed\n```", "it passed", "verdict"), "fenced block")
     expect("residual", plan("\n\n## Residual\n- none", "", "merge"), "no '## Residual'")
     for after in ("PASS", "acceptance", "checks"):
