@@ -1133,6 +1133,50 @@ for template in plan epic-plan; do
     || fail "$template template has no Decisions section"
 done
 pass "one rule for asking: linked by the roles and all ten playbooks, written once; plans record decisions"
+# the process texts say only what is true today: each rule below was once broken in them. `planted` proves it still bites
+python3 - "$skills" <<'PY' || fail "process texts"
+import re, sys
+from pathlib import Path
+skills = Path(sys.argv[1]); bad = []
+names = """router bot-orchestration manager planner intake integrator ci-fixer developer reviewer verifier documenter docs-sync
+           project delegate orca-cli write-issue write-comment work-package github changelog build-slot""".split()
+names += sorted(p.name for p in skills.glob("playbook-*"))
+folder = ("In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the "
+          "folder `github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.")
+rules = [  # what a line may not say, why, a line that must be refused
+    (r"\b(CARD|NODE|REVIEW) (DONE|BLOCKED)\b|workflow (node|card)|waits_for|\bplan\.json\b",
+     "belongs to a workflow engine that is gone: report in the agent report format", "NODE DONE <n> card(s) planned"),
+    (r"(?<!-- )\brebase (origin/|--continue)",
+     "a plain rebase makes the human the committer: agent_identity.py git --author ... -- rebase", "`git fetch origin && git rebase origin/main`"),
+    (r"`/orchestration`", "that skill is not installed everywhere: `ORCA skills get orchestration`", "Load the Orca `/orchestration` skill first."),
+    (r"gh run rerun", "never re-run CI until it is green: run it three times locally and report", "one re-run (`gh run rerun --failed`)"),
+    (r"(another|different|other) model family|(small|cheap|strong) model\b", "only the agent table picks the model", "reviewed by the other model family"),
+    (r"`(type|agent|cli):\*`|`no-changelog`", "not a label of the write-issue catalog", "Labels mirror the card: `type:*`, `risk:*`"),
+    (r"\bORCA (worktree (focus|delete)|browser screenshot)\b|\bORCA terminal (send|read|wait)\b(?!.*--terminal )",
+     "not a command of Orca: see `ORCA skills get orca-cli`", "ORCA terminal read --worktree active --lines 200 --json"),
+]
+def problems(line):
+    return [why for pattern, why, _ in rules if re.search(pattern, line)]
+for pattern, why, planted in rules:
+    if why not in problems(planted):
+        bad.append(f"the check misses {planted!r}")
+def lacks_folder(skill_md, pages):
+    return bool(re.search(r"<(this|[a-z-]+) skill>", pages)) and folder not in " ".join(skill_md.split())
+if not lacks_folder("# Skill", "python3 <github skill>/scripts/pr_lint.py") or lacks_folder(folder, "<github skill>/x"):
+    bad.append("the check of the sentence about <name skill> folders does not work")
+for name in names:
+    pages = {p: p.read_text(encoding="utf-8") for p in sorted((skills / name).rglob("*.md"))}
+    if lacks_folder(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
+        bad.append(f"{name}: uses a <name skill> folder but SKILL.md does not say which folder it is")
+    if re.search(r"<[a-z-]+ skill's folder>|\.\./[a-z-]+/scripts/", "\n".join(pages.values())):
+        bad.append(f"{name}: reaches a script by a path that breaks when the folders carry a prefix: use <name skill>/scripts/")
+    for page, text in pages.items():
+        for number, line in enumerate(text.splitlines(), 1):
+            bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line)]
+if bad:
+    raise SystemExit("; ".join(bad[:20]))
+PY
+pass "process texts: no old workflow engine, signed rebases, no re-run CI, no picked model, catalog labels, real Orca commands"
 rule=principles/references/business-rules.md
 for skill in manager reviewer deployment-setup playbook-build playbook-quick playbook-ship playbook-solo playbook-design; do
   grep -qF "](../$rule)" "src/skills/$skill/SKILL.md" || fail "$skill does not link the rule for business rules ($rule)"

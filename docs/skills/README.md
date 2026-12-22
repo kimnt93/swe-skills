@@ -42,7 +42,7 @@ when to use it, what to say, what happens, what you get, and its files.
 | [blast-radius](process.md#blast-radius) | Find what a change could break elsewhere, and prove why it is safe |
 | [bot-orchestration](process.md#bot-orchestration) | Bots delegate to bots and run their own agents; agents report only to their bot |
 | [build-slot](process.md#build-slot) | Limit concurrent heavy builds of any language on a shared machine: @PLUGIN@-build-slot <command> |
-| [changelog](process.md#changelog) | Change logs: a CHANGELOG.md entry in every PR, plus the project's changelog/ directory |
+| [changelog](process.md#changelog) | Change logs: a CHANGELOG.md entry in every PR that changes behaviour, and the release steps |
 | [ci-fixer](process.md#ci-fixer) | CI fixer: reproduce a red check locally, fix the cause in the card's files, never weaken the check |
 | [correct](process.md#correct) | Make a repeated agent mistake impossible with a check, not a sentence |
 | [delegate](process.md#delegate) | One task to one Orca worker, on a row of the team's agent table; check before landing |
@@ -61,7 +61,7 @@ when to use it, what to say, what happens, what you get, and its files.
 | [manager](process.md#manager) | Manager: pick the playbook (build by default), orchestrate only, delegate by role, verify, report |
 | [mobile-build](process.md#mobile-build) | Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH) |
 | [mobile-testing](process.md#mobile-testing) | Test a phone or tablet app as a user: real taps, a video per tap, pass or fail with evidence |
-| [planner](process.md#planner) | Planner: split a goal into PR-sized cards with disjoint files, risks and difficulty, as a JSON plan |
+| [planner](process.md#planner) | Planner: split a goal into PR-sized cards with disjoint files, risk and difficulty, for the plan |
 | [principles](process.md#principles) | 23 engineering principles; the router opens the ones that apply (money-path, idempotency, ...) |
 | [project](process.md#project) | Run a project's docs, GitHub repo setup, backlog and status |
 | [reflect](process.md#reflect) | Turn a long task's lessons into approved skill edits or new checks |
