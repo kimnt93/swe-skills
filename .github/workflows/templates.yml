@@ -1,0 +1,106 @@
+# Weekly, or by hand: each template that a skill ships, copied, resolved to the newest versions its own ranges allow, tested
+# and audited (tests/template_check.py). One job per template. A failure opens one issue, or adds to the open one
+# (tests/template_issue.py). A pull request that changes the check itself runs it too, and only prints the issue.
+name: templates
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/templates.yml
+      - tests/template_check.py
+      - tests/template_issue.py
+      - tests/npm_audit_check.py
+
+permissions:
+  contents: read
+
+# one after the other: two runs at once would open two issues
+concurrency:
+  group: templates-${{ github.event_name == 'pull_request' && github.ref || 'weekly' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      templates: ${{ steps.list.outputs.templates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tests/template_check.py --self-test && python3 tests/template_issue.py --self-test
+      - id: list
+        run: echo "templates=$(python3 tests/template_check.py --list)" >>"$GITHUB_OUTPUT"
+
+  check:
+    needs: list
+    strategy:
+      fail-fast: false
+      matrix:
+        template: ${{ fromJSON(needs.list.outputs.templates) }}
+    name: template (${{ matrix.template.name }}) # template_issue.py reads this name
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: contains(matrix.template.tools, ' node ')
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - if: contains(matrix.template.tools, ' python ')
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - if: contains(matrix.template.tools, ' go ')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - if: contains(matrix.template.tools, ' rust ')
+        name: the newest stable Rust, and cargo-deny
+        env:
+          DENY: cargo-deny-0.22.3-x86_64-unknown-linux-musl
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          rustup update stable && rustup default stable && rustup component add rustfmt clippy
+          curl -fsSLo "$RUNNER_TEMP/deny.tgz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$DENY.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/deny.tgz" | sha256sum --check
+          tar xzf "$RUNNER_TEMP/deny.tgz" -C "$HOME/.cargo/bin" --strip-components=1 "$DENY/cargo-deny"
+      - run: python3 tests/template_check.py "$TEMPLATE" --out "$RUNNER_TEMP/results"
+        env:
+          TEMPLATE: ${{ matrix.template.name }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ matrix.template.name }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+
+  tell:
+    needs: check
+    if: always() && needs.check.result != 'success' && needs.check.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # which jobs of this run failed
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: result-*
+          path: ${{ runner.temp }}/results
+      - run: python3 tests/template_issue.py --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --results "$RUNNER_TEMP/results" $DRY
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
