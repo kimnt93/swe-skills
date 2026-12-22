@@ -118,7 +118,7 @@ A rebase that conflicts is aborted and blocks the issue: its resolution needs a 
 
 ## 4. Confirm, close, remove the worktree
 
-The merge counts only when the command printed `ok merged` and `ok closed`. Then:
+The merge counts only when the command printed `ok merged`, and `ok closed` for the issues its PR `Closes`. Then:
 
 ```bash
 python3 <github skill>/scripts/pr_loop.py can-remove --worktree <path> --pr <n> --repo <owner>/<repo>
@@ -126,9 +126,9 @@ ORCA worktree rm --worktree path:<path>
 ```
 
 Removing the worktree needs no question to anyone ([rule](../reviewer/references/fix-loop.md#remove-your-worktree)).
-Post the `merge` comment ([example](assets/example/merge.md)) with the `Gate` lines the command printed. An issue left open although its PR said `Closes` gets a `close` comment and is
-closed; a `Refs` issue stays open. `can-remove` allows it, or the worktree stays: never `--force` or
-`--delete-branch`. Leave a worktree before removing it. Then take the next issue from the new `main`. When every child
+Post the `merge` comment ([example](assets/example/merge.md)) with the `Gate` lines the command printed. An issue left
+open although its PR said `Closes` gets a `close` comment and is closed; a `Refs` issue stays open. `can-remove` allows it,
+or the worktree stays: never `--force` or `--delete-branch`. Leave a worktree before removing it. Then take the next issue from the new `main`. When every child
 is merged, run the parent's `Done when` on `main`, post a `close` comment and close it.
 
 ## 5. A money path or a blocked issue
