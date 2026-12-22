@@ -15,8 +15,7 @@ Playwright set up.
   a server secret, setting cookies. Business logic stays in the Go service.
 - **Errors:** catch `ApiError` where you fetch and render an error state; add `error.tsx` per segment
   for the unexpected; `not-found.tsx` for 404s.
-- **Env:** server-only values without a prefix; public values `NEXT_PUBLIC_*` (compiled in at build).
 - **`/healthz`** at the root in the api-contract shape (the template's route), on port 3000.
-- **Images and fonts** through `next/image` and `next/font`; no layout shift.
+- **Images and fonts** through `next/image` and `next/font`.
 - **Mutations:** server actions or a route handler that calls the API; revalidate with
   `revalidatePath` / `revalidateTag` after a successful write.
