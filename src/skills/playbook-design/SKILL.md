@@ -1,6 +1,6 @@
 ---
 name: playbook-design
-description: "The design pipeline: the CTO/CEO writes a design card on the design repository and sends it to the designer, who designs by writing it (React + TypeScript + CSS on mock data, every state of every screen at desktop, tablet and mobile widths) and opens the design PR with the screenshots in CI; the owner, or the CEO for them, iterates with the designer on that one design until they accept one version by its commit; a reviewer judges that head and the CTO/CEO merges it; then playbook-build builds the real UI from the merged design. The designer never calls a real API and never merges. Use when a request asks for a design, or for screens or a flow whose look is not settled yet, or names this playbook; to build a UI whose design is settled use playbook-build, the default."
+description: "Design screens, a flow or a design system, or settle a UI's look before it is built: a design PR on mock data, changed with the owner until accepted; to build a UI whose design is settled use playbook-build, the default."
 metadata:
   group: start
   summary: "Design first: a design PR on mock data, iterated with the owner until accepted, then build"
@@ -12,14 +12,6 @@ A request for a design goes in; an **accepted, merged design** comes out, and `p
 it. The design is a running app on mock data in the design repository (the `ui-design`, `mock-data` and
 `design-handoff` skills), never a picture and never product code.
 
-```text
-request ─► CTO/CEO: design card ─► designer: design PR, every state at every width ─► owner looks, answers on the card
-                                        ▲                                                   │ changes
-                                        └──────────── designer: next version, same PR ◄─────┤
-                                                                                            │ accepts version <sha>
-playbook-build ◄─ CTO/CEO merges ◄─ reviewer: PASS at <sha> ◄─ CTO/CEO records the acceptance ◄┘
-```
-
 **One design per request.** The designer makes one design and the owner iterates on it; no variants to pick from.
 **The designer never calls a real API and never merges**: not its design PR, and nothing in a product repository.
 **The look is the owner's call;** the reviewer judges only what a check can prove.
@@ -27,17 +19,8 @@ playbook-build ◄─ CTO/CEO merges ◄─ reviewer: PASS at <sha> ◄─ CTO/C
 Messages and a run: [example](references/example.md). Who may message whom: [bot-orchestration](../bot-orchestration/SKILL.md).
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); this playbook's stops stay.
 
-In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
-`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
-
-## Roles
-
-| Role | Does | Does not |
-|---|---|---|
-| **CTO/CEO** | writes the card, sends it, passes each version to the owner and the answers back, records the acceptance, sends the accepted head to the reviewer, merges on its PASS, starts `playbook-build` | design, judge the look for the owner, review or change the design |
-| **Designer** (the designer bot, else the CTO/CEO's agent on the card's row) | designs in its own worktree of the design repository, opens the design PR, pushes each version, reports each one | call a real API, use real data, make variants, merge, touch a product repository |
-| **Owner** (or the CEO, when the owner leaves the call to them) | looks at each version, says what to change, accepts one version by its SHA | — |
-| **Reviewer** | judges the accepted head: checks, security and outbound data, the head is the accepted one | judge the look, fix the design |
+`@PLUGIN@-work` not found? Run `python3 <github skill>/scripts/work.py` with the same words. `<github skill>` is the folder
+`github` beside this one, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## 1. CTO/CEO: the design card
 
@@ -88,20 +71,21 @@ look and fixes nothing.** A FAIL goes back to the designer; the fix is a new ver
 ## 6. CTO/CEO: merge, then build
 
 **Before the merge**, read and obey the project's [business rules](../principles/references/business-rules.md). Then,
-on the accepted head with the reviewer's PASS:
+with the reviewer's PASS on the accepted head:
 
 ```bash
-python3 <github skill>/scripts/pr_loop.py can-merge --pr <n> --repo <owner>/<repo>   # PASS on this head, not the writer's
-python3 <github skill>/scripts/issue_gate.py pr <n> --repo <owner>/<repo>            # merge rules: allowed
-gh pr checks <n> --repo <owner>/<repo> --required                                    # required checks green
-gh pr view <n> --repo <owner>/<repo> --json headRefOid,mergeable,mergeStateStatus    # not behind, no conflict
-gh pr merge <n> --repo <owner>/<repo> --rebase --match-head-commit <accepted sha> --delete-branch
+@PLUGIN@-work merge <pr> --repo <owner>/<repo> --dry-run     # its 'ok branch' line names the head: it must be <accepted sha>
+@PLUGIN@-work merge <pr> --repo <owner>/<repo>
 ```
 
-`gh pr checks --required` printing `no checks reported` means the repository has **no** checks, not that one failed:
-a design repository without its `verify` check is not ready, so stop and say so. A branch behind `main` goes back to the
-designer: the rebased head is a new version. Confirm the merge, post the [merge comment](assets/example/merge.md) and
-tell the designer `MERGED`; it removes its worktree.
+It merges only when every gate allows it: a PASS on the PR's current head by somebody who did not write it, the merge
+rules, the required checks, not behind `main`, no conflict. It rebases exactly that head, deletes the remote branch and
+confirms the merge. `REFUSED` means no merge, by hand or with `--admin` either. **Another head than the accepted one: do not
+merge**, whatever its verdict.
+
+**A design repository without its `verify` check is not ready:** the `ok checks` line then says `no checks` or
+`none is required here`, so stop and say so. A branch behind `main` goes back to the designer: the rebased head is a new version. After the merge post
+the [merge comment](assets/example/merge.md) and tell the designer `MERGED`; it removes its worktree.
 
 Then start **`playbook-build`** for the real UI: its card names the design repository, the merged commit, the screens
 and states, the data contract and its gaps, and the target platforms; the architect plans the port from the
@@ -118,17 +102,10 @@ and states, the data contract and its gaps, and the target platforms; the archit
 | a PASS at the accepted head | step 6 |
 | the design merged, no build card | step 6, `playbook-build` |
 
-## One good, one bad
-
-- **Good:** one design of the order screens, all 15 states at 3 widths; the owner asks for a calmer list and a
-  bigger total; version 2 changes only those, the browse diff shows which states moved; the owner accepts version 2 by
-  its SHA; the reviewer passes that head; the CTO merges it and sends the build card with the merged commit.
-- **Bad:** three looks to choose from, wired to the staging API, with the screenshots taken on a laptop and one state
-  missing at mobile width; after the acceptance the designer pushes "one small fix" and the merge takes it unseen.
-
 ## Never
 
 - Call a real API, read production data or put real customer data into a design.
+- Judge the look for the owner, as the CTO/CEO or the reviewer. Only an owner who leaves it to the CEO changes that.
 - Make variants for the owner to choose from.
 - Merge as the designer, or push to a product repository.
 - Merge a head the owner did not accept, or change the design after the acceptance without a new one.
