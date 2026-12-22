@@ -33,6 +33,8 @@ import contextlib
 import fcntl
 import fnmatch
 import hashlib
+import io
+import itertools
 import json
 import os
 import platform
@@ -73,6 +75,8 @@ JARS = {  # never TLC's `rolling` tag: its file changes
 JAVA_MIN = 11
 MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
 SLOT = "@PLUGIN@-build-slot"
+SLOT_QUIET = 15  # seconds a build waits for its slot before the gate says so
+BUILDERS = {"cargo", "cmake", "go", "make", "maturin"}  # programs that build a whole project; a linter needs no slot
 SAVED = 500  # cases in the file that a project's own tests read; the seed of `save` is fixed, so saving twice changes nothing
 SAVED_SEED = 1
 SAVED_WIDTH = 1_900  # characters in a line of a saved file: the security scan of a pull request reads no line over 2,000
@@ -633,12 +637,21 @@ def short(text: str, most: int = 260) -> str:
     return text if len(text) <= most else text[: most - 3] + "..."
 
 
+def builds(command) -> bool:
+    """Whether a `compile` command is a compiler that builds a project, also behind `env NAME=value`."""
+    words = command["run"] if isinstance(command, dict) else command
+    if Path(words[0]).name == "env":
+        words = list(itertools.dropwhile(lambda word: word.startswith("-") or "=" in word, words[1:]))
+    return bool(words) and Path(words[0]).name in BUILDERS
+
+
 class Runner:
     """Runs commands in the copy: a time limit each, a few at once, all stopped when the gate stops."""
 
     def __init__(self, copy: Copy) -> None:
         self.copy = copy
         self.turns = threading.BoundedSemaphore(max(2, min(6, (os.cpu_count() or 2) // 2)))
+        self.one_tlc = threading.Lock()  # each takes a core and a gigabyte, and other work runs on this machine
         self.running: set[subprocess.Popen] = set()
         self.slot = shutil.which(SLOT)
         self.count = 0
@@ -682,8 +695,11 @@ class Runner:
     @staticmethod
     def wait(child: subprocess.Popen, limit: int, began: Path | None) -> int | None:
         if began:
-            queued = time.monotonic()
+            queued, said = time.monotonic(), False
             while child.poll() is None and not began.exists() and time.monotonic() - queued < 3600:
+                if not said and time.monotonic() - queued > SLOT_QUIET:
+                    said = True
+                    say(f"waiting for a build slot, other builds run on this machine: `{SLOT} --status` shows them")
                 time.sleep(0.1)
         try:
             return child.wait(limit)
@@ -1344,13 +1360,12 @@ class Gate:
             self.links[link] = answer.result() if answer.result().state != HOLDS else self.against_model(cases)
             self.stale[link] = self.answers_again(cases)
 
-    def lake(self, name: str, *args: str, heavy: bool = False) -> Done:
-        return self.runner.run(name, ["lake", *args], self.m.lean.get("timeout", 900), heavy=heavy,
-                               folder=self.copy.home / self.m.lean["dir"])
+    def lake(self, name: str, *args: str) -> Done:
+        return self.runner.run(name, ["lake", *args], self.m.lean.get("timeout", 900), folder=self.copy.home / self.m.lean["dir"])
 
     def build_lean(self) -> Result:
         say("Lean: build")
-        done = self.lake("lean-build", "build", heavy=True)
+        done = self.lake("lean-build", "build")
         if done.late:
             return out_of_time(done)
         if done.code:
@@ -1430,17 +1445,19 @@ class Gate:
 
     def tlc(self, name: str, model: dict, module: str, config: str, limit: int, *, text: str | None = None,
             workers: int = 1, more: tuple[str, ...] = (), env: dict | None = None) -> Done:
-        """One run of TLC. With `text`, `config` is the name of a configuration written for this run."""
+        """One run of TLC, never two at a time. With `text`, `config` is the name of a configuration written for this run."""
         folder = self.copy.home / model["dir"]
         if text is not None:
             (folder / config).write_text(text, encoding="utf-8")
         states = self.copy.base / "states" / name
         shutil.rmtree(states, ignore_errors=True)
         jars = os.pathsep.join(str(cache() / jar) for jar in JARS)
-        done = self.runner.run(name, ["java", f"-Xmx{2 if workers < 3 else 4}g", "-XX:+UseParallelGC",
-                                      f"-Djava.io.tmpdir={self.copy.base / 'tmp'}", "-cp", jars, "tlc2.TLC",
-                                      "-noGenerateSpecTE", "-workers", str(workers), "-metadir", str(states), *more,
-                                      "-config", config, module], limit, env=env, folder=folder)
+        short_run = ["-XX:TieredStopAtLevel=1"] if workers == 1 else []  # it ends before the better compiler pays off
+        with self.runner.one_tlc:  # outside `run`, so the time limit starts with this TLC and not while it waits
+            done = self.runner.run(name, ["java", "-Xmx1g", "-XX:+UseSerialGC", *short_run,
+                                          f"-Djava.io.tmpdir={self.copy.base / 'tmp'}", "-cp", jars, "tlc2.TLC",
+                                          "-noGenerateSpecTE", "-workers", str(workers), "-metadir", str(states), *more,
+                                          "-config", config, module], limit, env=env, folder=folder)
         shutil.rmtree(states, ignore_errors=True)
         return done
 
@@ -1455,17 +1472,17 @@ class Gate:
         if "tla" in self.kinds:
             chains += [lambda: self.world(model, rules, "small"), lambda: self.each(
                 lambda rule: self.switched_off(model, rule), rules)]
-            if self.args.full:
-                chains.append(lambda: self.world(model, rules, "full"))
         if "runs" in self.kinds:
             chains.append(lambda: self.links.update({f"runs:{model['name']}": self.runs(model)}))
         self.each(lambda chain: chain(), chains)
+        if self.args.full and "tla" in self.kinds:  # the longest one last: only one TLC runs at a time
+            self.world(model, rules, "full")
 
     def world(self, model: dict, rules: list[dict], size: str) -> None:
         """Every rule in one configuration; when something breaks, each rule alone, to see which."""
         say(f"TLA+ {model['name']}: the {size} model")
         limit = model.get("timeout", 600) if size == "small" else model.get("full_timeout", 3600)
-        name, workers = f"tla-{model['name']}-{size}", 2 if size == "small" else max(3, (os.cpu_count() or 2) // 2)
+        name, workers = f"tla-{model['name']}-{size}", 1 if size == "small" else 2
         done = self.tlc(name, model, model["module"], model[size], limit, workers=workers,
                         more=("-coverage", "1") if size == "small" else ())
         found = tlc_state(done)
@@ -1475,7 +1492,7 @@ class Gate:
             def alone(rule: dict) -> Result:
                 own = cfg_for(text, rule["tla"]["properties"], {})
                 return tlc_state(self.tlc(f"{name}-{rule['id']}", model, model["module"], f"gate-{size}-{rule['id']}.cfg",
-                                          limit, text=own, workers=2))
+                                          limit, text=own, workers=workers))
             each = self.each(alone, rules)
             for rule, result in zip(rules, each):
                 self.put([rule], "TLA+", Result(result.state, IN_MODEL + result.text)
@@ -1599,7 +1616,7 @@ class Gate:
         try:
             path.write_text(text.replace(fault["find"], fault["replace"]), encoding="utf-8")
             for command in [] if in_lean else self.m.compile:
-                done = self.runner.run(f"fault-{fault['id']}-compile", command, 900, heavy=True)
+                done = self.runner.run(f"fault-{fault['id']}-compile", command, 900, heavy=builds(command))
                 if done.code != 0:
                     return Result(UNFINISHED, f"not judged: {out_of_time(done).text}") if done.late \
                         else Result(FAILED, f"not a test: it does not compile: {done.tail()}")
@@ -1636,7 +1653,7 @@ class Gate:
             return Result(HOLDS) if now.state == BROKEN else missed if now.state == HOLDS \
                 else Result(FAILED, f"not a test: {now.text}")
         if name == "lean":
-            done = self.lake(f"fault-{fault['id']}-lean", "build", heavy=True)
+            done = self.lake(f"fault-{fault['id']}-lean", "build")
             own = str(Path(fault["file"]).relative_to(self.m.lean["dir"])) if self.m.in_lean(fault["file"]) else "?"
             if done.late:
                 return Result(UNFINISHED, f"not judged: {out_of_time(done).text}")
@@ -1924,9 +1941,14 @@ elif sys.argv[2] == "leanchecker":
 '''
 FAKE_JAVA = r'''#!/usr/bin/env python3
 """Stands in for TLC: a world breaks when its protection is off, a run is fine when it equals the one story."""
-import json, os, pathlib, sys, time
+import fcntl, json, os, pathlib, sys, time
 if sys.argv[1] == "-version":
     sys.exit('openjdk version "17.0.1"') if False else (print('openjdk version "17.0.1"', file=sys.stderr), sys.exit(0))
+alone = open(pathlib.Path(os.environ["TMPDIR"], "tlc"), "w")
+try:
+    fcntl.flock(alone, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    print("Error: a second TLC at the same time"); sys.exit(1)
 config = pathlib.Path(sys.argv[sys.argv.index("-config") + 1]).read_text()
 mode = pathlib.Path("mode.txt").read_text().split()
 if "slow" in mode and "Fence = TRUE" in config:
@@ -2303,6 +2325,19 @@ def the_cases() -> list[Case]:
     ]
 
 
+def waits_aloud() -> list[str]:
+    """What is wrong with the wait for a build slot: it must be said once when it is long, and not at all when it is short."""
+    global SLOT_QUIET
+    before, wrong = SLOT_QUIET, []
+    for SLOT_QUIET, times in ((0.2, 1), (60, 0)):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            Runner.wait(subprocess.Popen(["sleep", "0.6"]), 5, Path("/no slot yet"))
+        if said.getvalue().count("waiting for a build slot") != times:
+            wrong.append(f"a wait of 0.6 s for a slot, quiet for {SLOT_QUIET} s: said {said.getvalue()!r}")
+    SLOT_QUIET = before
+    return wrong
+
+
 def self_test() -> int:
     with tempfile.TemporaryDirectory(prefix="logic-gate-") as folder:
         first = the_cases()[0].play(Path(folder, "first"))
@@ -2332,6 +2367,12 @@ def self_test() -> int:
             ("pytest", "PASSED tests/t.py::pay_r1", "FAILED tests/t.py::pay_r1 - x", "SKIPPED [1] tests/t.py:3: pay_r1")):
         if [test_state(x, style, "pay_r1") for x in (good, bad, f"{good}\n{bad}", other)] != [HOLDS, BROKEN, BROKEN, UNFINISHED]:
             failures.append(f"results of {style} are misread")
+    for command, slot in ((["cargo", "test", "--no-run"], True), (["env", "-i", "GOFLAGS=-p=2", "/usr/bin/go", "vet"], True),
+                          ({"run": ["make", "all"], "dir": "x"}, True), (["uv", "run", "ruff", "check", "go"], False),
+                          (["npx", "tsc"], False), (["env", "A=1"], False)):
+        if builds(command) != slot:
+            failures.append(f"{command}: whether it takes a build slot is misread")
+    failures += waits_aloud()
     answers = ['{"outcome":"many"}'] * 5_000 + ['{"outcome":"rare"}', '{"outcome":"many"}']
     chosen = pick(answers, answers, "outcome", {"many": 1, "rare": 1})
     if len(chosen) != SAVED or 5_000 not in chosen:
