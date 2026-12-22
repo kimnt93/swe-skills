@@ -3,7 +3,7 @@
 **Reproduce first, fix at the root, prove it on the real surface.**
 
 1. **Reproduce** with the cheapest real path, and write it as a failing test (the **tdd** skill):
-   - Go: a table case in `*_test.go`, or an e2e test against the local compose infra (`go test -tags e2e`).
+   - Go: a table case in `*_test.go`, or an e2e test against the local compose infra (`go test -tags integration`).
    - Python: a `pytest` case; for ML, a fixed-seed fixture that shows the wrong output.
    - Rust: a `#[test]` or a `proptest` case.
    - Frontend: a Vitest + Testing Library test, or a Playwright test against the dev server.
