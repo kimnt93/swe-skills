@@ -62,7 +62,7 @@ about nothing would pass.
 3. Write the two adapters and the generator (`assets/example/logic/payout_cases.py`, `payout_adapter.py`). The generator must
    meet each limit exactly and one unit beside it, and reach every outcome; state the least number of each in `outcomes`.
 4. Run `python3 $G run --kind cases` before you prove anything. A difference means the model is wrong, or the code is. They
-   agree: `python3 $G save` writes 1,000 of the cases with the model's answers into the project, and an ordinary test compares the
+   agree: `python3 $G save` writes 500 of the cases with the model's answers into the project, and an ordinary test compares the
    code with them, without Lean ([saved answers](manifest.md#saved-answers-and-runs)).
 5. Prove. Useful without Mathlib: `omega` (whole numbers, `+`, `-`, comparisons, multiplication by a number), `decide` (small
    finite questions), `split` and `rcases` (one case per branch), `simp only [names]`. Multiplying two variables is
