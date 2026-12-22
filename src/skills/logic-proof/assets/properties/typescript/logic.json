@@ -1,0 +1,83 @@
+{
+  "covered": ["src/payout.ts"],
+  "prepare": [{"command": ["npm", "ci", "--no-audit", "--no-fund"], "inputs": ["package-lock.json"]}],
+  "compile": [["npx", "tsc", "-p", "tsconfig.json"]],
+  "tests": [
+    {"command": ["npx", "vitest", "run", "--reporter=tap-flat"], "results": "tap", "only": ["-t", "{test}"], "files": ["tests/payout.rules.test.ts"]}
+  ],
+  "lean": {
+    "dir": "../../example/lean",
+    "modules": ["Payout", "Main"],
+    "statements": ["../../example/lean/Payout/Rule.lean", "../../example/lean/Payout/Spec.lean"]
+  },
+  "cases": [
+    {
+      "name": "payout",
+      "generate": {"run": ["python3", "-m", "logic.payout_cases", "{count}", "{seed}"], "dir": "../../example"},
+      "product": ["node", "src/payout-adapter.ts"],
+      "model": ["../../example/lean/.lake/build/bin/payoutmodel"],
+      "count": 200000,
+      "outcomes": {"paid": 5000, "cut": 5000, "refused": 5000}
+    }
+  ],
+  "rules": [
+    {
+      "id": "PAY-R1",
+      "rule": "A payout is never more than was asked for, than the balance, or than the limit.",
+      "source": "docs/payouts.md, 1.1",
+      "allowed": "asked 500, balance 900, limit 300, lot 100: pays 300",
+      "refused": "the same request: paying 400",
+      "tests": ["PAY-R1"],
+      "lean": {"statement": "Payout.PAY_R1", "theorem": "Payout.pay_r1", "reached": "Payout.pay_r1_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R2",
+      "rule": "Money leaves in whole lots, and never a negative amount.",
+      "source": "docs/payouts.md, 1.2",
+      "allowed": "asked 250, lot 100, enough of everything: pays 200",
+      "refused": "the same request: paying 250",
+      "tests": ["PAY-R2"],
+      "lean": {"statement": "Payout.PAY_R2", "theorem": "Payout.pay_r2", "reached": "Payout.pay_r2_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R3",
+      "rule": "The payout is the largest number of whole lots that R1 allows.",
+      "source": "docs/payouts.md, 1.3",
+      "allowed": "asked 250, lot 100, enough of everything: pays 200",
+      "refused": "the same request: paying 100, or nothing",
+      "tests": ["PAY-R3"],
+      "lean": {"statement": "Payout.PAY_R3", "theorem": "Payout.pay_r3", "reached": "Payout.pay_r3_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R4",
+      "rule": "The outcome is `paid` when all that was asked is paid, `cut` when less is, `refused` when nothing is.",
+      "source": "docs/payouts.md, 1.4",
+      "allowed": "asked 300, pays 300: paid",
+      "refused": "asked 350, pays 300: paid",
+      "tests": ["PAY-R4"],
+      "lean": {"statement": "Payout.PAY_R4", "theorem": "Payout.pay_r4", "reached": "Payout.pay_r4_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R5",
+      "rule": "A request for nothing, or with a lot that is not positive, is refused.",
+      "source": "docs/payouts.md, 1.5",
+      "allowed": "asked 100, lot 1: pays",
+      "refused": "asked 0, or lot 0: refused",
+      "tests": ["PAY-R5"],
+      "lean": {"statement": "Payout.PAY_R5", "theorem": "Payout.pay_r5", "reached": "Payout.pay_r5_reached", "cases": "payout"}
+    }
+  ],
+  "faults": [
+    {
+      "id": "PAY-F1",
+      "file": "src/payout.ts",
+      "find": "[balance, limit].reduce",
+      "replace": "[balance].reduce",
+      "noticed_by": ["PAY-R1", "cases:payout"]
+    },
+    {"id": "PAY-F2", "file": "src/payout.ts", "find": "if (room < lot)", "replace": "if (room <= lot)", "noticed_by": ["PAY-R3", "cases:payout"]},
+    {"id": "PAY-F3", "file": "src/payout.ts", "find": "room - (room % lot)", "replace": "room", "noticed_by": ["PAY-R2", "cases:payout"]},
+    {"id": "PAY-F4", "file": "src/payout.ts", "find": "amount === asked", "replace": "amount === room", "noticed_by": ["PAY-R4", "cases:payout"]},
+    {"id": "PAY-F5", "file": "src/payout.ts", "find": "asked <= 0n || lot <= 0n", "replace": "lot === 0n", "noticed_by": ["PAY-R5", "cases:payout"]}
+  ]
+}

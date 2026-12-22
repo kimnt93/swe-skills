@@ -1,0 +1,171 @@
+{
+  "covered": ["src/*.rs"],
+  "compile": [["cargo", "test", "--no-run"], ["cargo", "build", "--example", "payout_adapter"]],
+  "tests": [
+    {
+      "command": ["cargo", "test", "--test", "payout_rules", "--test", "outbox_rules"],
+      "results": "cargo",
+      "only": ["{test}"],
+      "files": ["tests/payout_rules.rs", "tests/outbox_rules.rs"]
+    }
+  ],
+  "lean": {
+    "dir": "../../example/lean",
+    "modules": ["Payout", "Main"],
+    "statements": ["../../example/lean/Payout/Rule.lean", "../../example/lean/Payout/Spec.lean"]
+  },
+  "cases": [
+    {
+      "name": "payout",
+      "generate": {"run": ["python3", "-m", "logic.payout_cases", "{count}", "{seed}"], "dir": "../../example"},
+      "product": ["cargo", "run", "--quiet", "--example", "payout_adapter"],
+      "model": ["../../example/lean/.lake/build/bin/payoutmodel"],
+      "count": 200000,
+      "outcomes": {"paid": 5000, "cut": 5000, "refused": 5000}
+    }
+  ],
+  "tla": [
+    {
+      "name": "outbox",
+      "dir": "../../example/tla",
+      "module": "OutboxRules",
+      "statements": ["../../example/tla/OutboxRules.tla"],
+      "small": "small.cfg",
+      "full": "full.cfg",
+      "runs": {
+        "record": ["env", "LOGIC_RUNS={out}", "cargo", "test", "--test", "outbox_rules", "record_runs"],
+        "module": "OutboxRun",
+        "config": "run.cfg",
+        "damage": [
+          {"run": "slow_send", "do": "drop", "at": {"event": "expire"}},
+          {"run": "calm", "do": "swap", "at": {"event": "send", "job": 1}},
+          {"run": "slow_send", "do": "change", "at": {"event": "finish", "ok": false}, "set": {"ok": true}},
+          {"run": "dies_after_the_send", "do": "double", "at": {"event": "claim", "job": 1}}
+        ]
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "PAY-R1",
+      "rule": "A payout is never more than was asked for, than the balance, or than the limit.",
+      "source": "docs/payouts.md, 1.1",
+      "allowed": "asked 500, balance 900, limit 300, lot 100: pays 300",
+      "refused": "the same request: paying 400",
+      "tests": ["pay_r1_never_above_asked_balance_or_limit"],
+      "lean": {"statement": "Payout.PAY_R1", "theorem": "Payout.pay_r1", "reached": "Payout.pay_r1_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R2",
+      "rule": "Money leaves in whole lots, and never a negative amount.",
+      "source": "docs/payouts.md, 1.2",
+      "allowed": "asked 250, lot 100, enough of everything: pays 200",
+      "refused": "the same request: paying 250",
+      "tests": ["pay_r2_whole_lots"],
+      "lean": {"statement": "Payout.PAY_R2", "theorem": "Payout.pay_r2", "reached": "Payout.pay_r2_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R3",
+      "rule": "The payout is the largest number of whole lots that R1 allows.",
+      "source": "docs/payouts.md, 1.3",
+      "allowed": "asked 250, lot 100, enough of everything: pays 200",
+      "refused": "the same request: paying 100, or nothing",
+      "tests": ["pay_r3_pays_the_largest_allowed_amount"],
+      "lean": {"statement": "Payout.PAY_R3", "theorem": "Payout.pay_r3", "reached": "Payout.pay_r3_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R4",
+      "rule": "The outcome is `paid` when all that was asked is paid, `cut` when less is, `refused` when nothing is.",
+      "source": "docs/payouts.md, 1.4",
+      "allowed": "asked 300, pays 300: paid",
+      "refused": "asked 350, pays 300: paid",
+      "tests": ["pay_r4_the_outcome_says_what_happened"],
+      "lean": {"statement": "Payout.PAY_R4", "theorem": "Payout.pay_r4", "reached": "Payout.pay_r4_reached", "cases": "payout"}
+    },
+    {
+      "id": "PAY-R5",
+      "rule": "A request for nothing, or with a lot that is not positive, is refused.",
+      "source": "docs/payouts.md, 1.5",
+      "allowed": "asked 100, lot 1: pays",
+      "refused": "asked 0, or lot 0: refused",
+      "tests": ["pay_r5_an_invalid_request_is_refused"],
+      "lean": {"statement": "Payout.PAY_R5", "theorem": "Payout.pay_r5", "reached": "Payout.pay_r5_reached", "cases": "payout"}
+    },
+    {
+      "id": "OUT-R1",
+      "rule": "The customer gets one message per saved job, never two.",
+      "source": "docs/payouts.md, 2.1",
+      "allowed": "a worker dies after the send, the next one sends again: 1 message",
+      "refused": "the same story: 2 messages",
+      "tests": ["out_r1_one_message_per_job"],
+      "tla": {"model": "outbox", "properties": ["OUT_R1"], "off": {"Key": "FALSE"}}
+    },
+    {
+      "id": "OUT-R2",
+      "rule": "Every saved job is sent, even when a worker dies while it has the job.",
+      "source": "docs/payouts.md, 2.2",
+      "allowed": "a worker dies after the claim, the lease of 30 s runs out, another one sends the job",
+      "refused": "the same story: 0 messages",
+      "tests": ["out_r2_every_saved_job_is_sent"],
+      "tla": {"model": "outbox", "properties": ["OUT_R2"], "off": {"Retake": "FALSE"}}
+    },
+    {
+      "id": "OUT-R3",
+      "rule": "A job is marked done only after its message was delivered.",
+      "source": "docs/payouts.md, 2.3",
+      "allowed": "send, then done",
+      "refused": "done, then a crash, 0 messages",
+      "tests": ["out_r3_done_only_after_the_message"],
+      "tla": {"model": "outbox", "properties": ["OUT_R3"], "off": {"SendFirst": "FALSE"}}
+    },
+    {
+      "id": "OUT-R4",
+      "rule": "Only the worker with the latest lease of a job marks it done.",
+      "source": "docs/payouts.md, 2.4",
+      "allowed": "lease 2 is the latest: the worker with lease 2 marks the job done",
+      "refused": "the worker with lease 1 comes back after lease 2 was given: nothing changes",
+      "tests": ["out_r4_only_the_latest_lease_may_finish"],
+      "tla": {"model": "outbox", "properties": ["OUT_R4"], "off": {"Fence": "FALSE"}}
+    }
+  ],
+  "faults": [
+    {
+      "id": "PAY-F1",
+      "file": "src/payout.rs",
+      "find": "asked.min(balance).min(limit)",
+      "replace": "asked.min(balance)",
+      "noticed_by": ["PAY-R1", "cases:payout"]
+    },
+    {"id": "PAY-F2", "file": "src/payout.rs", "find": "if room < lot", "replace": "if room <= lot", "noticed_by": ["PAY-R3", "cases:payout"]},
+    {"id": "PAY-F3", "file": "src/payout.rs", "find": "room - room % lot", "replace": "room", "noticed_by": ["PAY-R2", "cases:payout"]},
+    {
+      "id": "OUT-F1",
+      "file": "src/outbox.rs",
+      "find": "format!(\"job-{}\", job.id)",
+      "replace": "format!(\"job-{}-{}\", job.id, job.token)",
+      "noticed_by": ["OUT-R1", "runs:outbox"]
+    },
+    {
+      "id": "OUT-F2",
+      "file": "src/outbox.rs",
+      "find": "self.done || self.until > now",
+      "replace": "self.done || self.until > 0",
+      "noticed_by": ["OUT-R2"]
+    },
+    {
+      "id": "OUT-F3",
+      "file": "src/outbox.rs",
+      "find": "    ports.send(&format!(\"job-{}\", job.id), &job.body)?;\n    ports.finish(job.id, job.token)?;\n",
+      "replace": "    ports.finish(job.id, job.token)?;\n    ports.send(&format!(\"job-{}\", job.id), &job.body)?;\n",
+      "noticed_by": ["OUT-R3", "runs:outbox"]
+    },
+    {
+      "id": "OUT-F4",
+      "file": "src/outbox.rs",
+      "find": "(token == self.token)",
+      "replace": "(token <= self.token)",
+      "noticed_by": ["OUT-R4", "runs:outbox"]
+    },
+    {"id": "OUT-F5", "file": "src/outbox.rs", "find": "&job.body)?;", "replace": "&job.body).ok();", "noticed_by": ["OUT-R3"]}
+  ]
+}
