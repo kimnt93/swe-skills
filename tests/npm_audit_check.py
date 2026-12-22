@@ -15,8 +15,6 @@ from datetime import date
 BLOCKING = ("high", "critical")
 # (template, advisory): (last day, why it stays)
 KNOWN = {
-    ("design-app", "GHSA-p4f5-76q4-ffq7"): (date(2027, 1, 31), "vite 8.3.5; fixed in 8.3.7: raise the pin of the ui-design template"),
-    ("expo-app", "GHSA-wp8c-jm64-5g84"): (date(2027, 1, 31), "parse5 under jest-environment-jsdom, tests only; fixed in 8.1.1: update the lock file of the mobile-code template"),
     ("expo-app", "GHSA-rwwr-mcmf-whxp"): (date(2027, 3, 31), "plist under expo's build tools (xcode, simple-plist); no fixed release within this Expo SDK"),
 }
 
