@@ -1,6 +1,7 @@
 # Weekly, or by hand: each template that a skill ships, copied, resolved to the newest versions its own ranges allow, tested
 # and audited (tests/template_check.py). One job per template. A failure opens one issue, or adds to the open one
-# (tests/template_issue.py). A pull request that changes the check itself runs it too, and only prints the issue.
+# (tests/template_issue.py). A pull request that changes a template (any file in a skill's assets/) or the check itself runs
+# it too, for all templates, and only prints the issue.
 name: templates
 
 on:
@@ -13,6 +14,7 @@ on:
       - tests/template_check.py
       - tests/template_issue.py
       - tests/npm_audit_check.py
+      - 'src/skills/*/assets/**'
 
 permissions:
   contents: read
