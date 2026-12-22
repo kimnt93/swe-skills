@@ -1,6 +1,6 @@
 # Skills
 
-60 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
+56 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
 `/skill:<skill>` in omp, `swe-<skill>` elsewhere; the entry point is `swe`.
 
 Written by `make docs` from each skill's `metadata.summary`: change it there, not here.
@@ -31,30 +31,26 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 | [bot-orchestration](../src/skills/bot-orchestration/SKILL.md) | Bots delegate to bots and run their own agents; agents report only to their bot |
 | [build-slot](../src/skills/build-slot/SKILL.md) | Limit concurrent heavy builds of any language on a shared machine: swe-build-slot <command> |
 | [changelog](../src/skills/changelog/SKILL.md) | Change logs: a CHANGELOG.md entry in every PR that changes behaviour, and the release steps |
-| [correct](../src/skills/correct/SKILL.md) | Make a repeated agent mistake impossible with a check, not a sentence |
+| [correct](../src/skills/correct/SKILL.md) | Make a repeated mistake impossible, or a task's lesson last, with a check before a sentence |
 | [design-handoff](../src/skills/design-handoff/SKILL.md) | The design PR: every state at 3 widths in CI, a check that fails gaps, notes for porting it |
 | [deslop](../src/skills/deslop/SKILL.md) | Clean a diff before review: debug output, dead code, noisy comments |
 | [developer](../src/skills/developer/SKILL.md) | Developer: one issue in one worktree, test first, the PR opened, kept green and up to date |
 | [docs-sync](../src/skills/docs-sync/SKILL.md) | Docs: bring docs/, README, runbook or ADR in line with the code, every command and path tried |
 | [github](../src/skills/github/SKILL.md) | Branch, commit, PR, issue, review and merge the one way, with a check after each step |
-| [how](../src/skills/how/SKILL.md) | Explain how a part of the codebase works, with file:line evidence |
+| [how](../src/skills/how/SKILL.md) | Explain how code works and why it is like this, with file:line and the history behind it |
 | [interrogate](../src/skills/interrogate/SKILL.md) | Adversarial review where only findings proven by a run survive |
 | [ketchup](../src/skills/ketchup/SKILL.md) | Plain-words catch-up on what changed and what waits on you |
 | [logic-proof](../src/skills/logic-proof/SKILL.md) | State the rules of risky logic, prove them on the real code, report in one section |
 | [mobile-build](../src/skills/mobile-build/SKILL.md) | Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH) |
 | [mobile-testing](../src/skills/mobile-testing/SKILL.md) | Test a phone or tablet app as a user: real taps, a video per tap, pass or fail with evidence |
-| [principles](../src/skills/principles/SKILL.md) | 23 engineering principles; the router opens the ones that apply (money-path, idempotency, ...) |
+| [principles](../src/skills/principles/SKILL.md) | House rules: when to ask, money path, business rules; the other principles on one page |
 | [project](../src/skills/project/SKILL.md) | Run a project's docs, GitHub repo setup, backlog and status |
-| [reflect](../src/skills/reflect/SKILL.md) | Turn a long task's lessons into approved skill edits or new checks |
 | [replay-test](../src/skills/replay-test/SKILL.md) | Prove money-path code on a recorded day, with duplicate and redelivery runs |
 | [reviewer](../src/skills/reviewer/SKILL.md) | Reviewer: one SHA, correctness and security, proven findings; fixes only in build and ship |
 | [security-review](../src/skills/security-review/SKILL.md) | Security check of every PR: proven findings block, and no data leaves unless the issue asks |
 | [tdd](../src/skills/tdd/SKILL.md) | Failing test first, then the smallest change that makes it pass |
-| [verifier](../src/skills/verifier/SKILL.md) | Verifier: run the real app against the feature map, file regressions, list findings; edits nothing |
-| [verify-create](../src/skills/verify-create/SKILL.md) | Give a project make verify and a verify skill that drives it like a user |
-| [verify-maintain](../src/skills/verify-maintain/SKILL.md) | Keep the verify skill and its feature map true as the app changes |
+| [verify-create](../src/skills/verify-create/SKILL.md) | make verify and a skill that drives the app like a user: write them, keep them true, sweep main |
 | [web-testing](../src/skills/web-testing/SKILL.md) | Test a web app as a user: real clicks, screenshots, a video per click, pass or fail with evidence |
-| [why](../src/skills/why/SKILL.md) | Find the history and reasons behind code before changing or removing it |
 | [work-package](../src/skills/work-package/SKILL.md) | Package branch, commits and PR text, and the one linter and label catalog |
 | [write-comment](../src/skills/write-comment/SKILL.md) | Comment on an issue or PR: plan, decision, status, verdict, fix, merge; signed and linted |
 | [write-issue](../src/skills/write-issue/SKILL.md) | Create an issue: kind, catalog labels, priority, difficulty, body sections, signature, lint |
