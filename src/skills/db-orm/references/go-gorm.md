@@ -12,7 +12,7 @@ domain type, implement the same port.
 ## Setup
 
 ```bash
-go get gorm.io/gorm@v1.25.12 gorm.io/driver/postgres@v1.5.11
+go get gorm.io/gorm@v1.25.12 gorm.io/driver/postgres@v1.5.11 golang.org/x/text@v0.39.0   # x/text: GO-2026-5970
 ```
 
 ```go

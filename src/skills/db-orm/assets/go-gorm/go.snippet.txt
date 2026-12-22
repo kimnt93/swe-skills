@@ -1,3 +1,4 @@
-go get gorm.io/gorm@v1.25.12 gorm.io/driver/postgres@v1.5.11
+go get gorm.io/gorm@v1.25.12 gorm.io/driver/postgres@v1.5.11 golang.org/x/text@v0.39.0
+# x/text: the version the driver asks for hangs on some input (GO-2026-5970)
 # tests only (in-memory SQLite, pure Go): go get github.com/glebarez/sqlite github.com/google/uuid
 # other databases: gorm.io/driver/mysql, gorm.io/driver/sqlserver, gorm.io/driver/sqlite
