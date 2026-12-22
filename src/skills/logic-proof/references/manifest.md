@@ -107,9 +107,9 @@ on several lines, still one JSON array.
 | `run --base <ref>` | compares the rules with another commit; default: the merge base with `origin/main`. Nothing to compare with is exit 2: in a repository without that branch name one, such as `--base HEAD` |
 
 A run works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
-planted faults leave no trace. The first line on stderr names the folder with the full output of each step. `prepare`, and a `compile` step
-that calls `cargo`, `cmake`, `go`, `make` or `maturin`, wait for a slot of the `build-slot` skill when it is installed; a longer wait is said
-on stderr. Only one TLC runs at a time. In CI run it nightly, or by hand; it is not a required check.
+planted faults leave no trace. The first line on stderr names the folder with the full output of each step. A `prepare` or `compile` step
+waits for a slot of the `build-slot` skill, when that is installed, only if it builds: it calls `cargo`, `cmake`, `go`, `make` or `maturin`, or an
+input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Only one TLC runs at a time. In CI run it nightly, or by hand; it is not a required check.
 
 ## The report
 
