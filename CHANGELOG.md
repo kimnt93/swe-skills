@@ -34,6 +34,8 @@ them. `make publish` refuses a version without an entry.
   simulator on a Mac over SSH.
 - **Design by writing it:** `ui-design`, `mock-data` and `design-handoff`: a running app on mock data, every state at
   three widths.
+- **`swe-work start`, `submit`, `merge` and `delegate`:** one command per job. It prints each gate, and writes nothing
+  after a refusal. A solo merge is checked by it too (`merge <pr> --self --head <sha>`).
 - **`swe-build-slot`** limits how many heavy builds run at once on a shared machine.
 - Agents decide what can be undone and ask only about the rest. Your own business rules, such as a blocked merge window,
   stand in your project's `AGENTS.md`.
@@ -51,6 +53,12 @@ them. `make publish` refuses a version without an entry.
 - `mobile-build` finds the build queue also where the skill folders carry a prefix, and says how a simulator app is
   signed.
 - `mobile_test.py --self-test` passes on a machine without `ffmpeg` and says what it did not check.
-- The README has one line to paste into an agent that installs the skills. The documentation says each thing once:
+- One lint checks a pull request in every script, its issue's owned files included (`pr_lint.py --issue <n>`). Both
+  branch forms are accepted, and an error is one line with the right call.
+- `pr_loop.py can-remove` lets go of a clean worktree whose commits are on `main`, though its branch was never pushed.
+- An agent installs, updates and removes the skills from one file, `INSTALL.md`; `install.sh` is gone. A build that fails
+  leaves the old one in place, `swe-cli update` stops at the first step that fails, and removing the skills keeps a skill of
+  your own.
+- The documentation says each thing once:
   `docs/skills.md` lists every skill in a line; the pages that retold the skills are gone.
 - The plugin's home page is this repository.
