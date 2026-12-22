@@ -11,7 +11,7 @@ The body ends with `Created: <agent name>`.
 
 ## Before any work
 
-An agent starts work on an issue (a worktree, a branch, code) only when this allows it:
+An agent starts work on an issue (a worktree, a branch, code) only when this allows it (`@PLUGIN@-work start` asks it too):
 
 ```bash
 python3 <github skill>/scripts/issue_gate.py issue <number> --repo <owner>/<repo>   # 'implementation: allowed'
