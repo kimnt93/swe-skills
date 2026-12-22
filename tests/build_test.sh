@@ -83,14 +83,17 @@ cp -r dist/qa "$tmp/broken"
 printf '\nUse the **arena** skill and `AskQuestion`. See the **nope** principle and [x](missing.md).\n' \
   >>"$tmp/broken/skills/tdd/SKILL.md"
 sed -i 's/^metadata:$/disable-model-invocation: true\nmetadata:/' "$tmp/broken/skills/how/SKILL.md"
+long="$(printf 'x%.0s' {1..221})"
+sed -i "s/^description: .*/description: $long/" "$tmp/broken/skills/deslop/SKILL.md" "$tmp/broken/skills/delegate/SKILL.md"
 out="$(python3 "$tmp/broken/scripts/validate_skills.py" || true)"
 for expected in "disable-model-invocation stops the router" "**arena** skill is not in this stack" "tool- or repository-specific term" "**nope** principle is no page" "broken link missing.md"; do
   grep -qF "$expected" <<<"$out" || fail "validator missed: $expected"
 done
+[ "$(grep -c 'description is 221 characters (max 220)' <<<"$out")" = 1 ] || fail "validator: a description over 220 characters is refused, except in LONG"
 sed -i '/^  summary:/d' "$tmp/broken/skills/how/SKILL.md"
 out="$(python3 "$tmp/broken/scripts/validate_skills.py" || true)"
 grep -qF "metadata.summary is required" <<<"$out" || fail "validator missed a missing summary"
-pass "validator: dangling skill, non-portable term, dangling principle, broken link"
+pass "validator: dangling skill, non-portable term, dangling principle, broken link, long description"
 
 # 5. optional: Claude Code loads the built plugin and /<name> answers with the stack index
 if [ "${1:-}" = "--claude" ]; then

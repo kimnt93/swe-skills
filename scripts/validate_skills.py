@@ -6,7 +6,7 @@
 Checks per skills/<name>/SKILL.md:
   * frontmatter has `name` and `description`; `name` equals the directory name and matches ^[a-z0-9]+(-[a-z0-9]+)*$
     (1-64 chars: the Agent Skills / OpenCode / Codex rule, so no colon in the file: namespacing is added at install time)
-  * description is 1-1024 characters (the OpenCode and Codex limit)
+  * description is 1-220 characters (a harness cuts a long one off); the few in LONG go up to 1024 (the OpenCode and Codex limit)
   * relative markdown links in every .md file of the skill (and `../other-skill/...`) resolve
   * every `references/*.md` file is linked from the skill's SKILL.md (the router)
   * every path that says it is in a skill exists: `references/x.md`, `<github skill>/scripts/x.py`, `skills/x/...`, in the
@@ -75,6 +75,8 @@ BUILTIN_AGENTS = {"scout"}  # a harness's own read-only agent, named in the harn
 # in a description the names stand without backticks: "for a web app in a browser use web-testing"
 SEND_TO = re.compile(r"\bfor\b[^.;:]*?\buse ([a-z0-9]+(?:-[a-z0-9]+)*)(?=[.;,\"]|$)")
 PLAYBOOK = re.compile(r"(?<![\w/-])playbook-[a-z]+(?:-[a-z]+)*(?![\w*-])")
+# measured: agents find these two skills more often with their longer description than with one of 220 characters
+LONG = {"api-cli-testing", "delegate"}
 # names that once were skills, for the places where nothing else says that a skill is meant. Add a skill's name here
 # when you remove or rename it (names with a hyphen only: `planner` is also a role)
 RETIRED = {"py-data", "benchmark-checklist", "data-realtime-metrics", "formal-verify", "verify-maintain", "ci-fixer"}
@@ -225,8 +227,8 @@ def main() -> int:
         description = meta.get("description", "")
         if not description:
             errors.append(f"{where}: description is required")
-        elif len(description) > 1024:
-            errors.append(f"{where}: description is {len(description)} characters (max 1024)")
+        elif len(description) > (limit := 1024 if name in LONG else 220):
+            errors.append(f"{where}: description is {len(description)} characters (max {limit})")
         text = skill_md.read_text(encoding="utf-8")
         for doc in sorted(directory.rglob("*.md")):
             for target in LINK_RE.findall(doc.read_text(encoding="utf-8")):
