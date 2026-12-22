@@ -103,7 +103,7 @@ CHECKS = {"env-order": env_order, "copies": copies, "git-pin": git_pin, "verifie
 def self_test() -> int:
     clean = read_all(SKILLS)
     tracing, ts = PY.format("tracing", "service_tracing"), "service-logging/assets/templates/typescript/serviceLogging.ts"
-    page, docs = "py-code/references/readable-code.md", "go-code/assets/template/internal/interfaces/httpapi/docs.go"
+    page, docs = "py-code/references/stack.md", "go-code/assets/template/internal/interfaces/httpapi/docs.go"
     planted = [
         ("env-order", tracing, '_env("DEVELOPMENT_ENVIRONMENT")', '_env("DEPLOYMENT_ENVIRONMENT")'),
         ("env-order", ts, "env.ENV_NAME || env.RUN_ENV", "env.RUN_ENV || env.ENV_NAME"),

@@ -1,52 +1,31 @@
 # Python + Kafka (confluent-kafka)
 
-*Verified on 2026-11-02 with: confluent-kafka 2.15 and Apache Kafka 4.1 in the scaffold template (live publish/consume test, ruff clean).*
-
-Reference: `assets/template/src/service/messaging/kafka.py`, `assets/template/src/service/settings/`, `assets/env/kafka.env.example` (tested in the scaffold template). PEP 8 style (79 columns).
-
-## Environment (load from env)
-
-```bash
-# assets/env/kafka.env.example
-KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092  KAFKA_SECURITY_PROTOCOL=PLAINTEXT  KAFKA_CONSUMER_GROUP=example-service-local
-KAFKA_SASL_MECHANISM=SCRAM-SHA-256  KAFKA_SASL_USERNAME=
-KAFKA_SASL_PASSWORD=     # SECRET, required only for SASL_*: no default, never committed; Swarm: KAFKA_SASL_PASSWORD_FILE
-```
-
-```python
-from service.settings import KafkaSettings         # assets/template/src/service/settings/kafka.py (+ _base.py)
-
-settings = KafkaSettings()      # SASL_* without username+password fails by name; kafka_client_config() builds the librdkafka dict
-```
+Reference: `assets/template/src/service/messaging/kafka.py`. Variables: `assets/env/kafka.env.example`, read by
+`KafkaSettings` in `assets/template/src/service/settings/kafka.py`; `SASL_*` without a user name and password fails by
+name, and `kafka_client_config()` builds the librdkafka dict.
 
 ## Producer
 
-- `Producer({**settings.kafka_client_config(), "enable.idempotence": True, "acks": "all", "linger.ms": 5, "compression.type": "lz4"})`:
-  retries cannot duplicate or lose.
-- confluent-kafka is **synchronous**: poll on a background thread and resolve an `asyncio.Future` from the delivery callback
-  (`call_soon_threadsafe`), so `await publish(...)` returns only when the broker acknowledged. Never call `produce` and ignore delivery.
-- Shutdown: `flush(timeout)` then stop the poll thread. Keys decide ordering (same key, same partition); say which you use.
-- Forward raw `bytes`; encode your own events with `msgspec.json.encode(Struct)`. Put `traceparent`/`origin` in headers, not payloads.
-- Topic names follow the project convention (for example `{RUN_ENV}.{service}.{stage}`); create topics (with the intended partition count)
-  **before** the service starts.
+- `Producer({**settings.kafka_client_config(), "enable.idempotence": True, "acks": "all", "linger.ms": 5,
+  "compression.type": "lz4"})`.
+- confluent-kafka is **synchronous**: poll on a background thread and resolve an `asyncio.Future` from the delivery
+  callback (`call_soon_threadsafe`), so that `await publish(...)` returns only when the broker acknowledged. Never
+  call `produce` and ignore delivery.
+- Shutdown: `flush(timeout)`, then stop the poll thread. The key decides the order; say which key you use.
+- Your own events: `msgspec.json.encode(Struct)`. `traceparent` and `origin` go in headers, not in the payload.
+- Topic names follow the project's convention (such as `{RUN_ENV}.{service}.{stage}`).
 
 ## Consumer
 
-- `enable.auto.commit=False`; commit **after** the handler succeeds; handlers are idempotent (`ON CONFLICT`), because a crash re-delivers.
-- `consumer.poll` blocks: run it in an executor (`loop.run_in_executor`) so the event loop stays free; stop on an `asyncio.Event`;
-  `consumer.close()` in `finally` so the group is left cleanly.
-- Decode with a reused `msgspec.json.Decoder(Type)` (typed, validated, no dict round trip).
-- **Create the topic first:** a subscription to a missing topic is not noticed until the next metadata refresh (5 minutes by default).
-- Poison messages: after N attempts publish to `<topic>.dlq` with the error type and origin headers, commit, alert via metrics
-  (OpenTelemetry; for a Pathway job the `data-pathway` contract).
-- One consumer group per logical consumer (`KAFKA_CONSUMER_GROUP`, include the plane); scale by partitions.
+- `enable.auto.commit=False`: commit **after** the handler succeeds. A crash delivers again, so handlers are
+  idempotent (`ON CONFLICT`).
+- `consumer.poll` blocks: run it in an executor, stop on an `asyncio.Event`, and `consumer.close()` in `finally`.
+- Decode with a reused `msgspec.json.Decoder(Type)`.
+- **Create the topic first**, with its partition count: a subscription to a missing topic is not noticed until the
+  next metadata refresh (5 minutes by default).
+- A poison message goes to `<topic>.dlq` after N attempts, with the error type and origin in headers; then commit and
+  raise an alert through a metric.
+- One group per logical consumer (`KAFKA_CONSUMER_GROUP`, with the plane in its name). Scale by partitions.
 
-## Operations
-
-A single-node broker needs seconds after start: gate with `scripts/health.sh --wait kafka` (also in integration tests). The wheel bundles
-librdkafka (no system packages needed on glibc images).
-
-## Example usage
-
-- “Write a consumer process that upserts events into Postgres with at-least-once delivery.”
-- “Publish order events with the trace context in headers.”
+A fresh single-node broker needs seconds: gate with `scripts/health.sh --wait kafka`, in integration tests too. The
+wheel bundles librdkafka, so a glibc image needs no system package.

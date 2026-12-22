@@ -1,13 +1,11 @@
 # Python data and speed
 
-*Verified on 2026-11-02 with: Benchmarks in scripts/bench.py measured on Python 3.12 with msgspec 0.22, orjson 3.12, ciso8601 2.3, pandas 3.0, polars 2.0 (the calls used exist in 1.44 too).*
+Choose the library from the job, then **measure on the target machine** (`python3 scripts/bench.py`). Measured on
+Python 3.12 with one tick of about 250 bytes, median:
 
-Choose the library from the job, then **measure on the target machine** (`python3 scripts/bench.py`). Measured here
-(single tick of ~250 bytes, median):
-
-| Job | Result (x = slower than fastest) |
+| Job | Result (x = slower than the fastest) |
 |---|---|
-| decode JSON to typed object | `msgspec` Struct 0.95 us (1.0x) · `orjson` dict 1.06 us (1.1x) · stdlib `json` 4.3 us (4.5x) |
+| decode JSON to a typed object | `msgspec` Struct 0.95 us (1.0x) · `orjson` dict 1.06 us (1.1x) · stdlib `json` 4.3 us (4.5x) |
 | encode JSON | `orjson` 0.41 us (1.0x) · `msgspec` 0.67 us (1.6x) · stdlib 5.1 us (12x) |
 | parse `2026-10-07T03:14:15.926Z` | `ciso8601` 0.14 us (1.0x) · `datetime.fromisoformat` 0.23 us (1.6x) · `dateutil` 6.4 us (45x) · `strptime` 6.5 us (46x) |
 | group-by over 2M rows x 500 keys | polars lazy 11 ms (1.0x) · polars eager 32 ms (2.9x) · pandas 160 ms (14x) |
@@ -15,50 +13,36 @@ Choose the library from the job, then **measure on the target machine** (`python
 
 ## JSON and messages
 
-- **Messages you own the schema of** (Kafka, queues, files): `msgspec.Struct` with a reused `msgspec.json.Decoder(T)`.
-  Validates types while decoding, no intermediate dict. `frozen=True`, `omit_defaults=True` for compact output;
-  `array_like=True` for positional wire formats; `tag=` unions for message families. MessagePack:
-  `msgspec.msgpack`.
-- **Dict-shaped or unknown JSON, HTTP responses:** `orjson.loads/dumps` (bytes in, bytes out; native `datetime`, `UUID`,
-  dataclasses; `OPT_SERIALIZE_NUMPY`, `OPT_NAIVE_UTC`; a `default=` hook for the rest).
-- **API edges and settings:** `msgspec` as well (`Struct` + `Meta` constraints, `msgspec.convert(data, T)` for a decoded dict,
-  `strict=False` for text from the environment). **Never pydantic**: it is slower (2-4x) and pulls FastAPI-style coupling in.
-- **Forward, do not parse:** a frame you only relay stays `bytes` (hash it, publish it). Read a few fields from a big
-  document with a targeted decode (a `Struct` with only those fields, ignoring the rest), not a full tree.
-- Never `json.loads(json.dumps(x))` to copy; never build JSON by string concatenation.
+- **You own the schema** (Kafka, queues, files): a `msgspec.Struct` and one reused `msgspec.json.Decoder(T)`.
+  `frozen=True`, `omit_defaults=True` for compact output, `array_like=True` for positional formats, `tag=` for
+  families of messages, `msgspec.msgpack` for MessagePack.
+- **Dict-shaped or unknown JSON:** `orjson` (`OPT_SERIALIZE_NUMPY`, `OPT_NAIVE_UTC`, a `default=` hook for the rest).
+- **API edges and settings:** `msgspec` too: `msgspec.convert(data, T)` for a decoded dict, `strict=False` for text
+  from the environment.
+- **Forward, do not parse:** a frame you only relay stays `bytes`. A few fields of a big document: a `Struct` with
+  only those fields.
 
 ## Timestamps
 
-- Timezone-aware UTC end to end; parse once at the edge, keep `datetime`/integer ns inside, format once at the edge.
-- Hot loops: `ciso8601.parse_datetime`. Elsewhere `datetime.fromisoformat` (3.11+ handles `Z`) is enough: the gap is 1.6x, not
-  45x. Never `strptime`/`dateutil` per row.
-- Prefer integer epoch (ms/ns) on the wire between your own services; document the unit in the field name (`ts_ns`).
-- In polars use `pl.Datetime("ns", "UTC")`; convert with `str.to_datetime`/`dt.convert_time_zone`, not Python callbacks.
-- Times a source gives in its own local zone are converted to UTC at the boundary with a documented rule.
+- UTC-aware from edge to edge: parse once on the way in, format once on the way out. A source's local time is
+  converted at the boundary, by a documented rule.
+- `ciso8601.parse_datetime` in hot loops; `datetime.fromisoformat` elsewhere is enough.
+- Between your own services prefer an integer epoch, with the unit in the field name (`ts_ns`).
+- In polars: `pl.Datetime("ns", "UTC")`, `str.to_datetime` and `dt.convert_time_zone`, no Python callback.
 
-## Tables and time series: polars, not pandas
+## Tables: polars
 
-- **Expressions, not loops:** `df.with_columns((pl.col("price") * pl.col("volume")).alias("value"))`; no `map_elements`/`apply`
-  on a hot path; no `iter_rows` for transforms.
-- **Lazy first:** `pl.scan_parquet(path).filter(...).group_by(...).agg(...).collect()` so predicates and projections push down;
-  `collect(engine="streaming")` for data larger than RAM; `collect()` once, at the end.
-- **Types:** explicit dtypes (`pl.Int64`, `pl.Float64`, `pl.Categorical` for repeated strings), UTC datetimes, `null` for
-  missing (never `0`/`NaN` as a sentinel unless the contract says so).
-- **Joins on time:** `join_asof` (backward, `by=` key) for point-in-time correctness; never forward-fill into the past.
-- **Storage/interchange:** Parquet (zstd) and Arrow IPC; `df.to_arrow()` / `pl.from_arrow` are zero-copy; `to_numpy()` for
-  numeric kernels; `to_pandas()` only at a third-party boundary that demands it.
-- **pandas -> polars map:** `groupby().agg` -> `group_by().agg`; `df[col] = ...` -> `with_columns`; `merge` -> `join`;
-  `merge_asof` -> `join_asof`; `apply(axis=1)` -> an expression; `.loc` filter -> `filter`; `pd.to_datetime` -> `str.to_datetime`.
-- Pin polars exactly; re-run the tests on upgrade.
+- Lazy first: `pl.scan_parquet(path).filter(...).group_by(...).agg(...).collect()`, one `collect()` at the end,
+  `collect(engine="streaming")` for data larger than memory.
+- Expressions only: no `map_elements` or `iter_rows` on a hot path.
+- Explicit dtypes, UTC datetimes, `null` for missing (never `0` or `NaN` as a marker unless the contract says so).
+- Point-in-time joins: `join_asof`, backward, with `by=`. Never fill forward into the past.
+- Parquet (zstd) and Arrow IPC for storage; `to_pandas()` only where a third-party library demands it.
+- From pandas: `groupby().agg` is `group_by().agg`, `df[col] = ...` is `with_columns`, `merge` is `join`, `merge_asof` is
+  `join_asof`, `apply(axis=1)` is an expression, `pd.to_datetime` is `str.to_datetime`.
+- Pin polars exactly in the project and rerun the tests on an upgrade.
 
-## Other speed levers
+## Other levers
 
-- Hash with `blake3` (content digests) or `xxhash` (non-cryptographic); compress with `zstandard` (storage) or `lz4` (wire).
-- `uvloop` is installed by `uvicorn[standard]`; keep the event loop free of blocking calls.
-- Use `__slots__`/`dataclass(slots=True)` for many small objects; generators for streams; `functools.lru_cache` for pure lookups.
-- Profile before tuning: `python -X importtime`, `cProfile`/`py-spy`, `scripts/bench.py`-style micro-benchmarks with medians.
-
-## Example usage
-
-- “Replace the pandas aggregation in this job with polars and show the speed-up.”
-- “Make this Kafka consumer decode faster.” (msgspec Struct decoder, no dict round trip)
+`blake3` for content digests, `xxhash` for non-cryptographic hashes, `zstandard` for storage, `lz4` on the wire.
+Profile before you tune (`py-spy`, `cProfile`, `python -X importtime`), and report medians.
