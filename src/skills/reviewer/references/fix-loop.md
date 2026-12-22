@@ -15,7 +15,7 @@ review head ─► no finding ────────────────�
 
 All must hold; if one does not, change nothing and report it:
 
-- `issue_gate.py pr <n> --repo <owner>/<repo>` (the `github` skill) allows it. Never fix work for an issue that is done,
+- `python3 <github skill>/scripts/issue_gate.py pr <n> --repo <owner>/<repo>` allows it. Never fix work for an issue that is done,
   not planned, duplicate or not approved.
 - You wrote none of the pull request.
 - Its code is [safe to run](../SKILL.md#before-you-run-anything-from-it), so it is on a branch of this repository.
@@ -37,9 +37,10 @@ ORCA worktree create --repo <repo> --name review-pr-<n> --branch review/pr-<n> -
    again on the new head.
 3. **No finding:** post the PASS ([below](#the-pass)).
 4. **Findings, rounds left:** post `Verdict: FAIL at <sha>. Round <k> of 3.` **before** you change anything, with every
-   finding you have. Check it first: `pr_loop.py decide --pr <n> --repo <owner>/<repo> --body-file verdict.md`.
+   finding you have. Check it first:
+   `python3 <github skill>/scripts/pr_loop.py decide --pr <n> --repo <owner>/<repo> --body-file verdict.md`.
 5. Fix: a failing test first when there is code, then the smallest change. Commit under your name
-   (`agent_identity.py git --author "<you>" -- commit ...`), run the issue's `Done when` on that commit, then
+   (`python3 <github skill>/scripts/agent_identity.py git --author "<you>" -- commit ...`), run the issue's `Done when` on that commit, then
    `git push origin HEAD:<pr branch>`.
 6. Post the `fix` comment (`Fixed in <sha>:`, one line per finding, `New head:`) and go to 1.
 
@@ -65,8 +66,8 @@ the branch while you work.
 
 `python3 <github skill>/scripts/agent_identity.py git --author "<you>" -- rebase origin/main`, then
 `git push --force-with-lease=<pr branch>:<old head> origin HEAD:<pr branch>`. Allowed only because the branch was handed
-to you. A rebase keeps each commit's author. It is not a round, and **the new head needs a new verdict**. A conflict
-follows the `integrator` skill; one outside the owned files is a stop.
+to you. A rebase keeps each commit's author. It is not a round, and **the new head needs a new verdict**. Resolve a
+conflict as [developer](../../developer/SKILL.md#keep-it-mergeable) says; one outside the owned files is a stop.
 
 ## The PASS
 
@@ -101,7 +102,8 @@ python3 <github skill>/scripts/pr_loop.py can-remove --worktree <path> --pr <n> 
 ORCA worktree rm --worktree path:<path>
 ```
 
-Allowed: remove it at once. Refused: keep it, fix the reason (push what is missing), check again. Never `--force` or
+Allowed: remove it at once; ignored files (build output, local settings) go with it, so copy out first what you still
+need. Refused: keep it, fix the reason (push what is missing), check again. Never `--force` or
 `--delete-branch`. A worker running inside the worktree reports first and removes it as its last command. A check
 directory (`git worktree remove <check dir>`) is removed the same way, without a question. Another agent's worktree is
 not covered: leave it.
