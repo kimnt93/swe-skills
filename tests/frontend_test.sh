@@ -90,6 +90,8 @@ if [ "$docker" = yes ]; then
   cp "$templates/Dockerfile.nextjs" "$tmp/nextjs/Dockerfile"
   cp "$templates/Dockerfile.vite" "$tmp/vite-react/Dockerfile"
   cp "$templates/nginx.spa.conf" "$tmp/vite-react/"
+  # as a machine with umask 077 checks them out: the image must still be able to read them
+  chmod -R go-rwx "$tmp/nextjs/public" "$tmp/vite-react/public" "$tmp/vite-react/nginx.spa.conf"
   for app in nextjs vite-react; do
     printf 'node_modules\n.next\ndist\n' >"$tmp/$app/.dockerignore"
     docker build -q -t "frontend-test-$app" "$tmp/$app" >"$tmp/$app.docker.log" 2>&1 || { tail -30 "$tmp/$app.docker.log"; fail "$app: docker build"; }
@@ -100,6 +102,8 @@ if [ "$docker" = yes ]; then
       if curl -fsS "http://127.0.0.1:$port/healthz" >"$tmp/$app.healthz" 2>/dev/null; then ok=yes; break; fi
       sleep 1
     done
+    curl -fsS "http://127.0.0.1:$port/robots.txt" >/dev/null || ok="no: /robots.txt is not readable"
+    [ "$ok" = yes ] || docker logs "$id" 2>&1 | tail -5
     docker rm -f "$id" >/dev/null
     [ "$ok" = yes ] && grep -q '"status":"ok"' "$tmp/$app.healthz" || fail "$app: container /healthz"
     pass "$app: docker image builds and answers /healthz on 3000"
