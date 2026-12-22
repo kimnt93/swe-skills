@@ -30,6 +30,8 @@ So **the SDK decides**, not `npm view`: a newer `react-native` or `react` on npm
 - **ESLint 9, not 10:** `eslint-config-expo` loads `eslint-plugin-react`, which does not run on ESLint 10 yet. Move to 10
   when it does (the web templates already use it). The import resolver plugin cannot load next to TypeScript 6, so its
   resolution rules are off: `tsc` already fails an import that does not resolve.
+- **`overrides` in `package.json`** lifts `parse5`, which only the tests' `jsdom` uses, over a known denial of service: `jsdom`
+  still asks for the line before the fix. Take it out when `npm audit` is clean without it.
 - **Upgrade one SDK at a time,** one PR: `npx expo install expo@<next>`, then `npx expo install --fix`, `npx expo-doctor`,
   the template's checks, and a device run. Read the SDK's changelog for removed APIs first.
 

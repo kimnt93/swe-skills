@@ -42,6 +42,7 @@
     "typescript-eslint": "8.75.0"
   },
   "overrides": {
+    "parse5": "8.1.1",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0"
   },
