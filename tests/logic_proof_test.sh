@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# logic_proof_test: the logic-proof skill. Always: the gate's own self-test, every manifest, the text of its report in a
+# pull request and a verdict, the pages that lead to the skill, the merge rules left alone. With Lean and TLC in the cache
+# (logic_gate.py setup) also the real thing: the example holds with every planted fault noticed, broken copies are refused.
+#
+#   tests/logic_proof_test.sh                            part of make test; one SKIP line when the tools are missing
+#   LOGIC_TOOLS_REQUIRED=1 tests/logic_proof_test.sh     missing tools are a failure
+#   LOGIC_TOOLS=<dir> tests/logic_proof_test.sh          the cache to use
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+skills="$root/src/skills"
+skill="$skills/logic-proof"
+gate="$skill/scripts/logic_gate.py"
+lint="$skills/work-package/scripts/package_lint.py"
+base="${XDG_CACHE_HOME:-$HOME/.cache}"
+mkdir -p "$base"
+tmp="$(mktemp -d "$base/logic-proof-test.XXXXXX")" # on disk: /tmp may be memory, and this holds build output
+trap 'rm -rf "$tmp"' EXIT
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1"; exit 1; }
+export PYTHONDONTWRITEBYTECODE=1
+unset AGENT_NAME AGENT_TEMPLATES
+
+# 1. every safeguard refuses what it must (stand-ins for Lean and TLC), and every shipped manifest is sound
+python3 "$gate" --self-test >"$tmp/self.txt" 2>&1 || { cat "$tmp/self.txt"; fail "the gate's self-test"; }
+pass "$(tail -1 "$tmp/self.txt")"
+for manifest in "$skill"/assets/example/logic.json "$skill"/assets/properties/*/logic.json; do
+  python3 "$gate" check --manifest "$manifest" >"$tmp/check.txt" 2>&1 || { cat "$tmp/check.txt"; fail "${manifest#"$skill"/}"; }
+done
+pass "every shipped manifest is sound"
+
+# 2. every page that must lead to the skill still does
+while read -r page; do
+  [ -z "$page" ] || grep -q 'logic-proof' "$root/$page" || fail "$page no longer leads to the logic-proof skill"
+done <<'PAGES'
+STACK.md
+docs/usage.md
+docs/skills/README.md
+docs/skills/process.md
+src/skills/router/SKILL.md
+src/skills/developer/SKILL.md
+src/skills/tdd/SKILL.md
+src/skills/reviewer/SKILL.md
+src/skills/architect/SKILL.md
+src/skills/planner/SKILL.md
+src/skills/interrogate/SKILL.md
+src/skills/verify-create/SKILL.md
+src/skills/replay-test/SKILL.md
+src/skills/go-code/SKILL.md
+src/skills/go-code/references/test.md
+src/skills/py-code/SKILL.md
+src/skills/py-code/references/test.md
+src/skills/rust-code/SKILL.md
+src/skills/rust-code/references/test.md
+src/skills/ts-code/SKILL.md
+src/skills/ts-code/references/testing.md
+src/skills/mobile-code/SKILL.md
+src/skills/mobile-code/references/testing.md
+src/skills/data-pathway/SKILL.md
+src/skills/data-dagster/SKILL.md
+src/skills/data-dagster/references/testing.md
+src/skills/playbook-plan/SKILL.md
+src/skills/playbook-build/SKILL.md
+src/skills/playbook-ship/SKILL.md
+src/skills/playbook-quick/SKILL.md
+src/skills/playbook-solo/SKILL.md
+src/skills/principles/references/money-path.md
+src/skills/principles/references/make-operations-idempotent.md
+src/skills/principles/references/model-the-domain.md
+src/skills/write-issue/assets/package.template.md
+src/skills/write-issue/references/kinds.md
+src/skills/write-comment/assets/plan.template.md
+src/skills/write-comment/assets/pr-comment.template.md
+src/skills/write-comment/references/plan.md
+src/skills/work-package/assets/pr.template.md
+PAGES
+for block in 'PostgreSQL transaction' 'SKIP LOCKED' 'Redis lock' 'Kafka consumer' 'Kafka producer' 'Outbox table' \
+  'HTTP call that times out' 'Dagster run started twice' 'Pathway writer' 'Two service replicas'; do
+  grep -q "^| \*\*.*$block" "$skill/references/stack.md" || fail "references/stack.md has no row for: $block"
+done
+pass "every page leads to the skill, and the stack page has every building block"
+if grep -rqi 'formal-verify' "$root/src" "$root/docs" "$root/STACK.md"; then fail "formal-verify is still named"; fi
+if grep -qi 'logic' "$skills/github/scripts/pr_loop.py" "$skills/github/scripts/issue_gate.py"; then
+  fail "a merge script reads the logic proof: it must stay a report"
+fi
+pass "no merge script reads the logic proof"
+
+# 3. what the gate prints lints clean in a pull request body and in a verdict, and both lint clean without it
+sha="$(printf 'a1b2c3d4%.0s' 1 2 3 4 5)"
+wrap() { # <pr|verdict> <file with the section, or /dev/null>
+  if [ "$1" = pr ]; then
+    printf 'Closes #12\n\n## Why\nw\n\n## What changed\n- c\n\n## Scope\ns\n\n## Blast radius\nb\n\n## Verification\n'
+    printf -- '- **Unit tests:** `make unit`: pass\n- **Functional tests:** `make e2e`: pass\n\n'
+    cat "$2"
+  else
+    printf 'Verdict: PASS at %s\n\nPR #3.\n\n## Verified\n1. **Scope & Diff:** `a.py`\n\n## Security\n' "$sha"
+    printf -- '- **Scan:** `security_scan.py --base origin/main --head %s`: exit 0, no item\n' "$sha"
+    printf -- '- **Outbound data:** none added or widened\n- **Risk:** no proven finding\n- **Not checked:** none\n\n'
+    cat "$2"
+    printf '\n## Gate\n```text\nmake verify\n  ok\n```\n\n## Residual\n- none\n'
+  fi
+  printf '\nCreated: Someone\n'
+}
+lints() { # <name> <section file>
+  wrap pr "$2" >"$tmp/pr.md"
+  wrap verdict "$2" >"$tmp/verdict.md"
+  python3 "$lint" pr-body --body-file "$tmp/pr.md" >"$tmp/lint.txt" 2>&1 || { cat "$tmp/lint.txt"; fail "$1 in a pull request body"; }
+  python3 "$lint" comment --kind verdict --body-file "$tmp/verdict.md" >"$tmp/lint.txt" 2>&1 || { cat "$tmp/lint.txt"; fail "$1 in a verdict"; }
+}
+lints "a text without the section" /dev/null
+# from a small project of its own, committed, so that the section names a commit; property tests need no tool
+mkdir -p "$tmp/small"
+cat >"$tmp/small/code.py" <<'PY'
+def least(a, b):
+    return a if a < b else b
+PY
+cat >"$tmp/small/rules_test.py" <<'PY'
+from code_under_test import least
+def test_min_r1():
+    for a in range(9):
+        for b in range(9):
+            got = least(a, b)
+            if got > a or got > b:
+                print(f"MIN-R1: a {a}, b {b}, expected at most {min(a, b)}, got {got}")
+                return False
+    return True
+print(("PASSED" if test_min_r1() else "FAILED") + " rules_test.py::test_min_r1")
+PY
+mv "$tmp/small/code.py" "$tmp/small/code_under_test.py"
+cat >"$tmp/small/logic.json" <<'JSON'
+{"covered": ["code_under_test.py"], "compile": [["python3", "-c", "import code_under_test"]],
+ "tests": [{"command": ["python3", "rules_test.py"], "results": "pytest", "files": ["rules_test.py"]}],
+ "rules": [{"id": "MIN-R1", "rule": "never above a or b", "source": "this test", "allowed": "1, 2: 1", "refused": "1, 2: 2",
+            "tests": ["test_min_r1"]}],
+ "faults": [{"id": "MIN-F1", "file": "code_under_test.py", "find": "a < b", "replace": "a > b", "noticed_by": ["MIN-R1"]}]}
+JSON
+(
+  cd "$tmp/small"
+  git init -q . && git add . && git -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false commit -qm x
+  LOGIC_TOOLS="$tmp/no-tools" python3 "$gate" run --full --base HEAD >"$tmp/section.md" 2>"$tmp/section.log"
+) || { cat "$tmp/section.md" "$tmp/section.log"; fail "the gate on a small project without Lean and Java"; }
+grep -q '1 of 1 noticed' "$tmp/section.md" || { cat "$tmp/section.md"; fail "the planted fault of the small project"; }
+sed -E "s/ at [0-9a-f]{40}/ at $sha/" "$tmp/section.md" >"$tmp/on-head.md"
+lints "the section the gate printed" "$tmp/on-head.md"
+pass "the gate's section lints clean in a pull request body and in a verdict; so do both without it"
+
+# 4. the real tools
+if ! python3 "$gate" setup --check >"$tmp/tools.txt" 2>&1 || ! command -v uv >/dev/null; then
+  [ "${LOGIC_TOOLS_REQUIRED:-}" != 1 ] || { cat "$tmp/tools.txt"; fail "LOGIC_TOOLS_REQUIRED=1, but Lean, TLC, Java or uv is missing"; }
+  echo "SKIP the logic-proof examples with real Lean and TLC: a tool is missing; needs uv, Java 11+ and, once: python3 src/skills/logic-proof/scripts/logic_gate.py setup"
+  exit 0
+fi
+run() { # <folder> <wanted exit> <log> <gate options...>: compares the exit code
+  local folder="$1" wanted="$2" log="$3" got=0
+  shift 3
+  (cd "$folder" && python3 "$gate" run "$@") >"$tmp/$log" 2>"$tmp/$log.err" || got=$?
+  [ "$got" = "$wanted" ] || { cat "$tmp/$log.err" "$tmp/$log"; fail "$log: exit $got, wanted $wanted"; }
+}
+says() { grep -qE -- "$2" "$tmp/$1" || { cat "$tmp/$1"; fail "$1 does not say: $2"; }; }
+damaged() { # <name> <file> <python expression on s, the file's text>: a copy of the example, changed in one place
+  mkdir -p "$tmp/bad"
+  cp -R "$skill/assets/example" "$tmp/bad/$1"
+  rm -rf "$tmp/bad/$1/lean/.lake"
+  python3 - "$tmp/bad/$1/$2" "$3" <<'PY'
+import sys
+from pathlib import Path
+path, s = Path(sys.argv[1]), Path(sys.argv[1]).read_text(encoding="utf-8")
+new = eval(sys.argv[2])
+assert new != s, "the change changes nothing"
+path.write_text(new, encoding="utf-8")
+PY
+}
+
+run "$skill/assets/example" 0 example --full
+says example '^- \*\*Broken:\*\* none$'
+says example '^- \*\*Not proved:\*\* none$'
+says example '^- \*\*Planted faults:\*\* 10 of 10 noticed$'
+pass "the example with real Lean and TLC: every rule holds, every planted fault is noticed"
+
+# what `lake build` accepts and the gate must not: one build each
+proof='s[:s.index("theorem pay_r5 :")] + "theorem pay_r5 : PAY_R5.Always := by\n  %s\n\n" + s[s.index("theorem pay_r1_reached"):]'
+damaged sorry lean/Payout/Proofs.lean "${proof/\%s/sorry}"
+damaged axiom lean/Payout/Proofs.lean "$(printf '%s' "${proof/\%s/exact trust_me}" | sed 's/"theorem pay_r5 : /"axiom trust_me : PAY_R5.Always\\n\\ntheorem pay_r5 : /')"
+damaged weaker lean/Payout/Proofs.lean 's.replace("theorem pay_r5 : PAY_R5.Always := by", "theorem pay_r5 : PAY_R5.Always ∨ True := by\n  right; trivial\n\ntheorem other : PAY_R5.Always := by")'
+damaged native lean/Payout/Proofs.lean 's.replace("theorem pay_r5_reached : PAY_R5.Reached := ⟨⟨0, 100, 100, 1⟩, by simp only [PAY_R5]; decide⟩", "theorem pay_r5_reached : PAY_R5.Reached := ⟨⟨0, 100, 100, 1⟩, by simp only [PAY_R5]; native_decide⟩")'
+for cheat in sorry axiom weaker native; do
+  run "$tmp/bad/$cheat" 1 "$cheat" --root . --kind lean --kind cases &
+done
+for job in $(jobs -p); do wait "$job" || fail "a cheated proof (see above)"; done
+says sorry 'sorry'
+says axiom 'trust_me'
+says weaker 'not exactly'
+says native 'native_decide|ofReduceBool|trustCompiler|_native'
+pass "real Lean: sorry, a new axiom, a weaker theorem and native_decide are refused"
+
+damaged fence shop/outbox.py 's.replace("AND token = ?\"", "AND token >= ?\"")'
+run "$tmp/bad/fence" 1 fence --root . --kind property --kind tla --kind runs
+says fence '^- \*\*Broken:\*\* `OUT-R4`: '
+pass "real TLC: a worker without its token check breaks OUT-R4"
+rm -rf "$tmp/bad"
+
+# the other languages: each needs its own tool chain
+for language in go rust typescript polars; do
+  case "$language" in go) need=go ;; rust) need=cargo ;; typescript) need=npm ;; polars) need=uv ;; esac
+  command -v "$need" >/dev/null || { echo "SKIP the $language example: no $need"; continue; }
+  run "$skill/assets/properties/$language" 0 "$language" --full
+  says "$language" '^- \*\*Planted faults:\*\* ([0-9]+) of \1 noticed$'
+  pass "$language: $(sed -n 's/^- \*\*Planted faults:\*\* //p' "$tmp/$language"), $(sed -nE 's/.*exit 0, ([^;]*).*/\1/p' "$tmp/$language")"
+done
