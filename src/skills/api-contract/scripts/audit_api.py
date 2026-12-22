@@ -35,6 +35,7 @@ SKIP_DIRS = {
     ".git", "node_modules", "target", ".venv", "venv", "vendor", "dist", "build", "__pycache__",
     ".ruff_cache", ".mypy_cache", ".next", "site-packages", "docs-generated",
 }
+CHECK_SCRIPTS = "tools/skills"  # where a service keeps these check scripts (verify-create): their patterns are not its code
 SOURCE = {".go", ".py", ".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs"}
 ENV_LABELS = {"stg", "prod", "dev", "local", "uat"}
 OTHER_PORTS = r"(?:8080|8000|8081|8888|8443)"
@@ -57,9 +58,9 @@ class Finding:
 
 
 def files(root: Path):
-    """Every file under root, without descending into build and dependency directories."""
+    """Every file under root, without descending into build and dependency directories or the check scripts."""
     for current, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and Path(current, d) != root / CHECK_SCRIPTS)
         for name in sorted(names):
             yield Path(current) / name
 

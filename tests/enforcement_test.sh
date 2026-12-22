@@ -156,6 +156,20 @@ grep -q "/x/api-contract/scripts/audit_api.py" "$tmp/mk.txt" && grep -q "go-code
   && grep -q "go-code/scripts/archcheck && go run" "$tmp/mk.txt" \
   || { cat "$tmp/mk.txt"; fail "verify.mk static gates"; }
 pass "verify.mk: static gates include the contract audit, structcheck and archcheck"
+# the contract audit skips the check scripts a service keeps in tools/skills, and only there: another tools or skills is read
+audited="$tmp/audited"
+cp -r "$skills/go-code/assets/template" "$audited"
+mkdir -p "$audited/tools/skills/api-contract"
+cp -r "$skills/api-contract/scripts" "$audited/tools/skills/api-contract/"
+audit() { rc=0; python3 "$audited/tools/skills/api-contract/scripts/audit_api.py" "$audited" >"$tmp/audit.txt" 2>&1 || rc=$?; }
+audit; [ "$rc" = 0 ] && grep -q "^0 FAIL, 0 WARN" "$tmp/audit.txt" || { cat "$tmp/audit.txt"; fail "audit_api.py on a clean service with its check scripts"; }
+for folder in skills tools internal/tools/skills; do
+  mkdir -p "$audited/$folder"
+  printf 'package x\n\nconst path = "/v1/healthz"\n' >"$audited/$folder/breach.go"
+  audit; [ "$rc" = 1 ] && grep -q "HEALTH-1 $folder/breach.go:3" "$tmp/audit.txt" || { cat "$tmp/audit.txt"; fail "audit_api.py must report a breach in $folder"; }
+  rm "$audited/$folder/breach.go"
+done
+pass "audit_api.py: a clean service with its check scripts in tools/skills passes; a breach in any other tools or skills folder is reported"
 python3 - "$root" <<'PY' || fail "playbook skills"
 import os, re, sys
 from pathlib import Path
