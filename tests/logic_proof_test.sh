@@ -244,6 +244,52 @@ says native 'native_decide|ofReduceBool|trustCompiler|_native'
 pass "real Lean: sorry, a new axiom, a weaker theorem and native_decide are refused"
 says fence '^- \*\*Broken:\*\* `OUT-R4`: '
 pass "real TLC: a worker without its token check breaks OUT-R4"
+# a bug nobody may fix now, in a calculation that has a model: code and model both forget the balance, Lean refutes the rule
+damaged known shop/payout.py 's.replace("min(asked, balance, limit)", "min(asked, limit)")'
+python3 - "$tmp/bad/known" <<'PY'
+import json, sys
+from pathlib import Path
+root, link = Path(sys.argv[1]), "https://example.test/issues/12"
+def change(file, *pairs):
+    text = (root / file).read_text(encoding="utf-8")
+    for old, new in pairs:
+        assert old in text, f"{file}: no {old!r}"
+        text = text.replace(old, new)
+    (root / file).write_text(text, encoding="utf-8")
+room = ("min (min r.asked r.balance) r.limit", "min r.asked r.limit")
+proofs = (root / "lean/Payout/Proofs.lean").read_text(encoding="utf-8")
+proof = proofs[proofs.index("theorem pay_r1 :"):proofs.index("theorem pay_r2 :")]
+refuted = """theorem pay_r1 : ¬ PAY_R1.Always := by
+  intro always
+  have := always ⟨100, 0, 100, 1⟩ (by simp only [PAY_R1]; decide)
+  revert this
+  simp only [PAY_R1]
+  decide
+
+"""
+change("lean/Payout/Model.lean", room)
+change("lean/Payout/Proofs.lean", (proof, refuted), room)
+change("tests/test_payout_rules.py", ("import every\n", "import every, known_broken\n"),
+       ("@every(REQUESTS, (500, 900, 300, 100))\ndef test_pay_r1", f'@known_broken("{link}")\n@every(REQUESTS, (500, 900, 300, 100))\ndef test_pay_r1'))
+manifest = json.loads((root / "logic.json").read_text(encoding="utf-8"))
+next(r for r in manifest["rules"] if r["id"] == "PAY-R1")["known_broken"] = link
+for fault in manifest["faults"]:  # the texts they look for changed with the bug
+    fault["find"] = fault["find"].replace("min(asked, balance, limit)", "min(asked, limit)").replace(*room)
+(root / "logic.json").write_text(json.dumps(manifest), encoding="utf-8")
+PY
+(
+  cd "$tmp/bad/known"
+  git init -q . && git add . && git -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false commit -qm x
+  python3 "$gate" save
+) >"$tmp/known.save" 2>&1 || { cat "$tmp/known.save"; fail "save with a known bug in code and model"; }
+run "$tmp/bad/known" 0 known --base HEAD
+says known '^- \*\*Broken:\*\* `PAY-R1`: known, https://example\.test/issues/12$'
+(
+  cd "$tmp/bad/known"
+  env -u LOGIC_CASES uv run --no-project --with hypothesis==6.177.1 --with pytest==9.2.0 python -m pytest -p no:cacheprovider -q tests/test_payout_rules.py
+) >"$tmp/known.txt" 2>&1 || { cat "$tmp/known.txt"; fail "the ordinary tests beside a known bug"; }
+grep -q '^5 passed, 1 skipped' "$tmp/known.txt" || { cat "$tmp/known.txt"; fail "the ordinary tests beside a known bug: not 5 passed, 1 skipped"; }
+pass "real Lean: a known bug in code and model is refuted, saved and shown as known; the ordinary tests pass"
 rm -rf "$tmp/bad"
 
 # the other languages, two at a time: each needs its own tool chain
