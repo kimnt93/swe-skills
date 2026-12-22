@@ -1,6 +1,6 @@
 # Python + Rust native: scaffold
 
-*Verified on 2026-11-02 with: Rust stable (1.99), pyo3 0.28 (abi3-py311), numpy 0.28, maturin 1.15, Python 3.13 (abi3 wheel for >= 3.11); cargo test --workspace, clippy -D warnings, pytest (7 tests) and ruff pass.*
+*Verified on 2026-12-22 with: Rust stable (1.100), pyo3 0.29 (abi3-py311), numpy 0.29 and the newest maturin (abi3 wheel for Python >= 3.11); cargo test --workspace, clippy -D warnings, pytest (7 tests) and ruff pass.*
 
 The pattern: **Rust owns the logic, Python is an adapter.** Start from `assets/pyrust-template`.
 
