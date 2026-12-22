@@ -4,7 +4,7 @@ Copy this file into the service. One call at startup, then log anywhere:
 
     import service_logging as slog
 
-    # Reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME and
+    # Reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME and
     # LOG_LEVEL.
     slog.configure_from_env()
 
@@ -117,12 +117,22 @@ def configure(
         logging.captureWarnings(True)
 
 
+def environment_name() -> str:
+    """The environment's name, in the one order of config, logs and traces."""
+    return (
+        os.environ.get("DEVELOPMENT_ENVIRONMENT")
+        or os.environ.get("ENV_NAME")
+        or os.environ.get("RUN_ENV")
+        or "local"
+    )
+
+
 def configure_from_env(**overrides: Any) -> None:
     """configure() from the environment, the same variables in every language:
 
     SERVICE_NAME (required) -> service_name; DEVELOPMENT_ENVIRONMENT, else
-    ENV_NAME, else "local" -> development_environment; NODE_NAME -> node_name
-    (in Docker set it to the host's name, see references/log-format.md; unset
+    ENV_NAME, else RUN_ENV, else "local" -> development_environment;
+    NODE_NAME -> node_name (in Docker set it to the host's name, see references/log-format.md; unset
     falls back to the hostname, which in a bridge-network container is the
     container id); LOG_LEVEL (default info).
     """
@@ -133,9 +143,7 @@ def configure_from_env(**overrides: Any) -> None:
         )
     configure(
         service,
-        environment=os.environ.get("DEVELOPMENT_ENVIRONMENT")
-        or os.environ.get("ENV_NAME")
-        or "local",
+        environment=environment_name(),
         node_name=os.environ.get("NODE_NAME") or None,
         level=os.environ.get("LOG_LEVEL", "info"),
         **overrides,

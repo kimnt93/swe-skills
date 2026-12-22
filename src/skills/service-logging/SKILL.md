@@ -1,7 +1,7 @@
 ---
 name: service-logging
 description: Set up unified structured JSON logging for services in Go (zerolog), Python (kimnt93/jlogger), TypeScript/JavaScript (pino) or Rust (tracing). Every line has level, development_environment, service_name, node_name, logger, an RFC 3339 nanosecond UTC time, caller as file:line, and optional OpenTelemetry trace_id and span_id, with identity read from SERVICE_NAME, DEVELOPMENT_ENVIRONMENT/ENV_NAME and NODE_NAME. Use when creating a service, adding or standardizing logging, replacing a custom logger, adding trace correlation to logs, or checking that log output matches the platform format and Loki labels.
-compatibility: The checker script needs python3 only. Templates tested with Go 1.26 / zerolog 1.35, Python 3.12 / jlogger 0.1, Node 22 / pino 10, Rust 1.99 / tracing 0.1.
+compatibility: The checker script needs python3 only. Templates tested with Go 1.26 / zerolog 1.35, Python 3.14 / jlogger 0.1, Node 26 / pino 10, Rust 1.99 / tracing 0.1.
 metadata:
   group: observability
   summary: "One JSON log format in Go, Python, TypeScript and Rust, checked by logcheck"
@@ -46,7 +46,7 @@ flat snake_case scalars. Full spec: [references/log-format.md](references/log-fo
    | Variable | Becomes | Default |
    |---|---|---|
    | `SERVICE_NAME` | `service_name` | required: fail at startup without it |
-   | `DEVELOPMENT_ENVIRONMENT` (or `ENV_NAME`) | `development_environment` | `local` |
+   | `DEVELOPMENT_ENVIRONMENT`, `ENV_NAME` or `RUN_ENV`, in the [one order](../api-contract/references/contract.md#env-name) | `development_environment` | `local` |
    | `NODE_NAME` | `node_name` | the hostname |
    | `LOG_LEVEL` | minimum level | `info` |
 

@@ -18,7 +18,7 @@ gethostname = "1"
 ```rust
 mod service_logging;
 
-service_logging::init_from_env("feed-data")?;          // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME, LOG_LEVEL;
+service_logging::init_from_env("feed-data")?;          // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME, LOG_LEVEL;
                                                       // "feed-data" = project directory name in `caller`
 tracing::info!(messages_received = 361234u64, channel_depth = 0u64, "message statistics");
 tracing::warn!(target: "api.request", request_id = %rid, duration_ms = 1250.5, "slow request");

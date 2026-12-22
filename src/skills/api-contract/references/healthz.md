@@ -38,7 +38,7 @@ The same file is [assets/healthz.example.json](../assets/healthz.example.json); 
 |---|---|---|
 | `status` | `ok` or `down` | `down` when any registered check fails |
 | `service_name` | who this is; first label of the host | `SERVICE_NAME` |
-| `env_name` | `stg`, `prod`, ...; second label of the host | `DEVELOPMENT_ENVIRONMENT`, `ENV_NAME`, `RUN_ENV`, else `local` |
+| `env_name` | `stg`, `prod`, ...; second label of the host | `ENV_NAME`, in the [one order](contract.md#env-name) |
 | `node_name` | the Docker **host** running the task | `NODE_NAME` (Swarm `{{.Node.Hostname}}`), else the hostname |
 | `api_versions` | every API version this process serves, never empty | the version list in code (`["v1"]`, `["v1", "v2"]`) |
 | `service_version` | image tag or git sha, `""` when unknown | `SERVICE_VERSION` |

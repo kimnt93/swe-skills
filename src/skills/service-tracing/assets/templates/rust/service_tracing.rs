@@ -2,7 +2,7 @@
 //! Add this file as a module and build one `Tracing` at startup; shut it down on exit:
 //!
 //! ```ignore
-//! // Reads SERVICE_NAME, RUN_ENV, OTEL_* ... (references/env.md).
+//! // Reads SERVICE_NAME, ENV_NAME, OTEL_* ... (references/env.md).
 //! let tracing = Tracing::from_env()?;
 //! // ... run ...
 //! tracing.shutdown();
@@ -90,7 +90,7 @@ impl Injector for Carrier {
 pub struct Options {
     /// OTEL_SERVICE_NAME, else SERVICE_NAME: one stable logical name per service.
     pub service: String,
-    /// DEPLOYMENT_ENVIRONMENT, else RUN_ENV, else ENV_NAME, else "local".
+    /// DEVELOPMENT_ENVIRONMENT, else ENV_NAME, else RUN_ENV, else "local".
     pub environment: String,
     pub node: Option<String>,
     pub version: Option<String>,
@@ -188,7 +188,7 @@ impl Options {
         let timeout_ms = env("OTEL_EXPORTER_OTLP_TIMEOUT");
         Ok(Options {
             service,
-            environment: first(&["DEPLOYMENT_ENVIRONMENT", "RUN_ENV", "ENV_NAME"], "local"),
+            environment: first(&["DEVELOPMENT_ENVIRONMENT", "ENV_NAME", "RUN_ENV"], "local"),
             node: Some(env("NODE_NAME")).filter(|v| !v.is_empty()),
             version,
             endpoint: if traces.is_empty() {

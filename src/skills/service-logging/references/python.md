@@ -7,17 +7,19 @@ Template: `assets/templates/python/service_logging.py` (copy into the service). 
 # pyproject.toml (uv)
 dependencies = ["jlogger", "opentelemetry-api"]    # opentelemetry-api only for trace ids
 [tool.uv.sources]
-jlogger = { git = "https://github.com/kimnt93/jlogger.git" }
+jlogger = { git = "https://github.com/kimnt93/jlogger.git", rev = "e92647e9a6be14eff230cddecfe194030f833d48" }
 ```
 
-Tested with Python 3.12 and jlogger 0.1.0. jlogger ships a prebuilt extension (no Rust toolchain).
+Always install it from this Git source at this commit: `jlogger` on the public package index is somebody else's package.
+
+Tested on 2026-12-22 with Python 3.13 and 3.14 and jlogger 0.1.0. jlogger ships a prebuilt extension (no Rust toolchain).
 
 ## Use
 
 ```python
 import service_logging as slog
 
-slog.configure_from_env()      # SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME, LOG_LEVEL
+slog.configure_from_env()      # SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME, LOG_LEVEL
 log = slog.get_logger()                         # logger = "root"
 log.info("message statistics", messages_received=361234, channel_depth=0)
 req = slog.get_logger("api.request").bind(request_id=rid)   # bound fields on every line

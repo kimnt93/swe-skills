@@ -16,7 +16,7 @@ Blocking `reqwest` is deliberate: the batch processor runs on its own thread, so
 ## Wire it
 
 ```rust
-let tracing = Tracing::from_env()?;      // OTEL_SERVICE_NAME|SERVICE_NAME, RUN_ENV, OTEL_* (references/env.md)
+let tracing = Tracing::from_env()?;      // OTEL_SERVICE_NAME|SERVICE_NAME, ENV_NAME, OTEL_* (references/env.md)
 // ... run ...
 tracing.shutdown();                       // flushes within the exporter timeout; keep the handle for this
 ```

@@ -33,7 +33,7 @@ that break one shared query or parser. Typical differences to look for:
 
 ## After migrating
 
-1. `SERVICE_NAME`, `DEVELOPMENT_ENVIRONMENT`/`ENV_NAME` and `NODE_NAME` come from the
+1. `SERVICE_NAME`, `DEVELOPMENT_ENVIRONMENT`/`ENV_NAME`/`RUN_ENV` and `NODE_NAME` come from the
    environment (Swarm: `NODE_NAME: "{{.Node.Hostname}}"`); `SERVICE_NAME` equals the metrics `service.name`.
 2. Run the service and pipe its output through `scripts/logcheck.py --service ... --env ... --node ...`.
 3. Update the Loki queries that used `level="warning"`, `exception`, or `error.type`.

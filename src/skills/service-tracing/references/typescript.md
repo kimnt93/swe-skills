@@ -1,19 +1,18 @@
 # TypeScript / JavaScript (Node)
 
 Template: `assets/templates/typescript/serviceTracing.ts`. Tests and demo: `smoke.ts` (`npx tsx smoke.ts`).
-Tested with Node 22, `@opentelemetry/sdk-trace-node` / `sdk-trace-base` 2.12, `exporter-trace-otlp-proto` 0.223
+Tested on 2026-12-22 with Node 26, `@opentelemetry/sdk-trace-node` / `sdk-trace-base` 2.12, `exporter-trace-otlp-proto` 0.223
 (`tsc --noEmit` clean). Browser tracing has different transport/CORS needs and must never receive the collector token.
 
-```bash
-npm i @opentelemetry/api @opentelemetry/context-async-hooks @opentelemetry/core @opentelemetry/resources \
-  @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node @opentelemetry/exporter-trace-otlp-proto
-```
+Copy the seven `@opentelemetry/*` lines of `dependencies` in `assets/templates/typescript/package.json`, with their
+versions, into the service's `package.json`, then run `npm install`. An `npm i` of the names alone takes releases that do
+not fit together and stops with `ERESOLVE`.
 
 ## Wire it
 
 ```ts
 import { ServiceTracing } from './serviceTracing.js';
-export const tracing = ServiceTracing.fromEnv();      // OTEL_SERVICE_NAME|SERVICE_NAME, RUN_ENV, OTEL_* (references/env.md)
+export const tracing = ServiceTracing.fromEnv();      // OTEL_SERVICE_NAME|SERVICE_NAME, ENV_NAME, OTEL_* (references/env.md)
 process.on('SIGTERM', async () => { await tracing.shutdown(); process.exit(0); });
 ```
 

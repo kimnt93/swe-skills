@@ -4,9 +4,17 @@
  *   SERVICE_NAME=feed-ws ENV_NAME=local NODE_NAME=docker-host-1 LOG_LEVEL=debug npx tsx smoke.ts \
  *     | python3 ../../../scripts/logcheck.py --service feed-ws --env local --node docker-host-1 --require-trace
  */
+import assert from 'node:assert/strict';
 import { trace } from '@opentelemetry/api';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
-import { configureFromEnv, getLogger } from './serviceLogging.js';
+import { configureFromEnv, environmentName, getLogger } from './serviceLogging.js';
+
+// one order for the environment's name (the api-contract skill, "Env name")
+const all = { DEVELOPMENT_ENVIRONMENT: 'dev', ENV_NAME: 'stg', RUN_ENV: 'prod' };
+assert.equal(environmentName(all), 'dev');
+assert.equal(environmentName({ ...all, DEVELOPMENT_ENVIRONMENT: '' }), 'stg');
+assert.equal(environmentName({ RUN_ENV: 'prod' }), 'prod');
+assert.equal(environmentName({}), 'local');
 
 configureFromEnv();
 const log = getLogger();

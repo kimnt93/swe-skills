@@ -4,7 +4,7 @@
  *
  *   import { configureFromEnv, getLogger, errorFields } from './serviceLogging.js';
  *
- *   configureFromEnv();                      // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME, LOG_LEVEL
+ *   configureFromEnv();                      // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME, LOG_LEVEL
  *   const log = getLogger();                 // logger = "root"
  *   const api = getLogger('api.request');    // named logger
  *   log.info({ messages_received: 361234, channel_depth: 0 }, 'message statistics');
@@ -40,14 +40,19 @@ let base: Logger | undefined;
 let rootDir = process.cwd();
 let withCaller = true;
 
-/** SERVICE_NAME (required); DEVELOPMENT_ENVIRONMENT else ENV_NAME else "local"; NODE_NAME (in
+/** The environment's name, in the one order of config, logs and traces. */
+export function environmentName(env: NodeJS.ProcessEnv = process.env): string {
+  return env.DEVELOPMENT_ENVIRONMENT || env.ENV_NAME || env.RUN_ENV || 'local';
+}
+
+/** SERVICE_NAME (required); DEVELOPMENT_ENVIRONMENT else ENV_NAME else RUN_ENV else "local"; NODE_NAME (in
  * Docker set it to the host name); LOG_LEVEL (default info). */
 export function configureFromEnv(overrides: Partial<LoggingOptions> = {}): void {
   const service = process.env.SERVICE_NAME;
   if (!service) throw new Error('SERVICE_NAME is required (the pipeline/service name, e.g. feed-ws)');
   configure({
     service,
-    environment: process.env.DEVELOPMENT_ENVIRONMENT || process.env.ENV_NAME || 'local',
+    environment: environmentName(),
     node: process.env.NODE_NAME || undefined,
     level: process.env.LOG_LEVEL,
     ...overrides,

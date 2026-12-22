@@ -1,13 +1,47 @@
 package logger
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
+
+// TestEnvironmentOrder: config, healthz, logs and traces read the environment's name in one order
+// (the api-contract skill, "Env name"); a blank value counts as not set.
+func TestEnvironmentOrder(t *testing.T) {
+	before := log.Logger
+	t.Cleanup(func() { log.Logger = before })
+
+	for _, tc := range []struct{ name, development, env, run, want string }{
+		{"development first", "dev", "stg", "prod", "dev"},
+		{"env name over run env", "", "stg", "prod", "stg"},
+		{"run env only", "", "", "prod", "prod"},
+		{"nothing set", "", "", "", "local"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SERVICE_NAME", "svc")
+			t.Setenv("DEVELOPMENT_ENVIRONMENT", tc.development)
+			t.Setenv("ENV_NAME", tc.env)
+			t.Setenv("RUN_ENV", tc.run)
+
+			var out bytes.Buffer
+			logger, err := ConfigureFromEnv()
+			if err != nil {
+				t.Fatal(err)
+			}
+			logger = logger.Output(&out)
+			logger.Info().Msg("line")
+			if want := `"development_environment":"` + tc.want + `"`; !strings.Contains(out.String(), want) {
+				t.Fatalf("want %s in %s", want, out.String())
+			}
+		})
+	}
+}
 
 // TestSmoke emits the line types a service produces; validate the output with logcheck:
 //

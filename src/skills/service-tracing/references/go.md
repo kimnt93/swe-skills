@@ -1,7 +1,7 @@
 # Go
 
 Template: `assets/templates/go/tracing.go` (`package telemetry`; copy to `internal/telemetry/`). Tests and demo:
-`assets/templates/go/smoke_test.go`. Tested with Go 1.26 and otel-go 1.47 (`go test -race`).
+`assets/templates/go/smoke_test.go`. Tested on 2026-12-22 with Go 1.26 and otel-go 1.48 (`go test -race`).
 
 ```bash
 go get go.opentelemetry.io/otel go.opentelemetry.io/otel/sdk \
@@ -11,7 +11,7 @@ go get go.opentelemetry.io/otel go.opentelemetry.io/otel/sdk \
 ## Wire it
 
 ```go
-opts, err := telemetry.OptionsFromEnv()          // OTEL_SERVICE_NAME|SERVICE_NAME, RUN_ENV, OTEL_* (references/env.md)
+opts, err := telemetry.OptionsFromEnv()          // OTEL_SERVICE_NAME|SERVICE_NAME, ENV_NAME, OTEL_* (references/env.md)
 if err != nil { return err }
 tr, err := telemetry.New(ctx, opts)              // provider + W3C propagators registered globally
 if err != nil { return err }
@@ -29,7 +29,7 @@ Initialise before the HTTP server, clients and consumers start; shut down after 
 |---|---|
 | Inbound HTTP | `otelhttp.NewHandler(mux, "server")`, or `tr.ServerSpan(ctx, route, propagation.HeaderCarrier(r.Header))`. Fiber: `otelfiber` middleware; Gin: `otelgin`; gRPC: `otelgrpc` stats handlers |
 | Outbound HTTP | `otelhttp.NewTransport(http.DefaultTransport)` on the client, or `tr.ClientSpan(ctx, "GET /pricing", "pricing", propagation.HeaderCarrier(req.Header))` |
-| PostgreSQL (`go-pg` v10, `pgx`) | pgx: `otelpgx` tracer. go-pg has no maintained OTel hook: wrap the calls (or a `QueryHook`) with `tr.PeerSpan(ctx, "postgres", "select orders")` |
+| PostgreSQL (`go-pg` v10, `pgx`) | pgx: `otelpgx` tracer. go-pg: not its own hook (`extra/pgotel`), which writes the query with its values into the span; wrap the calls (or a `QueryHook`) with `tr.PeerSpan(ctx, "postgres", "select orders")` |
 | Redis (`go-redis` v9) | `redisotel.InstrumentTracing(rdb)`; otherwise `tr.PeerSpan(ctx, "redis", "get")` |
 | ClickHouse, S3/RustFS | `tr.PeerSpan(ctx, "clickhouse", "insert events")`, `tr.PeerSpan(ctx, "s3", "put object")` |
 | Kafka (`confluent-kafka-go`) | `tr.ProducerSpan(ctx, topic, carrier)` then copy the carrier into `kafka.Message.Headers`; `tr.ConsumerSpan(ctx, topic, carrier)` per message (adapter below) |

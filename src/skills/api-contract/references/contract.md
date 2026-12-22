@@ -19,15 +19,15 @@ deploy:
   labels:
     - traefik.enable=true
     - traefik.swarm.network=ingress-${RUN_ENV:?RUN_ENV is required}
-    - traefik.http.routers.account_api_${RUN_ENV}.rule=Host(`${API_SERVICE_NAME:-orders-api}.${RUN_ENV}.${PUBLIC_DOMAIN:?PUBLIC_DOMAIN is required}`)
-    - traefik.http.routers.account_api_${RUN_ENV}.entrypoints=web
-    - traefik.http.routers.account_api_${RUN_ENV}.service=account_api_${RUN_ENV}
-    - traefik.http.services.account_api_${RUN_ENV}.loadbalancer.server.port=3000
+    - traefik.http.routers.orders_api_${RUN_ENV}.rule=Host(`${API_SERVICE_NAME:-orders-api}.${RUN_ENV}.${PUBLIC_DOMAIN:?PUBLIC_DOMAIN is required}`)
+    - traefik.http.routers.orders_api_${RUN_ENV}.entrypoints=web
+    - traefik.http.routers.orders_api_${RUN_ENV}.service=orders_api_${RUN_ENV}
+    - traefik.http.services.orders_api_${RUN_ENV}.loadbalancer.server.port=3000
 ```
 
 The service-name variable is the same one that fills `SERVICE_NAME` and `OTEL_SERVICE_NAME`, so the
 host, the logs, the traces and the healthz body name the service identically. Router and Traefik
-service names are the service name with underscores, then the env (`account_api_stg`), written
+service names are the service name with underscores, then the env (`orders_api_stg`), written
 literally because label names cannot hold hyphens by convention (see
 [Traefik labels](../../deployment-setup/references/traefik-labels.md)).
 
@@ -45,9 +45,12 @@ literally because label names cannot hold hyphens by convention (see
 
 ## Env name
 
-`ENV_NAME` is the one name used in the host, the environment, logs (`development_environment`) and
-the healthz `env_name`. Resolution order in code, the same as the log format: `DEVELOPMENT_ENVIRONMENT`,
-else `ENV_NAME`, else `RUN_ENV`, else `local`. Compose sets `ENV_NAME: ${RUN_ENV}` for every service.
+`ENV_NAME` is the one name used in the host, the environment, logs (`development_environment`),
+the healthz `env_name`, the traces (`deployment.environment`) and the error events. Compose sets
+`ENV_NAME: ${RUN_ENV}` for every service.
+
+**One order in code, for config, healthz, logs, traces and errors:** `DEVELOPMENT_ENVIRONMENT`, else `ENV_NAME`, else
+`RUN_ENV`, else `local`. A blank value counts as not set. No other name is read; every template follows this line.
 
 ## Paths
 

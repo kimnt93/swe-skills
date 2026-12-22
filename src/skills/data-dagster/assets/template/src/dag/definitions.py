@@ -1,4 +1,4 @@
-"""The code location: `dagster dev -m dag.definitions` or, in production,
+"""The code location: `make dev` (or `make validate`) or, in production,
 the module named in pyproject.toml's [tool.dagster]."""
 
 from __future__ import annotations

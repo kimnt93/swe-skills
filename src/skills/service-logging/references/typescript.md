@@ -2,7 +2,7 @@
 
 Template: `assets/templates/typescript/serviceLogging.ts`. Smoke test: `smoke.ts`; dependency
 versions: `package.json` (same folder). Plain JavaScript: drop the types. Library:
-[pino](https://github.com/pinojs/pino). Tested with Node 22, pino 10.4, `@opentelemetry/api` 1.9.
+[pino](https://github.com/pinojs/pino). Tested on 2026-12-22 with Node 26, pino 10.4, `@opentelemetry/api` 1.9.
 
 ```bash
 npm i pino @opentelemetry/api
@@ -13,7 +13,7 @@ npm i pino @opentelemetry/api
 ```ts
 import { configureFromEnv, getLogger } from './serviceLogging.js';
 
-configureFromEnv();                                   // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME, LOG_LEVEL
+configureFromEnv();                                   // SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME, LOG_LEVEL
 const log = getLogger();                              // logger = "root"
 log.info({ messages_received: 361234, channel_depth: 0 }, 'message statistics');
 getLogger('api.request').warn({ request_id: rid, duration_ms: 1250.5 }, 'slow request');
