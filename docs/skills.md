@@ -1,6 +1,6 @@
 # Skills
 
-56 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
+57 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
 `/skill:<skill>` in omp, `swe-<skill>` elsewhere; the entry point is `swe`.
 
 Written by `make docs` from each skill's `metadata.summary`: change it there, not here.
@@ -32,6 +32,7 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 | [build-slot](../src/skills/build-slot/SKILL.md) | Limit concurrent heavy builds of any language on a shared machine: swe-build-slot <command> |
 | [changelog](../src/skills/changelog/SKILL.md) | Change logs: a CHANGELOG.md entry in every PR that changes behaviour, and the release steps |
 | [correct](../src/skills/correct/SKILL.md) | Make a repeated mistake impossible, or a task's lesson last, with a check before a sentence |
+| [delegate](../src/skills/delegate/SKILL.md) | One task to one Orca worker, on a row of the team's agent table; check before landing |
 | [design-handoff](../src/skills/design-handoff/SKILL.md) | The design PR: every state at 3 widths in CI, a check that fails gaps, notes for porting it |
 | [deslop](../src/skills/deslop/SKILL.md) | Clean a diff before review: debug output, dead code, noisy comments |
 | [developer](../src/skills/developer/SKILL.md) | Developer: one issue in one worktree, test first, the PR opened, kept green and up to date |
