@@ -1,6 +1,6 @@
 ---
 name: logic-proof
-description: "Write risky logic so that it is correct, and show it: amounts, limits, rounding, allocation, state changes, retries, leases, duplicate or reordered messages, permissions. State the rules in plain words with an ID, check each one on the real code (property tests always; Lean 4 with shared cases for calculations; TLA+ with recorded runs for crashes, retries and concurrency), run one gate script and paste its short report into the pull request. Use before writing such code, when reviewing it, when a change touches a file that a logic.json covers, or for 'prove this', 'formal verification', 'property test', 'TLA+', 'Lean'. The gate reports; it blocks no merge."
+description: "Prove risky logic, or write and review it: amounts, limits, rounding, state changes, retries, duplicates, permissions. Property tests, Lean, TLA+, formal verification, a logic.json; a PR report that blocks no merge."
 compatibility: "Python 3.11+ on Linux or macOS runs the gate. `logic_gate.py setup` puts Lean 4.37.1 and two TLA+ checkers (everystate 0.4.13 for every run, TLC 1.8.0 for the last word in `run --full`), about 3.4 GB, into one per-user cache. Only TLC, so only `run --full` with a TLA+ model, needs Java 11 or newer. Property tests and saved answers need none of them. The assets use uv, Go 1.23+, Rust 1.85+ and Node 24+."
 metadata:
   group: process
