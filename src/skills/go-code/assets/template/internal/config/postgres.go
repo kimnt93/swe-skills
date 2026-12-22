@@ -2,7 +2,7 @@ package config
 
 // Postgres is loaded from POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER,
 // POSTGRES_PASSWORD[_FILE], POSTGRES_SSLMODE and POSTGRES_POOL_SIZE (see postgres.env.example in
-// the go-postgres skill).
+// the assets/env folder of the go-code skill).
 type Postgres struct {
 	Host, Database, User, Password, SSLMode string
 	Port, PoolSize                          int

@@ -1,7 +1,7 @@
 use super::Loader;
 
 /// POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD[_FILE],
-/// POSTGRES_POOL_SIZE (see postgres.env.example in the rust-infra skill).
+/// POSTGRES_POOL_SIZE (see assets/env/postgres.env.example of the rust-code skill).
 #[derive(Clone)]
 pub struct Postgres {
     pub host: String,

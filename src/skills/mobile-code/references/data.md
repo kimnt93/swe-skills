@@ -30,7 +30,7 @@ Call `watchDevice()` once in the root layout and return its cleanup.
   never a 4xx. The template's `worthRetrying` does it.
 - **Mutations are not retried by default** and are not queued offline: a quote, an order or a payment is sent once, shows
   its busy state (a button with `busy`, which also stops a double tap) and its error. An action that must survive offline
-  needs an idempotency key (`idempotency` principle) and a design the owner agrees to.
+  needs an idempotency key (the **make-operations-idempotent** principle) and a design the owner agrees to.
 - `staleTime` says how long data counts as fresh (30 s in the template); `gcTime` how long unused data is kept.
 - Pull to refresh: `refreshControl` on the list calling `refetch()`.
 

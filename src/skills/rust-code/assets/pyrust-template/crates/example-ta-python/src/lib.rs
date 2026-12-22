@@ -1,9 +1,9 @@
 //! PyO3 adapter: converts types and errors, nothing else. All numeric logic lives in
 //! `example-ta-core`.
 //!
-//! Rules (see the pyrust-binding skill): release the GIL around real work (`py.detach`), map every
-//! core error to a Python exception class, validate arguments at the boundary, never copy a numpy
-//! array to compute on it, and keep this crate free of arithmetic.
+//! Rules (references/pyrust-binding.md of the rust-code skill): release the GIL around real work
+//! (`py.detach`), map every core error to a Python exception class, validate arguments at the
+//! boundary, never copy a numpy array to compute on it, and keep this crate free of arithmetic.
 
 use example_ta_core::{Error as CoreError, ExponentialMovingAverage};
 use numpy::{PyArray1, PyReadonlyArray1, PyUntypedArrayMethods};
