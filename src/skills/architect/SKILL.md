@@ -13,8 +13,8 @@ Sketch first, then code against the sketch.
 ## 1. Ground
 
 Map what the new code touches with the **how** skill: entry points, data shapes, callers, tables,
-topics, endpoints, frontend routes. If the design changes ownership or layering, read the history
-with the **why** skill.
+topics, endpoints, frontend routes. If the design changes ownership or layering, read the history too: the
+second half of the **how** skill.
 
 ## 2. Sketch at least two shapes
 

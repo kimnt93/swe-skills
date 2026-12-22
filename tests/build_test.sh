@@ -87,7 +87,7 @@ out="$(python3 "$tmp/broken/scripts/validate_skills.py" || true)"
 for expected in "disable-model-invocation stops the router" "**arena** skill is not in this stack" "tool- or repository-specific term" "**nope** principle has no file" "broken link missing.md"; do
   grep -qF "$expected" <<<"$out" || fail "validator missed: $expected"
 done
-sed -i '/^  summary:/d' "$tmp/broken/skills/why/SKILL.md"
+sed -i '/^  summary:/d' "$tmp/broken/skills/how/SKILL.md"
 out="$(python3 "$tmp/broken/scripts/validate_skills.py" || true)"
 grep -qF "metadata.summary is required" <<<"$out" || fail "validator missed a missing summary"
 pass "validator: dangling skill, non-portable term, dangling principle, broken link"
