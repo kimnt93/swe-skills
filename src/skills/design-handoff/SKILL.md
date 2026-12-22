@@ -1,6 +1,6 @@
 ---
 name: design-handoff
-description: "Hand a design over as a pull request developers can build from: the design PR (the brief, every screen and state, what changed in this version, the data contract and its gaps, porting notes); Playwright screenshots of every state at desktop, tablet and mobile widths in CI; a check that fails the handoff on a missing state or screenshot, a colour outside the tokens, an accessibility-lint error, an axe violation, sideways overflow, a real network call or a screen that cannot port; an agent-browser pass over every state with diffs against the last version; porting notes for Next.js or Vite, Tauri and React Native. The designer never calls a real API and never merges. Use when a design is ready for the owner or the developers, to check a design PR, or to build the real UI from an accepted design."
+description: "Hand a finished design to the owner or developers, check a design PR, or build the real UI from an accepted design: what the PR holds, every state screenshotted in CI, porting to Next.js, Vite, Tauri and React Native."
 metadata:
   group: process
   summary: "The design PR: every state at 3 widths in CI, a check that fails gaps, notes for porting it"
