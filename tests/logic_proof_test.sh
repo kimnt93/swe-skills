@@ -184,27 +184,29 @@ damaged sorry lean/Payout/Proofs.lean "${proof/\%s/sorry}"
 damaged axiom lean/Payout/Proofs.lean "$(printf '%s' "${proof/\%s/exact trust_me}" | sed 's/"theorem pay_r5 : /"axiom trust_me : PAY_R5.Always\\n\\ntheorem pay_r5 : /')"
 damaged weaker lean/Payout/Proofs.lean 's.replace("theorem pay_r5 : PAY_R5.Always := by", "theorem pay_r5 : PAY_R5.Always ∨ True := by\n  right; trivial\n\ntheorem other : PAY_R5.Always := by")'
 damaged native lean/Payout/Proofs.lean 's.replace("theorem pay_r5_reached : PAY_R5.Reached := ⟨⟨0, 100, 100, 1⟩, by simp only [PAY_R5]; decide⟩", "theorem pay_r5_reached : PAY_R5.Reached := ⟨⟨0, 100, 100, 1⟩, by simp only [PAY_R5]; native_decide⟩")'
+# and what only TLC and the recorded runs can see: a worker without its token check
+damaged fence shop/outbox.py 's.replace("AND token = ?\"", "AND token >= ?\"")'
 for cheat in sorry axiom weaker native; do
   run "$tmp/bad/$cheat" 1 "$cheat" --root . --kind lean --kind cases &
 done
-for job in $(jobs -p); do wait "$job" || fail "a cheated proof (see above)"; done
+run "$tmp/bad/fence" 1 fence --root . --kind property --kind tla --kind runs &
+for job in $(jobs -p); do wait "$job" || fail "a broken copy (see above)"; done
 says sorry 'sorry'
 says axiom 'trust_me'
 says weaker 'not exactly'
 says native 'native_decide|ofReduceBool|trustCompiler|_native'
 pass "real Lean: sorry, a new axiom, a weaker theorem and native_decide are refused"
-
-damaged fence shop/outbox.py 's.replace("AND token = ?\"", "AND token >= ?\"")'
-run "$tmp/bad/fence" 1 fence --root . --kind property --kind tla --kind runs
 says fence '^- \*\*Broken:\*\* `OUT-R4`: '
 pass "real TLC: a worker without its token check breaks OUT-R4"
 rm -rf "$tmp/bad"
 
-# the other languages: each needs its own tool chain
-for language in go rust typescript polars; do
-  case "$language" in go) need=go ;; rust) need=cargo ;; typescript) need=npm ;; polars) need=uv ;; esac
-  command -v "$need" >/dev/null || { echo "SKIP the $language example: no $need"; continue; }
-  run "$skill/assets/properties/$language" 0 "$language" --full
-  says "$language" '^- \*\*Planted faults:\*\* ([0-9]+) of \1 noticed$'
-  pass "$language: $(sed -n 's/^- \*\*Planted faults:\*\* //p' "$tmp/$language"), $(sed -nE 's/.*exit 0, ([^;]*).*/\1/p' "$tmp/$language")"
-done
+# the other languages, two at a time: each needs its own tool chain
+example() { # <language> <the command it needs>
+  command -v "$2" >/dev/null || { echo "SKIP the $1 example: no $2"; return 0; }
+  run "$skill/assets/properties/$1" 0 "$1" --full
+  says "$1" '^- \*\*Planted faults:\*\* ([0-9]+) of \1 noticed$'
+  pass "$1: $(sed -n 's/^- \*\*Planted faults:\*\* //p' "$tmp/$1"), $(sed -nE 's/.*exit 0, ([^;]*).*/\1/p' "$tmp/$1")"
+}
+(example go go; example polars uv) &
+(example rust cargo; example typescript npm) &
+for job in $(jobs -p); do wait "$job" || fail "an example (see above)"; done
