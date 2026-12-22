@@ -77,7 +77,7 @@ SEND_TO = re.compile(r"\bfor\b[^.;:]*?\buse ([a-z0-9]+(?:-[a-z0-9]+)*)(?=[.;,\"]
 PLAYBOOK = re.compile(r"(?<![\w/-])playbook-[a-z]+(?:-[a-z]+)*(?![\w*-])")
 # names that once were skills, for the places where nothing else says that a skill is meant. Add a skill's name here
 # when you remove or rename it (names with a hyphen only: `planner` is also a role)
-RETIRED = {"py-data", "benchmark-checklist", "data-realtime-metrics", "formal-verify"}
+RETIRED = {"py-data", "benchmark-checklist", "data-realtime-metrics", "formal-verify", "verify-maintain", "ci-fixer"}
 RETIRED_REF = re.compile(rf"(?<![\w/-])(?:{'|'.join(sorted(RETIRED))})(?![\w-])")
 SKILL_DIRS = ("assets", "references", "scripts")
 # a path: `<github skill>/scripts/x.py`, `../x/y.md`, `references/x.md`. It ends before a placeholder or a glob
