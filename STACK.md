@@ -61,7 +61,8 @@ Router rule: Go unless the task is ML or data (Python) or a measured hot path (R
 |---|---|---|
 | Formatting and lint | gofmt + goimports + golangci-lint; ruff and PEP 8 (79); rustfmt + clippy `-D warnings`; ESLint | language skills |
 | Tests | tests first for bugs; Go `testing`, pytest, `cargo test`, Vitest + Testing Library, Playwright | `tdd` |
-| Money paths | replay of a recorded day against a golden file; formal checks for state machines | `replay-test`, `formal-verify` |
+| Risky logic: amounts, limits, state changes, retries, duplicates | rules with IDs, checked on the real code: property tests (Hypothesis, `rapid`, `proptest`, fast-check), Lean 4 with shared cases, TLA+ with recorded runs; one report in the pull request, no merge condition | `logic-proof` |
+| Money paths | replay of a recorded day against a golden file, beside the rules above | `replay-test`, `logic-proof` |
 | Review | an agent that wrote none of the change reviews (another model family when the table offers one); findings are proven by a run | `interrogate` |
 
 ## Agents

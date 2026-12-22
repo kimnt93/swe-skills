@@ -23,6 +23,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | goose migrations: `CONCURRENTLY`, defaults, destructive markers | `db-migrations/scripts/check_migrations.py` |
 | API contract: `/v1`, `/docs`, `/healthz`, port 3000 | `api-contract/scripts/audit_api.py`, `probe_api.py` |
 | money-path: replay, duplicates, redelivery | `replay-test/scripts/replay.py` |
+| rules of risky logic: a proof that is none, a model without a link to the code, a rule about nothing, a fault nobody notices, a rule changed quietly | `logic-proof/scripts/logic_gate.py --self-test`, its examples run by `tests/logic_proof_test.sh`; it reports and blocks nothing |
 | TypeScript: strict, no `any`, no `console` | the `ts-code` templates' `tsconfig.json` and ESLint config |
 | architecture: layers and imports | Go `archcheck`, Python `lint-imports` (both in `make verify`) |
 | one place sets harness, model and effort | `agent_table.py` (no default), the "one agent table" checks in `tests/enforcement_test.sh` |
@@ -48,10 +49,14 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | `make skills` | list the skills |
 | `make <harness> REMOVE=1` | uninstall (only what this tool installed) |
 | `make cli` | link the `<name>-cli` command into `~/.local/bin` |
-| `make test` | build, enforcement, harness, frontend, testing-skill, build-slot and cli tests |
+| `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot and cli tests |
 | `make docs` | regenerate `docs/skills.md`, `docs/harnesses.md` and the index in `docs/skills/README.md` |
 | `make package` | `dist/<name>-<version>.zip` |
 | `make publish` | release `dist/<name>/` into a publish repo, commit and tag (`PUSH=1` pushes) |
+
+`tests/logic_proof_test.sh` runs the `logic-proof` examples end to end when Lean and TLC are in the cache
+(`python3 src/skills/logic-proof/scripts/logic_gate.py setup`), and says SKIP with that command when they are not;
+`LOGIC_TOOLS_REQUIRED=1` makes missing tools a failure.
 
 `make test` runs `tests/testing_skills_test.sh` without a browser: the API and command-line runner against the local
 fixture in `tests/fixtures/web-app/`. Run the browser half after changing a testing skill. It needs `uv`, `ffmpeg` and

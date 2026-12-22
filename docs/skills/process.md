@@ -179,15 +179,18 @@ redelivered (`--mutate redeliver:3`); the end state must not change. `record` re
 file without `--force`. `--self-test` proves the script catches a non-idempotent engine. **Files.**
 `scripts/replay.py`, `references/entrypoint.md` (Go, Python, Rust shapes).
 
-### formal-verify
+### logic-proof
 
-**What it is.** Check every case in a stated scope, where tests cannot reach. **Use it when** an order or
-position state machine, retries around a commit, concurrent balance updates, a parser, Rust `unsafe`. **Tools.**
-TLA+ (TLC) for bad orderings; property-based tests on the real code (Go `testing/quick` or `rapid`, Python
-Hypothesis, Rust `proptest`); Kani for Rust `unsafe` and overflow. **Rules.** Show each property failing on a
-broken variant first; a failure on current code is a finding, never a reason to weaken the property; state the
-bounds; edit only the verification. **References.** `create` (first check, leaves a project-local skill),
-`maintain` (after code changes: replay each counterexample against the real code).
+**What it is.** Rules of risky logic, checked on the real code, with one short report. **Use it when** a wrong result loses
+money, repeats or loses an action, breaks saved state or lets someone in: amounts, limits, rounding, state changes, retries,
+leases, duplicate messages, permissions. **What happens.** The rules come first, from the document: an ID, plain words, a source,
+an allowed and a refused case with numbers. Every rule gets a property test on the real code; a calculation also a Lean 4 proof
+for every input, tied to the code by 200,000 shared cases; a worker, consumer or retry also a TLA+ model, tied to the code by
+recorded runs. `scripts/logic_gate.py run` checks them and prints the `## Logic proof` section for the pull request; `run --full` also
+plants a fault for each rule and demands that something notices. **It blocks no merge.** A rule the code breaks is an ordinary finding.
+**Files.** `references/` (rules, property tests, Lean, TLA+, the stack's building blocks, the manifest, review, maintenance, other tools);
+`assets/example` (Python, complete) and `assets/properties` (Go, Rust, TypeScript, polars). **Setup.** `logic_gate.py setup` puts Lean
+and TLC (about 3.4 GB) into one per-user cache; property tests need neither.
 
 ### correct
 
