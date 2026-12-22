@@ -52,8 +52,20 @@ go_verify GOLANGCI=true;                 want_verify -ne "Order.Price is a point
 rm "$mini/internal/domain/order/order.go"
 cp -r "$root/tests/fixtures/bad-arch-go/internal/domain" "$mini/internal/"
 go_verify GOLANGCI=true;                 want_verify -ne "the domain does no I/O" "a breached layer must fail"
-! grep -rn -- '-tags e2e' "$skills"/{tdd,go-code,router} "$root/docs" || fail "the Go template's build tag is integration, not e2e"
-pass "go template: make verify passes a clean module, names a linter that did not run (fails in CI), fails format, structs and layers"
+# with the verify-create skill's verify.mk beside it, included by the template or once more by hand, each check still runs once
+runs() { local n; n="$(grep -c -- "$2" "$tmp/plan.txt" || true)"; [ "$n" = "$1" ] || { cat "$tmp/plan.txt"; fail "go template, $3: '$2' runs $n times, not $1"; }; }
+each_once() {
+  make -s -n -C "$mini" verify GOLANGCI=true >"$tmp/plan.txt" 2>&1
+  for check in 'fmt --diff' '&& true run' 'go vet' 'go test -race' 'scripts/structcheck' 'scripts/archcheck'; do runs 1 "$check" "$2"; done
+  for check in audit_api.py probe_api.py 'go test -tags integration'; do runs "$1" "$check" "$2"; done
+}
+each_once 0 "alone"
+cp "$skills/verify-create/assets/verify.mk" "$mini/"
+each_once 1 "with verify.mk"
+echo 'include verify.mk' >>"$mini/Makefile"
+each_once 1 "with verify.mk included twice"
+! grep -rn -- '-tags e2e' "$root/src" "$root/docs" || fail "the Go template's build tag is integration, not e2e"
+pass "go template: make verify passes a clean module, names a linter that did not run (fails in CI), fails format, structs and layers; with verify.mk each check runs once"
 
 # 2. Python imports: no pydantic, no pandas (ruff TID251 in the py-code template)
 ruff=(ruff)

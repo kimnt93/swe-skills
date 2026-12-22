@@ -26,6 +26,8 @@ drive it like a user. Build both, and prove them once end to end.
 ## 2. The lever: `make verify`
 
 Copy [`assets/verify.mk`](assets/verify.mk) into the repo and `include verify.mk` from its Makefile.
+The Makefile of the Go template includes it by itself as soon as the file is there: its own `verify` target then leaves
+the lint (with the format check), the race tests, `structcheck` and `archcheck` to `verify.mk` and adds `go vet`, so each runs once.
 Set `RUN`, `E2E`, `SERVICE`, `PORT`. Vendor the check scripts it calls into `tools/skills/` with the
 same layout (`api-contract/scripts/`, `db-migrations/scripts/`, `go-code/scripts/structcheck/`,
 `go-code/scripts/archcheck/`), so
