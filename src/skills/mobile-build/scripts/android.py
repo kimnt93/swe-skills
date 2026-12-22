@@ -432,6 +432,7 @@ def self_test() -> int:
         # the SDK: ANDROID_HOME first, then ANDROID_SDK_ROOT, then adb on PATH, then the usual folders, else a stop
         os.environ.pop("ANDROID_HOME", None)
         os.environ.pop("ANDROID_SDK_ROOT", None)
+        globals()["USUAL"] = tuple(p for p in USUAL if p.startswith("~"))  # this machine may have a real SDK in the others
         assert "no Android SDK found" in refused(find_sdk)
         usual = home / "Android" / "Sdk"
         shutil.copytree(sdk_root, usual, symlinks=True)
