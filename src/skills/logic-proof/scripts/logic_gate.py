@@ -8,6 +8,7 @@
     logic_gate.py run --rule PAY-R1 --kind property     only this rule, only this kind (each may be repeated)
     logic_gate.py run --base <ref>              compare the rules with <ref> (default: the merge base with origin/main)
     logic_gate.py run --seed 7                  repeat the shared cases of an earlier run (default: a fresh seed)
+    logic_gate.py save                          write the answers of the proved model and the accepted runs into the project
     logic_gate.py changed [--base <ref>]        which covered files a diff touches; none: it needs no gate
     logic_gate.py check                         read the manifest only
     logic_gate.py --self-test                   every safeguard refuses what it must (needs no Lean and no Java)
@@ -17,7 +18,8 @@ folder to copy (default: the git repository around the manifest, else the manife
 
 IT RUNS THE COMMANDS THE MANIFEST NAMES. On a pull request that is the author's code: check that it is safe to run first.
 Everything runs in one copy of the project under the cache, never in your checkout, so planted faults and damaged runs
-cannot leave a trace there. The report goes to stdout, progress and the place of the logs to stderr.
+cannot leave a trace there; only `save` writes into it: the saved answers and runs that the manifest names, and only when
+code and model agree. The report goes to stdout, progress and the place of the logs to stderr.
 
 Exit: 0 every rule holds and every safeguard passed; 1 a rule is broken or a safeguard failed; 2 not finished (a time
 limit, a missing tool, a bad manifest). LOGIC_TOOLS=<dir> moves the cache (default ~/.cache/@PLUGIN@-logic).
@@ -71,6 +73,10 @@ JARS = {  # never TLC's `rolling` tag: its file changes
 JAVA_MIN = 11
 MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
 SLOT = "@PLUGIN@-build-slot"
+SAVED = 1_000  # cases in the file that a project's own tests read; the seed of `save` is fixed, so saving twice changes nothing
+SAVED_SEED = 1
+SAVED_LINES = 20  # of that file: a reviewer's limit on changed lines counts them
+SAVE = "A bug: fix the code. Changed on purpose: change the rule and the model, then run `logic_gate.py save`"
 
 
 class Stop(Exception):
@@ -238,17 +244,19 @@ LEANS = {"dir": ("text", True), "modules": ("list of texts", True), "statements"
          "timeout": ("number", False)}
 CASES = {"name": ("text", True), "generate": ("command", True), "product": ("command", True),
          "model": ("command", True), "count": ("number", False), "outcome": ("text", False),
-         "outcomes": ("object", True), "timeout": ("number", False)}
+         "outcomes": ("object", True), "saved": ("object", True), "timeout": ("number", False)}
+SAVED_CASES = {"file": ("text", True), "test": ("text", True)}
+SAVED_RUNS = {"dir": ("text", True), "test": ("text", True)}
 MODEL = {"name": ("text", True), "dir": ("text", True), "module": ("text", True), "statements": ("list of texts", True),
          "small": ("text", True), "full": ("text", True), "runs": ("object", True), "timeout": ("number", False),
          "full_timeout": ("number", False)}
 RUNS = {"record": ("command", True), "module": ("text", True), "config": ("text", True),
-        "damage": ("list of objects", True), "timeout": ("number", False)}
+        "damage": ("list of objects", True), "saved": ("object", True), "timeout": ("number", False)}
 HARM = {"run": ("text", True), "do": ("text", True), "at": ("object", True), "set": ("object", False)}
 FAULT = {"id": ("text", True), "file": ("text", True), "find": ("text", True), "replace": ("any text", True),
          "noticed_by": ("list of texts", True)}
 ASSUMPTION = {"text": ("text", True), "guard": ("object", False)}
-GUARD = {"test": ("text", False), "alert": ("text", False), "file": ("text", False)}
+GUARD = {"test": ("text", False), "alert": ("text", False), "file": ("text", False), "none": ("text", False)}
 
 
 def is_a(value, kind: str) -> bool:
@@ -329,6 +337,43 @@ def cfg_for(text: str, properties: list[str], off: dict) -> str:
     return result
 
 
+def saved_cases(path: Path) -> list[tuple] | None:
+    """The (case, answer) pairs of a saved file, or None when it is no such file."""
+    try:
+        pairs = [pair for line in lines_of(path) for pair in json.loads(line)]
+    except (ValueError, TypeError):
+        return None
+    return [tuple(x) for x in pairs] if all(isinstance(x, list) and len(x) == 2 for x in pairs) else None
+
+
+def saved_run(path: Path) -> list[dict] | None:
+    """The events of one saved run, or None when the file is no such run."""
+    try:
+        events = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    return events if isinstance(events, list) and events and all(isinstance(e, dict) for e in events) else None
+
+
+@dataclass(frozen=True)
+class Keep:
+    """Something saved from the proved side, and the ordinary test that compares the real code with it. The test needs no
+    Lean and no Java, so a change of the code is noticed long before the next run of the gate."""
+    link: str  # cases:<name> or runs:<name>
+    what: str
+    place: str
+    test: str
+
+    def foreign(self, home: Path) -> str:
+        """'' when `save` may write here: it never replaces or removes what it did not write."""
+        path = home / self.place
+        if self.link.startswith("cases:"):
+            return self.place if path.is_dir() or path.is_file() and saved_cases(path) is None else ""
+        if path.is_file():
+            return self.place
+        return next((f"{self.place}/{x.name}" for x in sorted(path.glob("*")) if x.suffix != ".json" or saved_run(x) is None), "")
+
+
 class Manifest:
     """logic.json, checked. `problems` is everything wrong with it; it is used only when there are none."""
 
@@ -366,7 +411,12 @@ class Manifest:
                 shape(item, spec, f"{key} {item.get('name') or item.get('id') or n}", p)
         if self.lean:
             shape(self.lean, LEANS, "lean", p)
+        for cases in self.cases:
+            if is_a(cases.get("saved"), "object"):
+                shape(cases["saved"], SAVED_CASES, f"cases {cases.get('name')}, saved", p)
         for model in self.tla:
+            if is_a(model.get("runs"), "object") and is_a(model["runs"].get("saved"), "object"):
+                shape(model["runs"]["saved"], SAVED_RUNS, f"tla {model.get('name')}, saved", p)
             if is_a(model.get("runs"), "object") and shape(model["runs"], RUNS, f"tla {model.get('name')}, runs", p):
                 for harm in model["runs"]["damage"]:
                     shape(harm, HARM, f"tla {model.get('name')}, damage", p)
@@ -379,6 +429,8 @@ class Manifest:
         for assumption in self.assumptions:
             if "guard" in assumption:
                 shape(assumption["guard"], GUARD, "assumption guard", p)
+                if isinstance(assumption["guard"], dict) and "none" in assumption["guard"] and len(assumption["guard"]) > 1:
+                    p.append("assumption guard: 'none' says that there is no guard, so nothing stands beside it")
         for what, names in (("rule", [r.get("id") for r in self.rules]), ("fault", [f.get("id") for f in self.faults]),
                             ("cases", [c.get("name") for c in self.cases]), ("model", [m.get("name") for m in self.tla])):
             p += [f"two {what}s are called {name}" for name, count in Counter(names).items() if count > 1]
@@ -407,6 +459,15 @@ class Manifest:
                          "model that nothing ties to the code proves nothing about it")
             if "tla" in rule:
                 self.model_references(rule, texts)
+        for keep in self.keeps():
+            if not re.search(rf"{re.escape(keep.test)}(?!\w)", tested):
+                p.append(f"{keep.what}: no test {keep.test} in the test files")
+            if not (self.home / keep.place).resolve().is_relative_to(self.home) or (self.home / keep.place).resolve() == self.home:
+                p.append(f"{keep.what}: {keep.place} is not inside the folder of the manifest")
+            elif keep.foreign(self.home):
+                p.append(f"{keep.what}: {keep.foreign(self.home)} was not written by `save`: name a place of its own")
+        p += [f"two saved entries use {place}" for place, count in
+              Counter(os.path.normpath(k.place) for k in self.keeps()).items() if count > 1]
         if self.lean:
             pin = self.home / self.lean["dir"] / "lean-toolchain"
             if not pin.is_file() or pin.read_text(encoding="utf-8").strip() != TOOLCHAIN:
@@ -436,12 +497,14 @@ class Manifest:
         promised = "\n".join(texts[name] for name in model["statements"])
         self.problems += [f"rule {rule['id']}: {name} is not defined in {', '.join(model['statements'])}"
                           for name in want["properties"] if not re.search(rf"^{re.escape(name)}\s*==", promised, re.M)]
-        if not self.problems:
+        if not self.problems and "known_broken" not in rule:  # its protection may be the one that is not there yet
             try:
                 cfg_for((self.home / model["dir"] / model["small"]).read_text(encoding="utf-8"), want["properties"],
                         want["off"])
             except Stop as stop:
-                self.problems.append(f"rule {rule['id']}: {stop}")
+                self.problems.append(f"rule {rule['id']}: {stop}" + (
+                    "; is it a protection the code does not have yet? Then mark the rule `known_broken`"
+                    if str(stop).endswith("already") else ""))
 
     def statement_files(self) -> list[str]:
         """The files that say what is promised."""
@@ -450,12 +513,19 @@ class Manifest:
         names += [name for model in self.tla for name in model["statements"]]
         return list(dict.fromkeys(names))
 
+    def keeps(self) -> list[Keep]:
+        """What is saved for the project's own tests: per set of shared cases a file, per TLA+ model a folder."""
+        return [Keep(f"cases:{c['name']}", f"the saved answers of `{c['name']}`", c["saved"]["file"], c["saved"]["test"])
+                for c in self.cases] + \
+            [Keep(f"runs:{m['name']}", f"the saved runs of `{m['name']}`", m["runs"]["saved"]["dir"],
+                  m["runs"]["saved"]["test"]) for m in self.tla]
+
     def in_lean(self, name: str) -> bool:
         return bool(self.lean) and Path(name).is_relative_to(self.lean["dir"])
 
     def covers(self, name: str) -> bool:
         """Whether a change of this file, relative to the manifest, needs the gate."""
-        folders = ([self.lean["dir"]] if self.lean else []) + [m["dir"] for m in self.tla]
+        folders = ([self.lean["dir"]] if self.lean else []) + [m["dir"] for m in self.tla] + [k.place for k in self.keeps()]
         return (name == self.path.name or name in self.statement_files()
                 or any(Path(name).is_relative_to(folder) for folder in folders)
                 or any(pattern(glob).fullmatch(name) for glob in self.covered))
@@ -660,6 +730,10 @@ def test_state(text: str, results, name: str) -> str:
     return HOLDS if re.search(style["pass"].replace("{test}", re.escape(name)), text, re.M) else UNFINISHED
 
 
+NO_INPUT = "its property test fails; start its message with the rule's ID to see why here"
+IN_MODEL = "in the TLA+ model, "
+
+
 def counterexample(text: str, rule: str) -> str:
     """The input and both answers, from the last '<rule ID>: ...' line of the failing test."""
     found = []
@@ -668,7 +742,7 @@ def counterexample(text: str, rule: str) -> str:
             part = re.split(r"\\n|\\\"|[\"'`]\s*$", part)[0].strip()
             if part and not re.search(r"[{%$]\{?[a-z_]+[^ ]*|%[dvs]", part):  # the test's own source line
                 found.append(part)
-    return short(found[-1]) if found else "its property test fails; start its message with the rule's ID to see why here"
+    return short(found[-1]) if found else NO_INPUT
 
 
 STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
@@ -744,6 +818,79 @@ def compare_cases(cases: list[str], product: list[str], model: list[str]) -> str
     return "" if cases else "the generator printed no case"
 
 
+def stale_answers(saved: list[tuple], model: list[str], wanted: int, cases: dict) -> str:
+    """'' when the saved answers are those the model gives now, enough of them and with every outcome."""
+    for (case, answer), now in zip(saved, model):
+        if parsed(now) != answer:
+            return f"{short(compact(case))} is saved with {short(compact(answer))}, the model says {short(as_line(parsed(now)))}"
+    if len(model) != len(saved):
+        return f"the model answered {len(model)} of {len(saved)}"
+    if len(saved) < wanted:
+        return f"there are {len(saved)} of {wanted}"
+    return rare_outcomes([compact(answer) for _, answer in saved], cases.get("outcome", "outcome"), dict.fromkeys(cases["outcomes"], 1))
+
+
+def stale_runs(saved: dict[str, list[dict] | None], now: dict[str, list[dict]]) -> str:
+    """'' when the saved runs are those the real code makes now, else the first difference."""
+    for name in sorted({*saved, *now}):
+        old, new = saved.get(name), now.get(name)
+        if old is None or new is None:
+            return f"the run `{name}` is {'not saved' if old is None else 'saved, but not recorded any more'}"
+        for n in range(max(len(old), len(new))):
+            if old[n:n + 1] != new[n:n + 1]:
+                was, is_ = (short(compact(x[n])) if n < len(x) else "nothing" for x in (old, new))
+                return f"event {n + 1} of the run `{name}` is saved as {was}, the real code now does {is_}"
+    return ""
+
+
+def pick(asked: list[str], answers: list[str], key: str, wanted: dict) -> list[int]:
+    """The numbers of SAVED cases: some of every wanted outcome, however rare, then the first ones."""
+    kinds: dict[str, list[int]] = {name: [] for name in wanted}
+    for n, answer in enumerate(map(parsed, answers)):
+        name = str(answer.get(key)) if isinstance(answer, dict) else ""
+        if name in kinds and len(kinds[name]) < SAVED // (2 * len(kinds)):
+            kinds[name].append(n)
+    chosen = {n for numbers in kinds.values() for n in numbers}
+    for n in range(len(asked)):
+        if len(chosen) >= SAVED:
+            break
+        chosen.add(n)
+    return sorted(chosen)
+
+
+def rows(pairs: list[tuple]) -> list[str]:
+    """The saved file: each line a JSON list of [case, answer], at most SAVED_LINES of them."""
+    size = -(-len(pairs) // SAVED_LINES) or 1
+    return [compact([list(x) for x in pairs[n:n + size]]) + "\n" for n in range(0, len(pairs), size)]
+
+
+def as_line(case) -> str:
+    """A saved case as the generator printed it: JSON, or plain text."""
+    return case if isinstance(case, str) else compact(case)
+
+
+def compact(value) -> str:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def bent(value):
+    """Another answer of the same shape: one number or one text in it is different. None when there is neither."""
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, (int, float)):
+        return value + 1
+    if isinstance(value, str):
+        return value + "x"
+    items = list(value.items()) if isinstance(value, dict) else list(enumerate(value)) if isinstance(value, list) else []
+    for kinds in ((int, float), (str,), (dict, list)):  # a number first: every reader takes another number
+        for key, item in items:
+            if isinstance(item, kinds) and bent(item) is not None:
+                new = dict(value) if isinstance(value, dict) else list(value)
+                new[key] = bent(item)
+                return new
+    return None
+
+
 def parsed(line: str):
     try:
         return json.loads(line)
@@ -790,7 +937,7 @@ def judge_run(done: Done, events: int) -> Result:
         return Result(HOLDS) if int(said[2]) == events \
             else Result(FAILED, f"the model read {said[2]} of {events} events")
     if done.code == 0 and said:
-        return Result(BROKEN, f"refused at event {short(said[3])}")
+        return Result(BROKEN, "refused at event " + short(said[3].replace('\\"', '"')))  # TLC prints a text inside a text
     if done.code in (12, 13):
         found = re.search(r"^Error: (.* (?:is|was|were) violated)", done.out, re.M)
         return Result(BROKEN, found[1] if found else "a promise is violated")
@@ -923,11 +1070,19 @@ class Gate:
         self.problems: list[Result] = []  # what no single rule carries
         self.suites: dict[int, Done] = {}
         self.assumed: list[str] = []
+        links = {f"cases:{r['lean']['cases']}" for r in self.rules if "lean" in r} \
+            | {f"runs:{r['tla']['model']}" for r in self.rules if "tla" in r}
+        self.keeps = [k for k in manifest.keeps() if k.link in links]
+        self.stale: dict[str, Result] = {}  # what is saved for the project's own tests: is it still the proved side?
         names = {r["id"] for r in manifest.rules} - {r["id"] for r in self.rules}  # not picked with --rule
         picked = ({**f, "noticed_by": [n for n in f["noticed_by"] if n not in names]} for f in manifest.faults
                   if not names or any(r["id"] in f["noticed_by"] for r in self.rules))
-        self.planned = list(picked)
-        self.faults = "none listed" if not self.planned else "not run (quick)"
+        self.planned, known = list(picked), {r["id"] for r in manifest.rules if "known_broken" in r}
+        # a test that fails already cannot notice a fault: it is planted again when the mark is gone
+        self.waiting = [f"`{f['id']}` ({', '.join(f'`{n}`' for n in f['noticed_by'] if n in known)})" for f in self.planned
+                        if known & {*f["noticed_by"]}]
+        self.planned = [f for f in self.planned if not known & {*f["noticed_by"]}]
+        self.faults = "none listed" if not self.planned and not self.waiting else "not run (quick)"
         self.pool = ThreadPoolExecutor(64)
         self.used: list[str] = []
 
@@ -955,7 +1110,8 @@ class Gate:
                 if rules and self.kinds & {"tla", "runs"}:
                     chains.append(lambda model=model, rules=rules: self.tla(model, rules))
             self.each(lambda chain: chain(), chains)
-            if self.planned:
+            self.saved()
+            if self.planned or self.waiting:
                 self.planted()
         self.changed = self.rules_changed()
 
@@ -983,13 +1139,14 @@ class Gate:
     # property tests and the guards of the assumptions
 
     def property_tests(self) -> None:
-        wanted = [n for n, suite in enumerate(self.m.tests) if not self.args.rule or self.in_suite(n, self.rules)]
+        wanted = [n for n, suite in enumerate(self.m.tests) if not self.args.rule or self.in_suite(n, self.rules)
+                  or any(self.holds_test(n, k.test) for k in self.keeps)]
         self.each(self.suite, wanted)
         for rule in self.rules:
             self.put([rule], "property", self.tests_of(rule, list(self.suites.items())))
         for n in wanted:
             done, suite = self.suites[n], self.m.tests[n]
-            tests = [t for r in self.m.rules for t in r["tests"]]
+            tests = [t for r in self.m.rules for t in r["tests"]] + [k.test for k in self.m.keeps()]
             if done.code not in (0, None) and not any(
                     test_state(done.out, suite["results"], t) == BROKEN for t in tests) and any(
                     test_state(done.out, suite["results"], t) == HOLDS for t in tests):
@@ -1000,8 +1157,11 @@ class Gate:
                 self.assumption(assumption)
 
     def in_suite(self, n: int, rules: list[dict]) -> bool:
-        text = "\n".join((self.copy.home / name).read_text(encoding="utf-8") for name in self.m.tests[n]["files"])
-        return any(re.search(rf"{re.escape(test)}(?!\w)", text) for rule in rules for test in rule["tests"])
+        return any(self.holds_test(n, test) for rule in rules for test in rule["tests"])
+
+    def holds_test(self, n: int, test: str) -> bool:
+        return any(re.search(rf"{re.escape(test)}(?!\w)", (self.copy.home / name).read_text(encoding="utf-8"))
+                   for name in self.m.tests[n]["files"])
 
     def suite(self, n: int) -> None:
         suite = self.m.tests[n]
@@ -1022,6 +1182,110 @@ class Gate:
                     UNFINISHED, f"the test {test} did not run: {homes[0].tail() if homes else 'no suite holds it'}")
         return worst
 
+    # what is saved for the project's own tests
+
+    def saved(self) -> None:
+        """The saved answers and runs must be those of the proved side, and the test that reads them must pass and read them."""
+        for keep in self.keeps:
+            there = (self.copy.home / keep.place).exists()
+            stale = self.stale.get(keep.link, Result(HOLDS)) if there else Result(FAILED, "nothing is saved yet: run `logic_gate.py save`")
+            if stale.state != HOLDS:
+                self.problems.append(Result(stale.state, f"{keep.what}: {stale.text}"))
+                continue
+            if "property" not in self.kinds:
+                continue
+            homes = [n for n in self.suites if self.holds_test(n, keep.test)]
+            states = [test_state(self.suites[n].out, self.m.tests[n]["results"], keep.test) for n in homes]
+            if BROKEN in states:
+                if self.links.get(keep.link, Result(HOLDS)).state == HOLDS:  # else the difference is in the report already
+                    self.problems.append(Result(FAILED, f"`{keep.test}` fails: the code no longer does what is saved in "
+                                                        f"{keep.place}. {SAVE}"))
+            elif HOLDS not in states:
+                late = next((self.suites[n] for n in homes if self.suites[n].late), None)
+                self.problems.append(Result(UNFINISHED, out_of_time(late).text) if late else
+                                     Result(FAILED, f"the test `{keep.test}` of {keep.what} did not run"))
+            elif self.args.full:
+                self.reads(keep, homes[0])
+
+    def reads(self, keep: Keep, n: int) -> None:
+        """One saved thing damaged, in the copy: a test that still passes does not read it."""
+        say(f"damaged: {keep.what}")
+        if keep.link.startswith("cases:"):
+            path = self.copy.home / keep.place
+            pairs = saved_cases(path) or []
+            changed = bent(pairs[-1][1]) if pairs else None
+            text = "".join(rows([*pairs[:-1], (pairs[-1][0], changed)])) if changed is not None else ""
+        else:
+            path = sorted((self.copy.home / keep.place).glob("*.json"))[-1]
+            text = compact((saved_run(path) or [])[:-1]) + "\n"
+        original = path.read_bytes()
+        try:
+            path.write_text(text, encoding="utf-8")
+            suite = self.m.tests[n]
+            done = self.tests(f"damaged-{keep.link}", n, (keep.test,) if "only" in suite else ())
+        finally:
+            path.write_bytes(original)
+        state = test_state(done.out, suite["results"], keep.test)
+        if done.late or state != BROKEN:
+            self.problems.append(out_of_time(done) if done.late else Result(
+                FAILED, f"`{keep.test}` passes although {keep.place} was damaged: it does not compare all of it"
+                if state == HOLDS else f"`{keep.test}` did not run on a damaged {keep.place}: {done.tail()}"))
+
+    def answers_again(self, cases: dict) -> Result:
+        """HOLDS when the saved answers are still the answers of the model."""
+        path = self.copy.home / cases["saved"]["file"]
+        saved = saved_cases(path) if path.is_file() else None
+        if not saved:
+            return Result(FAILED, "nothing is saved yet: run `logic_gate.py save`")
+        self.case_file(cases, "saved").write_text("".join(as_line(case) + "\n" for case, _ in saved), encoding="utf-8")
+        done = self.answer(cases, "model", "saved")
+        if done.code != 0:
+            return out_of_time(done) if done.late else Result(FAILED, f"the model's program fails: {done.tail()}")
+        wrong = stale_answers(saved, lines_of(self.case_file(cases, "saved-model")), min(SAVED, cases.get("count", 200_000)), cases)
+        return Result(FAILED, f"{wrong}. Changed on purpose: run `logic_gate.py save`. Else fix the model") if wrong else Result(HOLDS)
+
+    def runs_again(self, model: dict, runs: dict[str, list[dict]]) -> Result:
+        """HOLDS when the runs the real code makes now are the saved ones."""
+        saved = {path.stem: saved_run(path) for path in (self.copy.home / model["runs"]["saved"]["dir"]).glob("*.json")}
+        if not saved:
+            return Result(FAILED, "nothing is saved yet: run `logic_gate.py save`")
+        wrong = stale_runs(saved, runs)
+        return Result(FAILED, f"{wrong}. {SAVE}") if wrong else Result(HOLDS)
+
+    def save(self) -> tuple[dict[Path, str], list[str], list[str]]:
+        """The files to write, what they hold, and what stands in the way: only what code and model agree on is saved."""
+        files, notes, wrong = {}, [], []
+        if not self.prepare():
+            return files, notes, [p.text for p in self.problems]
+        problems = [lean_problem() if self.m.cases else "", tlc_problem() if self.m.tla else ""]
+        if any(problems):
+            raise Stop("; ".join(f"{p}: run `logic_gate.py setup`" for p in problems if p))
+        built = self.build_lean() if self.m.cases else Result(HOLDS)
+        for cases in self.m.cases:
+            state = built if built.state != HOLDS else self.product(cases)
+            state = self.against_model(cases) if state.state == HOLDS else state
+            if state.state != HOLDS:
+                wrong.append(f"cases {cases['name']}: {state.text}")
+                continue
+            asked, answers = lines_of(self.case_file(cases, "jsonl")), lines_of(self.case_file(cases, "model"))
+            key = cases.get("outcome", "outcome")
+            numbers = pick(asked, answers, key, cases["outcomes"])
+            pairs = [(parsed(asked[n]), parsed(answers[n])) for n in numbers]
+            seen = Counter(str(a.get(key)) for _, a in pairs if isinstance(a, dict))
+            files[Path(cases["saved"]["file"])] = "".join(rows(pairs))
+            notes.append(f"{cases['saved']['file']}: {len(pairs)} cases ({', '.join(f'{k} {v}' for k, v in sorted(seen.items()))})")
+        for model in self.m.tla:
+            state, runs = self.record(model)
+            if state.state == HOLDS:
+                state = self.accepted(model, runs)
+            if state.state != HOLDS:
+                wrong.append(f"tla {model['name']}: {state.text}")
+                continue
+            folder = Path(model["runs"]["saved"]["dir"])
+            files.update({folder / f"{name}.json": compact(events) + "\n" for name, events in runs.items()})
+            notes.append(f"{folder}: {len(runs)} runs ({', '.join(runs)})")
+        return files, notes, wrong
+
     def assumption(self, assumption: dict) -> None:
         text, guard, where = assumption["text"], assumption.get("guard", {}), ""
         if "test" in guard:
@@ -1038,6 +1302,9 @@ class Gate:
             path = self.copy.home / guard["file"]
             if not path.is_file() or guard["alert"] not in path.read_text(encoding="utf-8", errors="replace"):
                 self.problems.append(Result(FAILED, f"{where} that guards an assumption is not in {guard['file']}"))
+        elif "none" in guard:
+            self.problems.append(Result(UNFINISHED, ""))  # said once, with the assumption
+            where = f"none, {guard['none']}"
         else:
             self.problems.append(Result(FAILED, f"an assumption has no guard (a test, or an alert and its file): {text}"))
         self.assumed.append(f"{text} (guard: {where or 'none'})")
@@ -1058,8 +1325,9 @@ class Gate:
         elif "lean" in self.kinds:
             self.audit(rules)
         for cases, answer in zip(sets, answers):
-            self.links[f"cases:{cases['name']}"] = answer.result() if answer.result().state != HOLDS \
-                else self.against_model(cases)
+            link = f"cases:{cases['name']}"
+            self.links[link] = answer.result() if answer.result().state != HOLDS else self.against_model(cases)
+            self.stale[link] = self.answers_again(cases)
 
     def lake(self, name: str, *args: str, heavy: bool = False) -> Done:
         return self.runner.run(name, ["lake", *args], self.m.lean.get("timeout", 900), heavy=heavy,
@@ -1128,9 +1396,11 @@ class Gate:
                 f"{count} cases: {done.tail()}")
         return Result(HOLDS)
 
-    def answer(self, cases: dict, who: str) -> Done:
-        return self.runner.run(f"cases-{cases['name']}-{who}", cases[who], cases.get("timeout", 600),
-                               stdin=self.case_file(cases, "jsonl"), stdout=self.case_file(cases, who))
+    def answer(self, cases: dict, who: str, asked: str = "jsonl") -> Done:
+        """The cases in one file answered by the code or the model, into another."""
+        name = who if asked == "jsonl" else f"{asked}-{who}"
+        return self.runner.run(f"cases-{cases['name']}-{name}", cases[who], cases.get("timeout", 600),
+                               stdin=self.case_file(cases, asked), stdout=self.case_file(cases, name))
 
     def against_model(self, cases: dict) -> Result:
         done = self.answer(cases, "model")
@@ -1193,7 +1463,7 @@ class Gate:
                                           limit, text=own, workers=2))
             each = self.each(alone, rules)
             for rule, result in zip(rules, each):
-                self.put([rule], "TLA+", Result(result.state, f"in the TLA+ model, {result.text}")
+                self.put([rule], "TLA+", Result(result.state, IN_MODEL + result.text)
                          if result.state == BROKEN else result)
             if all(result.state == HOLDS for result in each) and rules == [r for r in self.m.rules if "tla" in r and
                                                                           r["tla"]["model"] == model["name"]]:
@@ -1206,7 +1476,10 @@ class Gate:
             self.put(rules, "TLA+", Result(FAILED, f"the model never takes the action `{'`, `'.join(idle)}`"))
 
     def switched_off(self, model: dict, rule: dict) -> None:
-        """A rule that still holds without its protection says nothing about the protection."""
+        """A rule that still holds without its protection says nothing about the protection. A rule that is broken with it
+        shows nothing either way."""
+        if "known_broken" in rule:
+            return
         text = (self.copy.home / model["dir"] / model["small"]).read_text(encoding="utf-8")
         off = rule["tla"]["off"]
         done = self.tlc(f"tla-{model['name']}-off-{rule['id']}", model, model["module"], f"gate-off-{rule['id']}.cfg",
@@ -1250,12 +1523,6 @@ class Gate:
         if state.state != HOLDS:
             return state
 
-        def good(name: str) -> Result:
-            found = self.judge(model, name, runs[name])
-            return found if found.state == HOLDS else Result(
-                UNFINISHED if found.state == UNFINISHED else FAILED,
-                f"the recorded run `{name}` of the real code is no behaviour of the model: {found.text}")
-
         def bad(item: tuple[int, dict]) -> Result:
             n, harm = item
             what = f"the run `{harm['run']}` with {harm['do']} at {json.dumps(harm['at'])}"
@@ -1270,11 +1537,21 @@ class Gate:
             return Result(FAILED, f"the model accepts {what}: it checks too little") if found.state == HOLDS \
                 else Result(found.state, f"{what}: {found.text}")
 
-        for results in (self.each(good, runs), self.each(bad, enumerate(model["runs"]["damage"], 1))):
-            wrong = [r for r in results if r.state != HOLDS]
-            if wrong:
-                return wrong[0]
-        return Result(HOLDS)
+        found = self.accepted(model, runs)
+        if found.state != HOLDS:
+            return found
+        self.stale[f"runs:{model['name']}"] = self.runs_again(model, runs)
+        return next((r for r in self.each(bad, enumerate(model["runs"]["damage"], 1)) if r.state != HOLDS), Result(HOLDS))
+
+    def accepted(self, model: dict, runs: dict[str, list[dict]]) -> Result:
+        """HOLDS when each recorded run is a behaviour of the model."""
+        def good(name: str) -> Result:
+            found = self.judge(model, name, runs[name])
+            return found if found.state == HOLDS else Result(
+                UNFINISHED if found.state == UNFINISHED else FAILED,
+                f"the recorded run `{name}` of the real code is no behaviour of the model: {found.text}")
+
+        return next((r for r in self.each(good, runs) if r.state != HOLDS), Result(HOLDS))
 
     # planted faults
 
@@ -1298,7 +1575,8 @@ class Gate:
                 wrong.append(f"`{fault['id']}` {found.text}")
                 self.problems.append(Result(found.state, ""))
         total = len(self.planned)
-        self.faults = f"{total - len(wrong)} of {total} noticed" + ("; " + "; ".join(wrong) if wrong else "")
+        self.faults = "; ".join([f"{total - len(wrong)} of {total} noticed", *wrong, *(
+            [f"waiting for a known broken rule: {', '.join(self.waiting)}"] if self.waiting else [])])
 
     def plant(self, fault: dict, text: str) -> Result:
         path, in_lean = self.copy.home / fault["file"], self.m.in_lean(fault["file"])
@@ -1322,11 +1600,14 @@ class Gate:
         return next((r for r in found if r.state != HOLDS), Result(HOLDS))
 
     def faulted_tests(self, fault: dict, n: int, tests: tuple[str, ...]) -> Done:
-        """A suite on the faulted code; only the named test when the suite says how."""
+        return self.tests(f"fault-{fault['id']}", n, tests)
+
+    def tests(self, name: str, n: int, tests: tuple[str, ...]) -> Done:
+        """A suite once more, on what was changed in the copy; only the named test when the suite says how."""
         suite, more = self.m.tests[n], [x.replace("{test}", t) for t in tests for x in self.m.tests[n]["only"]]
         command = suite["command"]
         command = {**command, "run": command["run"] + more} if isinstance(command, dict) else command + more
-        return self.runner.run(f"fault-{fault['id']}-tests-{n + 1}", command, suite.get("timeout", 600))
+        return self.runner.run(f"{name}-tests-{n + 1}", command, suite.get("timeout", 600))
 
     def noticed(self, fault: dict, name: str, suites: list[tuple[int, Done]]) -> Result:
         """HOLDS when this check, which passes on the code as it is, fails on the faulted code."""
@@ -1378,7 +1659,7 @@ class Gate:
         home = self.m.home.relative_to(self.copy.root)
         before = git(self.copy.root, "show", f"{base}:{(home / self.m.path.name).as_posix()}")
         if before is None:
-            return f"all {len(self.m.rules)} rules are new: compare with the accepted plan"
+            return f"all {len(self.m.rules)} rules are new: compare with the accepted plan or the issue"
         try:
             old = json.loads(before)
         except ValueError:
@@ -1388,7 +1669,7 @@ class Gate:
             now = (self.m.home / name).read_text(encoding="utf-8")
             if git(self.copy.root, "show", f"{base}:{Path(os.path.normpath(home / name)).as_posix()}") != now:
                 found.append(f"`{name}`")
-        return f"{', '.join(found)}: compare with the accepted plan" if found else "none"
+        return f"{', '.join(found)}: compare with the accepted plan or the issue" if found else "none"
 
     def of(self, rule: dict) -> dict[str, Result]:
         """What each check says, a model's answer counting only while the model is tied to the code."""
@@ -1407,7 +1688,10 @@ class Gate:
             states = [r.state for r in checks.values()]
             known = rule.get("known_broken")
             if BROKEN in states:
-                why = "; ".join(r.text for r in checks.values() if r.state == BROKEN)
+                why = [r.text for r in checks.values() if r.state == BROKEN]
+                if checks.get("property", Result(HOLDS)).state == BROKEN and why[0] != NO_INPUT:
+                    why = ["also broken in the TLA+ model" if text.startswith(IN_MODEL) else text for text in why]
+                why = "; ".join(why)
                 broken.append(f"{name}: known, {known}" if known else f"{name}: {why}")
                 codes.add(0 if known else 1)
             elif known and states and set(states) == {HOLDS}:
@@ -1504,25 +1788,54 @@ def project(args: argparse.Namespace) -> tuple[Manifest, Path]:
     return manifest, root
 
 
-def run(args: argparse.Namespace) -> int:
-    started = time.monotonic()
+@contextlib.contextmanager
+def gate_of(args: argparse.Namespace):
+    """The gate on a fresh copy of the project; nobody else uses that copy meanwhile."""
     manifest, root = project(args)
     copy = Copy(root, manifest.home)
     Copy.forget_gone()
     with locked(copy.base.with_suffix(".lock"), f"the copy of {manifest.home}"):
-        started = time.monotonic()
         shutil.rmtree(copy.logs, ignore_errors=True)
         copy.sync()
         say(f"logs: {copy.logs}")
         gate = Gate(manifest, copy, args)
         try:
-            gate.run()
-            text, code = gate.report(started)
+            yield gate
         finally:
             gate.runner.stop()
             gate.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def run(args: argparse.Namespace) -> int:
+    with gate_of(args) as gate:
+        started = time.monotonic()
+        gate.run()
+        text, code = gate.report(started)
     print(text)
     return code
+
+
+def save(args: argparse.Namespace) -> int:
+    """Write what the project's own tests compare the code with: all of it, or nothing."""
+    args.kind, args.rule, args.full, args.seed, args.base = None, None, False, SAVED_SEED, None
+    with gate_of(args) as gate:
+        home = gate.m.home
+        files, notes, wrong = gate.save()
+        wrong += [f"{name} is ignored by git, so nobody else would get it" for name in files
+                  if git(home, "check-ignore", "-q", str(home / name)) is not None]
+        if wrong:
+            print("nothing was written:\n" + "\n".join(f"  {text}" for text in wrong))
+            return 1
+        for model in gate.m.tla:  # runs that are no longer recorded; `check` made sure that only runs are in there
+            for path in (home / model["runs"]["saved"]["dir"]).glob("*.json"):
+                if path.relative_to(home) not in files:
+                    path.unlink()
+        for name, text in files.items():
+            (home / name).parent.mkdir(parents=True, exist_ok=True)
+            (home / name).write_text(text, encoding="utf-8")
+    print("\n".join(["saved, commit it with the change:", *(f"  {note}" for note in notes)]) if notes
+          else "nothing to save: no shared cases and no TLA+ model")
+    return 0
 
 
 def covered(args: argparse.Namespace) -> int:
@@ -1543,11 +1856,11 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup").add_argument("--check", action="store_true")
-    for name in ("run", "changed", "check"):
+    for name in ("run", "save", "changed", "check"):
         command = sub.add_parser(name)
         command.add_argument("--manifest", default="logic.json")
         command.add_argument("--root")
-        if name != "check":
+        if name in ("run", "changed"):
             command.add_argument("--base")
         if name == "run":
             command.add_argument("--full", action="store_true")
@@ -1561,10 +1874,15 @@ def main(argv: list[str]) -> int:
             return setup(args.check)
         if args.cmd == "run":
             return run(args)
+        if args.cmd == "save":
+            return save(args)
         if args.cmd == "changed":
             return covered(args)
-        project(args)
+        manifest, _ = project(args)
         print(f"{args.manifest}: usable")
+        for keep in manifest.keeps():
+            if not (manifest.home / keep.place).exists():
+                print(f"  {keep.what}: nothing is saved yet: run `logic_gate.py save`")
         return 0
     except Stop as stop:
         print(f"logic_gate: {stop}", file=sys.stderr)
@@ -1606,7 +1924,7 @@ if "Judge" in config:
     elif "crash" in mode:
         print("Error: Parsing failed"); sys.exit(150)
     else:
-        print('"RUN REFUSED at event 2: ..."')
+        print('"RUN REFUSED at event 2: [e |-> \\"send\\"]"')
     sys.exit(0)
 if ("Fence = FALSE" in config and "weak" not in mode) or "broken" in mode:
     print("Error: Invariant ONCE is violated.\nState 1: <Initial predicate>\nState 2: <Claim(1) line 3, col 1>\n"
@@ -1616,18 +1934,26 @@ print("Model checking completed. No error has been found.\nThe coverage statisti
       "<Init line 1, col 1 to line 1, col 4 of module M>: 1:1\n<Claim line 2, col 1 to line 2, col 4 of module M>: 3:5\n"
       f"<Send line 3, col 1 to line 3, col 4 of module M>: {'0:0' if 'idle' in mode else '2:4'}")
 '''
-FAKE_TESTS = r'''import os, sys, time
+FAKE_TESTS = r'''import json, os, sys, time
 sys.path.insert(0, ".")
 import code_
 def check(name, ok, message):
     if len(sys.argv) < 2 or sys.argv[1] == name:
         print(("PASSED t.py::" if ok else "FAILED t.py::") + name + ("" if ok else " - AssertionError: " + message))
     return ok
+def answers():
+    if not os.path.exists("saved/pay.jsonl"):
+        return False
+    pairs = [pair for line in open("saved/pay.jsonl") for pair in json.loads(line)]
+    return all(code_.pay(c["asked"], c["limit"]) == a["n"] for c, a in pairs)
+def runs():
+    return os.path.exists("saved/box/calm.json") and code_.work() == [e["e"] for e in json.load(open("saved/box/calm.json"))]
 if code_.SLOW:
     time.sleep(30)
 got, sent = code_.pay(9, 5), code_.work()
 fine = [check("test_pay_r1", got <= 5, f"PAY-R1: asked 9, limit 5, expected 5, got {got}"),
         check("test_out_r1", sent.count("send") == 1, "OUT-R1: expected one send"),
+        check("test_saved_pay", answers(), "not the saved answers"), check("test_saved_box", runs(), "not the saved runs"),
         check("test_contract", code_.CONTRACT and os.environ["LOGIC_CASES"] == "100000", "the other side changed")]
 sys.exit(0 if all(fine) else 1)
 '''
@@ -1670,10 +1996,12 @@ def fake_manifest() -> dict:
         "tests": [{"command": ["python3", "t.py"], "only": ["{test}"], "results": "pytest", "files": ["t.py"]}],
         "lean": {"dir": "lean", "modules": ["Model", "Proofs"], "statements": ["lean/Spec.lean"]},
         "cases": [{"name": "pay", "generate": ["python3", "cases.py", "{count}", "{seed}"], "count": 300,
-                   "product": ["python3", "adapter.py"], "model": ["python3", "model.py"], "outcomes": {"paid": 5, "cut": 5}}],
+                   "product": ["python3", "adapter.py"], "model": ["python3", "model.py"], "outcomes": {"paid": 5, "cut": 5},
+                   "saved": {"file": "saved/pay.jsonl", "test": "test_saved_pay"}}],
         "tla": [{"name": "box", "dir": "tla", "module": "Rules", "statements": ["tla/Rules.tla"], "small": "small.cfg",
                  "full": "full.cfg", "runs": {
-                     "record": ["python3", "record.py", "{out}"], "module": "Run", "config": "run.cfg", "damage": [
+                     "record": ["python3", "record.py", "{out}"], "module": "Run", "config": "run.cfg",
+                     "saved": {"dir": "saved/box", "test": "test_saved_box"}, "damage": [
                          {"run": "calm", "do": "drop", "at": {"e": "claim"}}, {"run": "calm", "do": "swap", "at": {"e": "send"}},
                          {"run": "calm", "do": "change", "at": {"e": "claim"}, "set": {"t": 2}},
                          {"run": "calm", "do": "double", "at": {"e": "send"}}]}}],
@@ -1690,11 +2018,17 @@ def fake_manifest() -> dict:
     }
 
 
+FAKE_SAVED: dict[str, str] = {}  # what `save` wrote for the project as it is; the first case of the self-test fills it
+
+
 class Case:
-    """One project, changed in one way, and what the gate must say about it."""
+    """One project, changed in one way, and what the gate must say about it. `files` with the text None are left out;
+    `resave` runs `save` on the changed project first; `writes` are the only files the command may write."""
 
     def __init__(self, name: str, code: int, *words: str, change=None, args: str = "", files: dict | None = None,
-                 facts=None, uncommitted: dict | None = None, absent: str = "", tools: bool = True) -> None:
+                 facts=None, uncommitted: dict | None = None, absent: str = "", tools: bool = True, resave: bool = False,
+                 writes: tuple[str, ...] = ()) -> None:
+        self.resave, self.writes = resave, writes
         self.name, self.code, self.words, self.change, self.args = name, code, words, change, args
         self.files, self.facts, self.uncommitted, self.absent, self.tools = files or {}, facts, uncommitted, absent, tools
 
@@ -1706,7 +2040,8 @@ class Case:
             self.change(manifest)
         if self.facts:
             self.facts(facts)
-        files = {**FAKE_TOOLS, "lean/facts.json": json.dumps(facts), "logic.json": json.dumps(manifest), **self.files}
+        files = {**FAKE_TOOLS, "lean/facts.json": json.dumps(facts), "logic.json": json.dumps(manifest), **FAKE_SAVED, **self.files}
+        files = {name: text for name, text in files.items() if text is not None}
 
         def write(root: Path, texts: dict) -> None:
             for name, text in texts.items():
@@ -1723,6 +2058,14 @@ class Case:
             (tools / "lean.ok").unlink()
         env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "LOGIC_TOOLS": str(tools),
                "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": os.devnull}
+
+        def gate(*words: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, os.path.abspath(__file__), *words], cwd=home, env=env, text=True,
+                                  capture_output=True, timeout=120)
+        if self.resave:
+            done = gate("save")
+            if done.returncode:
+                return f"{self.name}: `save` first: {done.stdout}{done.stderr}"
         for command in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit",
                                                         "-qm", "base"]):
             subprocess.run(["git", "-C", str(home), *command], env=env, check=True, capture_output=True)
@@ -1730,17 +2073,23 @@ class Case:
         if self.uncommitted:
             write(home, {k: v if isinstance(v, str) else json.dumps(v(fake_manifest())) for k, v in self.uncommitted.items()})
             before = {x: (home / x).read_bytes() for x in walk(home)}
-        words = self.args.split() if self.args.startswith(("changed", "check")) else \
+        words = self.args.split() if self.args.startswith(("changed", "check", "save")) else \
             ["run", "--base", "HEAD", *self.args.split()]
-        done = subprocess.run([sys.executable, os.path.abspath(__file__), *words], cwd=home, env=env, text=True,
-                              capture_output=True, timeout=120)
+        done = gate(*words)
         said = done.stdout + (done.stderr if done.returncode == 2 and "## Logic proof" not in done.stdout else "")
         wrong = [] if done.returncode == self.code else [f"exit {done.returncode}, not {self.code}"]
         wrong += [f"does not say {word!r}" for word in self.words if word not in said]
         wrong += [f"says {self.absent!r}"] if self.absent and self.absent in said else []
-        if before != {x: (home / x).read_bytes() for x in walk(home)}:
-            wrong.append("the checkout was changed")
+        after = {x: (home / x).read_bytes() for x in walk(home)}
+        changed = {x for x in {*before, *after} if before.get(x) != after.get(x)}
+        if changed != set(self.writes):
+            wrong.append(f"it wrote {sorted(changed)} into the checkout, not {sorted(self.writes)}")
+        if self.name == SAVES_BOTH:
+            FAKE_SAVED.update({x: after[x].decode() for x in changed})
         return f"{self.name}: {'; '.join(wrong)}\n{said}{done.stderr[-1500:]}" if wrong else ""
+
+
+SAVES_BOTH = "save: both, when code and model agree"
 
 
 def edit(*path, to):
@@ -1775,7 +2124,19 @@ def the_cases() -> list[Case]:
     held, both = "`PAY-R1` (property, Lean), `OUT-R1` (property, TLA+)", "**Not proved:** `PAY-R1` Lean: "
     out = "**Not proved:** `OUT-R1` TLA+: "
     quick = ("tests", 0, "timeout")
+    answers, calm = "saved/pay.jsonl", "saved/box/calm.json"
+    half = {**code("min(asked, limit)", "min(asked, limit) - (asked > 8)"),  # code and model changed together, and still in step
+            "model.py": FAKE_TOOLS["model.py"].replace("min(c['asked'], c['limit'])", "min(c['asked'], c['limit']) - (c['asked'] > 8)")}
+    above = {**code("min(asked, limit)", "min(asked, limit) + 1"), "model.py": FAKE_TOOLS["model.py"].replace(
+        "min(c['asked'], c['limit'])", "min(c['asked'], c['limit']) + 1")}  # one more than the limit, in the model too
+    bare = {**code('"send", ', '"send", "send", '), "tla/mode.txt": "lax", "tla/small.cfg": FAKE_TOOLS["tla/small.cfg"].replace(
+        "TRUE", "FALSE")}  # sent twice, and the model says why
+    legal = {"record.py": FAKE_TOOLS["record.py"].replace("{'t': 1}", "{'t': 1, 'by': 'w1'}"), "tla/mode.txt": "lax"}
+    blind = FAKE_TESTS.replace('return all(code_.pay(c["asked"], c["limit"]) == a["n"] for c, a in pairs)', "return True")
+    deaf = FAKE_TESTS.replace("and code_.work() ==", "and json and")
+    assert FAKE_TESTS not in (blind, deaf)
     return [
+        Case(SAVES_BOTH, 0, f"{answers}: 300 cases (cut ", "saved/box: 1 runs (calm)", args="save", writes=(answers, calm)),
         Case("all holds", 0, held, "**Broken:** none", "**Not proved:** none", "not run (quick)", "exit 0",
              "they keep their word (guard: `test_contract`)", "**Rules changed:** none"),
         Case("all holds, full", 0, held, "3 of 3 noticed", args="--full"),
@@ -1826,6 +2187,34 @@ def the_cases() -> list[Case]:
         Case("runs: a crash is no refusal", 1, out, "Parsing failed", files={"tla/mode.txt": "crash"}),
         Case("runs: events left unread", 1, out, "the model read 2 of 3 events", files={"tla/mode.txt": "blind"}),
         Case("runs: nothing to damage", 1, "no event", change=edit("tla", 0, "runs", "damage", 0, "at", to={"e": "x"})),
+        # what is saved for the project's own tests
+        Case("save: again changes nothing", 0, "saved, commit it", args="save"),
+        Case("save: code and model differ", 1, "nothing was written", "case ", "the code says", "the model says", args="save",
+             files=code("min(asked, limit)", "max(1, min(asked, limit) - 1)")),
+        Case("save: a run the model refuses", 1, "nothing was written", '[e |-> "send"]', args="save",
+             files={**code('"claim", ', ""), answers: None}),
+        Case("save: a run that is gone", 0, args="save", files={"saved/box/old.json": FAKE_SAVED.get(calm, "")},
+             writes=("saved/box/old.json",)),
+        Case("save: ignored by git", 1, "is ignored by git", args="save", files={answers: None, ".gitignore": "*.jsonl\n"}),
+        Case("save: no Lean", 2, "run `logic_gate.py setup`", args="save", tools=False),
+        Case("saved: no answers yet", 1, "the saved answers of `pay`: nothing is saved yet: run `logic_gate.py save`", held,
+             files={answers: None}),
+        Case("saved: no runs yet", 1, "the saved runs of `box`: nothing is saved yet: run `logic_gate.py save`", held, files={calm: None}),
+        Case("saved: the model changed", 1, "is saved with", "the model says", "run `logic_gate.py save`", held, files=half),
+        Case("saved: the model changed, saved again", 0, held, files=half, resave=True),
+        Case("saved: only some answers", 1, "there are 15 of 300", files={answers: FAKE_SAVED.get(answers, "").partition("\n")[0]}),
+        Case("saved: the runs changed", 1, "event 1 of the run `calm` is saved as", "run `logic_gate.py save`",
+             files={**legal}, args="--kind property --kind runs"),
+        Case("saved: a run too many", 1, "the run `old` is saved, but not recorded any more",
+             files={"saved/box/old.json": FAKE_SAVED.get(calm, "")}),
+        Case("saved: the code changed, seen without Lean", 1, "`test_saved_pay` fails: the code no longer does what is saved",
+             files=code("min(asked, limit)", "max(1, min(asked, limit) - 1)"), args="--kind property"),
+        Case("saved: a test that is not run", 1, "the test `test_saved_pay` of the saved answers of `pay` did not run",
+             files={"t.py": FAKE_TESTS.replace('check("test_saved_pay", answers(), "not the saved answers")', '"test_saved_pay"')}),
+        Case("saved: a test that does not read the answers", 1, "`test_saved_pay` passes although saved/pay.jsonl was damaged",
+             "3 of 3 noticed", args="--full", files={"t.py": blind}),
+        Case("saved: a test that does not read the runs", 1, "`test_saved_box` passes although saved/box was damaged",
+             "3 of 3 noticed", args="--full", files={"t.py": deaf}),
         # planted faults
         Case("fault: nothing notices", 1, "2 of 3 noticed", "`F1` was not noticed by PAY-R1", args="--full",
              change=edit("faults", 0, "replace", to="min(limit, asked)")),
@@ -1838,7 +2227,7 @@ def the_cases() -> list[Case]:
              change=edit("faults", 0, "find", to="max(")),
         Case("fault: text twice", 1, "its text is 3 times in code_.py", change=edit("faults", 0, "find", to="im")),
         # rules changed
-        Case("changed: wording", 0, "**Rules changed:** `PAY-R1` wording: compare with the accepted plan",
+        Case("changed: wording", 0, "**Rules changed:** `PAY-R1` wording: compare with the accepted plan or the issue",
              uncommitted={"logic.json": edit("rules", 0, "rule", to="about the limit")}),
         Case("changed: a statement file", 0, "**Rules changed:** `lean/Spec.lean`: compare", "plus uncommitted changes",
              uncommitted={"lean/Spec.lean": "PAY_R1 weaker\n"}),
@@ -1847,6 +2236,10 @@ def the_cases() -> list[Case]:
         Case("changed: nothing to compare with", 2, "not compared: no commit nowhere", args="--base nowhere --kind property"),
         # assumptions
         Case("assumption: no guard", 1, "an assumption has no guard", change=edit("assumptions", 0, "guard", to=None)),
+        Case("assumption: said to have no guard", 2, "they keep their word (guard: none, the bank gives no test account; Ana asks "
+             "monthly)", "**Not proved:** none", change=edit("assumptions", 0, "guard", to={
+                 "none": "the bank gives no test account; Ana asks monthly"})),
+        Case("assumption: no guard and a guard", 2, "nothing stands beside it", change=edit("assumptions", 0, "guard", "none", to="x")),
         Case("assumption: no such test", 1, "no such test", change=edit("assumptions", 0, "guard", "test", to="test_gone")),
         Case("assumption: broken", 1, "an assumption does not hold", files=code("CONTRACT = True", "CONTRACT = False")),
         Case("assumption: no such alert", 1, "is not in code_.py", change=edit("assumptions", 0, "guard", to={"alert": "Late", "file": "code_.py"})),
@@ -1859,7 +2252,15 @@ def the_cases() -> list[Case]:
         # the rest of the report
         Case("a broken rule", 1, "**Broken:** `PAY-R1`: asked 9, limit 5, expected 5, got 9", files=code("min(asked, limit)", "asked")),
         Case("a known broken rule", 0, "**Broken:** `PAY-R1`: known, #12", change=edit("rules", 0, "known_broken", to="#12"),
-             files=code("min(asked, limit)", "min(asked, limit) + 1"), args="--kind property"),
+             args="--kind property", resave=True, files=above),
+        Case("a known broken rule: its planted fault waits", 0, "2 of 2 noticed; waiting for a known broken rule: `F1` (`PAY-R1`)",
+             change=edit("rules", 0, "known_broken", to="docs/open.md, 3"), args="--full", resave=True, files=above),
+        Case("a broken rule: its planted fault does not wait", 1, "2 of 3 noticed; `F1` not judged", args="--full", resave=True,
+             files=above),
+        Case("a known broken rule: its protection is not there yet", 0, "**Broken:** `OUT-R1`: known, #12", args="--kind property "
+             "--kind tla", resave=True, change=edit("rules", 1, "known_broken", to="#12"), files=bare),
+        Case("broken in the code and in the model", 1, "`OUT-R1`: expected one send; also broken in the TLA+ model\n",
+             args="--kind property --kind tla", files={**code('"send", ', '"send", "send", '), "tla/mode.txt": "broken"}),
         Case("a known broken rule that holds", 1, "`PAY-R1` holds now: remove its mark", change=edit("rules", 0, "known_broken", to="#12")),
         Case("a test that is gone", 2, "the test test_pay_r1 did not run", args="--kind property",
              files={"t.py": FAKE_TESTS.replace('check("test_pay_r1", got <= 5', 'True or check("test_pay_r1", got <= 5')}),
@@ -1871,7 +2272,16 @@ def the_cases() -> list[Case]:
         Case("manifest: no property test", 2, "no 'tests'", change=edit("rules", 0, "tests", to=None)),
         Case("manifest: a model without cases", 2, "nothing ties to the code", change=edit("rules", 0, "lean", "cases", to="x")),
         Case("manifest: a missing damage", 2, "none of the kind double", change=edit("tla", 0, "runs", "damage", 3, to=None)),
-        Case("manifest: off changes nothing", 2, "has it already", change=edit("rules", 1, "tla", "off", "Fence", to="TRUE")),
+        Case("manifest: no saved answers", 2, "cases pay: no 'saved'", args="check", change=edit("cases", 0, "saved", to=None)),
+        Case("manifest: no saved runs", 2, "tla box, runs: no 'saved'", args="check", change=edit("tla", 0, "runs", "saved", to=None)),
+        Case("manifest: no such test of the saved answers", 2, "no test test_gone", change=edit("cases", 0, "saved", "test", to="test_gone")),
+        Case("manifest: saved outside", 2, "is not inside the folder", args="save", change=edit("cases", 0, "saved", "file", to="../pay.jsonl")),
+        Case("manifest: saved over something else", 2, "code_.py was not written by `save`", args="save",
+             change=edit("cases", 0, "saved", "file", to="code_.py")),
+        Case("manifest: saved runs beside something else", 2, "tla/M.tla was not written by `save`", args="save",
+             change=edit("tla", 0, "runs", "saved", "dir", to="tla")),
+        Case("manifest: not saved yet is said", 0, "usable", "the saved runs of `box`: nothing is saved yet", args="check", files={calm: None}),
+        Case("manifest: off changes nothing", 2, "has it already; is it a protection", change=edit("rules", 1, "tla", "off", "Fence", to="TRUE")),
         Case("manifest: another Lean", 2, "lean-toolchain must say", files={"lean/lean-toolchain": "leanprover/lean4:v4.1.0\n"}),
         Case("changed: a covered file", 0, "code_.py", args="changed --base HEAD", uncommitted=code("False", "0")),
         Case("changed: another file", 0, "needs no gate", args="changed --base HEAD", uncommitted={"README.md": "x"}),
@@ -1880,7 +2290,11 @@ def the_cases() -> list[Case]:
 
 def self_test() -> int:
     with tempfile.TemporaryDirectory(prefix="logic-gate-") as folder:
-        cases = the_cases()
+        first = the_cases()[0].play(Path(folder, "first"))
+        if first:
+            print(first)
+            return 1
+        cases = the_cases()[1:]
         assert len({c.name for c in cases}) == len(cases)
         with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 2) // 2))) as pool:
             jobs = [pool.submit(case.play, Path(folder, f"{n:02}")) for n, case in enumerate(cases)]
@@ -1903,6 +2317,14 @@ def self_test() -> int:
             ("pytest", "PASSED tests/t.py::pay_r1", "FAILED tests/t.py::pay_r1 - x", "SKIPPED [1] tests/t.py:3: pay_r1")):
         if [test_state(x, style, "pay_r1") for x in (good, bad, f"{good}\n{bad}", other)] != [HOLDS, BROKEN, BROKEN, UNFINISHED]:
             failures.append(f"results of {style} are misread")
+    answers = ['{"outcome":"many"}'] * 5_000 + ['{"outcome":"rare"}', '{"outcome":"many"}']
+    chosen = pick(answers, answers, "outcome", {"many": 1, "rare": 1})
+    if len(chosen) != SAVED or 5_000 not in chosen or len(rows([(n, n) for n in chosen])) != SAVED_LINES:
+        failures.append("saved cases: not SAVED of them, not every outcome, or too many lines")
+    if "`rare` 0 times" not in stale_answers([(1, {"outcome": "many"})], answers[:1], 1, {"outcomes": {"many": 9, "rare": 9}}):
+        failures.append("saved cases: an outcome that is not saved goes unsaid")
+    if [bent(x) for x in ({"a": "x", "b": 1}, {"a": ["x"]}, True, {})] != [{"a": "x", "b": 2}, {"a": ["xx"]}, False, None]:
+        failures.append("a damaged answer is not another answer of the same shape")
     cargo = "\n\nCaused by:\n  process didn't exit successfully: `wrapper rustc --crate-name x`"
     for text, reason in (("error[E0425]: no `x`\n --> a.rs:1\nerror: could not compile `x` (lib)", "error[E0425]: no `x`"),
                          (f"wrapper: error: no socket\nerror: could not compile `x` (lib){cargo}", "wrapper: error: no socket"),
@@ -1912,7 +2334,7 @@ def self_test() -> int:
     if failures:
         print("\n".join(failures))
         return 1
-    print(f"logic_gate self-test: ok ({len(cases)} projects)")
+    print(f"logic_gate self-test: ok ({len(cases) + 1} projects)")
     return 0
 
 
