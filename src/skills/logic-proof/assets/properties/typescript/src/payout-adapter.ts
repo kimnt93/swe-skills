@@ -1,4 +1,7 @@
-/** Answers shared cases with the real code: one JSON object per line in, one per line out. Run it with `node`. */
+/**
+ * Answers shared cases with the real code: one JSON object per line in, one per line out. Run it
+ * with `node`.
+ */
 import { createInterface } from "node:readline";
 import { payout } from "./payout.ts";
 
