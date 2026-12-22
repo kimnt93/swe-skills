@@ -4,14 +4,10 @@ Look at the design in a real browser before the owner does: every state at every
 through, the accessibility tree and the console. The tool is **agent-browser**, a command-line browser for agents.
 The CI screenshots stay with Playwright; this check is for you, while you design.
 
-## Once per machine, and once per task
+## Before you start
 
-```bash
-npm install -g agent-browser && agent-browser install --with-deps   # the tool and its browser
-agent-browser skills get core                                        # its own guide, for the installed version
-```
-
-Read its guide instead of guessing commands. Three rules hold for every command:
+Install it once per machine and read its own guide instead of guessing commands: the first block of
+[agent-browser](../../web-testing/references/agent-browser.md) has both lines. Three rules hold for every command:
 
 - **Your own session:** `--session "$s"` with `s="$(agent-browser session id --scope worktree --prefix design)"`, so
   two agents never drive the same browser.

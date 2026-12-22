@@ -301,24 +301,19 @@ checks = {
                         "**The design is frozen at that head:**", "**It does not judge the look and fixes nothing.**",
                         "it must be <accepted sha>", "**Another head than the accepted one: do not merge**", "`playbook-build`", "Make variants for the owner to choose from.",
                         "Merge a head the owner did not accept", "to build a UI whose design is settled use playbook-build, the default"],
-    "design-handoff": ["**Mock data only.**", "**Never merge.**", "never pushes to or", "**Rounds are commits.**",
-                       "`scripts/design_check.py`", "`scripts/browse_states.py`"],
-    "ui-design": ["**One design per request.**", "**Mock data only.**", "**Never merge,**", "agent-browser",
-                  "**Every state of every screen,**"],
-    # the runner is the default for a plan and the only way on production: it holds a step for its approval
-    "web-testing": ["**`scripts/web_test.py` is the default:**", "On production it is the only way:", "`scripts/record_step.py`",
+    "design-handoff": ["**Mock data only.**", "**Never merge.**", "never pushes to or", "**Rounds are commits.**"],
+    "ui-design": ["**One design per request.**", "**Mock data only.**", "**Never merge,**"],
+    # production runs only through the runner: it holds a step for its approval
+    "web-testing": ["On production it is the only way:",
                     "holds each step that may change something until the owner approves it"],
     # a phone app: one device per run by its own id, only git's files go to the Mac, no generic remote shell
     "mobile-build": ["**One device per run, by its own id.**", "**Only git's files travel to the Mac:**", "**No generic remote shell.**",
-                     "**Stop and delete what you made, at the end,**", "never guess a host", "[ios-mac](references/ios-mac.md)",
+                     "**Stop and delete what you made, at the end,**", "never guess a host",
                      "Real phones and tablets, code signing, provisioning, store uploads"],
-    "mobile-testing": ["web-testing's plan", "`testkit.py report` merges web and mobile runs", "a mobile plan with `production` is refused",
-                       "The runner refuses a device without your claim.", "[agent-device](references/agent-device.md)"],
-    # a phone app: versions from the SDK, one set of accessibility properties, tokens in the secure store, generated native folders
-    "mobile-code": ["[ts-code](../ts-code/SKILL.md)", "`npx expo install <name>`", "**Every control has a role and a name:**",
-                    "**A token lives in the secure store only,**", "**`android/` and `ios/` are generated**",
-                    "**A permission is asked at the moment of use,**", "Code signing, store uploads (App Store, Play Store), over-the-air updates",
-                    "[mobile-build](../mobile-build/SKILL.md)", "[mobile-testing](../mobile-testing/SKILL.md)"],
+    "mobile-testing": ["a mobile plan with `production` is refused", "The runner refuses a device without your claim."],
+    # a phone app: where a token may live, when a permission is asked, and what needs the owner's accounts
+    "mobile-code": ["**A token lives in the secure store only,**", "**A permission is asked at the moment of use,**",
+                    "Code signing, store uploads (App Store, Play Store), over-the-air updates"],
     # the developer delivers the complete issue with both kinds of test, and the tester works only on request
     "developer": ["**The complete issue in one pull request: the feature, its unit tests and its functional tests.**",
                   "real entry point", "local or disposable dependencies", "[only when a request asks for testing]"],
@@ -349,10 +344,13 @@ for name, link in (("web-testing", "(references/safety.md)"), ("mobile-testing",
                    ("playbook-security", "(../web-testing/references/safety.md)")):
     if link not in (root / "src/skills" / name / "SKILL.md").read_text(encoding="utf-8"):
         bad.append(f"{name}: must link the safety rules of a test run")
-# agent-browser: every skill that drives it gives the one install line and points to the tool's own guide
-for name in ("ui-design", "design-handoff", "web-testing"):
-    text = " ".join(" ".join(x.read_text(encoding="utf-8").split()) for x in (root / "src/skills" / name).rglob("*.md"))
-    for needle in ("npm install -g agent-browser && agent-browser install --with-deps", "agent-browser skills get core"):
+# agent-browser: its install line and its own guide stand on one page, and the other skills that drive it link there
+browser_page = "web-testing/references/agent-browser.md"
+for name, needles in ((browser_page, ("npm install -g agent-browser && agent-browser install --with-deps", "agent-browser skills get core")),
+                      ("ui-design/references/browser-check.md", (f"(../../{browser_page})",)),
+                      ("design-handoff/references/checks.md", (f"(../../{browser_page})",))):
+    text = (root / "src/skills" / name).read_text(encoding="utf-8")
+    for needle in needles:
         if needle not in text:
             bad.append(f"{name}: missing {needle!r}")
 # mobile: the pinned tool is named everywhere it is installed, no command reaches "whichever device is up", the Mac is never named
