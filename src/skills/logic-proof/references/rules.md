@@ -71,3 +71,12 @@ the gate sets `LOGIC_CASES`:
 | TypeScript | `"<link>"` as the last argument of `rule(...)` | `context.skip` in the test file |
 
 `pytest -rs`, `go test -v`, `cargo test` and `vitest run --reporter=verbose` print the link. Both marks go away with the fix.
+
+**When the rule has a model, the two marks are not enough.** A model describes the code as it is, the bug included. With the right
+model beside the wrong code, the saved answers stay red and the gate exits 1, because code and model differ. So:
+
+1. Put the bug into the model too.
+2. Refute the rule in Lean, `theorem pay_r1 : ¬ PAY_R1.Always`, or leave the missing protection `FALSE` in TLA+.
+3. Run `python3 $G save`. The gate then shows the rule as `known` and exits 0, and the ordinary tests pass.
+
+The fix changes code and model together, proves the rule, removes the marks and runs `save` again.
