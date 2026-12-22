@@ -12,6 +12,6 @@
    instrumentation in its own small PR and wait for the next occurrence.
 5. Mitigate only with reversible steps (roll back, a feature flag). A production change, a deploy or rollback included,
    needs a human go; a staging deploy through the project's normal pipeline, within its deploy rules, does not.
-6. Fix through the [bug-fix](bug-fix.md) playbook, with the repro as the failing test.
+6. Fix it as a bug, with the repro as the failing test (the `tdd` skill).
 
 **Reply:** the timeline, the cause (or the strongest hypothesis, labelled), mitigation, the fix plan.
