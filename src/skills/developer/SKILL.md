@@ -46,8 +46,9 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
    ([outbound data](../security-review/references/outbound-data.md)). A card that needs one it does not name: stop and
    say so. Run the [security scan](../security-review/SKILL.md#the-scan) before the PR and resolve its items.
 2. **Test first** (the **tdd** skill): a failing test that states the goal, then the smallest change that passes. Both
-   kinds of [what you deliver](#what-you-deliver) go in this branch. A money-path card whose code handles a stream of
-   events (orders, fills, messages) also gets a replay test (**replay-test**). Risky logic: write its rules and their
+   kinds of [what you deliver](#what-you-deliver) go in this branch. A money-path card also gets a replay test
+   (**replay-test**) when a stream of events (orders, fills, messages) goes through the changed code, also when that code is
+   only called on the way; only a calculation that no stream reaches does without. Risky logic: write its rules and their
    property tests before the code (**logic-proof**); take the rules from the accepted plan or the issue, word for word,
    and never change one to get a pass. Neither has them, or some are missing: add the missing ones in `logic.json`, and say
    in one line of the PR body that nobody has accepted these yet.
