@@ -1,33 +1,16 @@
 # Reviews and comments
 
-## Review a PR
-
-1. Follow the [reviewer](../../reviewer/SKILL.md) skill: first check that the PR's code
-   [is safe to run](../../reviewer/SKILL.md#before-you-run-anything-from-it), then work in a clean checkout of the head
-   SHA. The depth follows the work; the
-   [security and outbound-data check](../../reviewer/SKILL.md#security-and-outbound-data) is part of every review.
-2. Check the submit rules (`pr_lint.py pr <n>`) and the architecture (`make verify` runs `archcheck` /
-   `lint-imports`).
-3. Verdict, in a body file in the format of the `write-comment` skill: the first line `Verdict: PASS at <sha>` or
-   `Verdict: FAIL at <sha>`, the findings (command, output, expected) or what was verified, and the `## Security`
-   section, without which no verdict passes the linter. The body ends with `Created: <agent name>`.
-
-```bash
-gh pr review <n> --comment --body-file review.md
-```
-
-Agents run as the same GitHub account that opened the PR, and GitHub refuses `--approve` and
-`--request-changes` on your own PR, so the verdict is a comment review; the merger checks it
-against the verified SHA. With a separate bot account, use `--approve` / `--request-changes` instead.
-A verdict is for one SHA; a new push needs a new verdict.
+How to review a PR and post its verdict is the [reviewer](../../reviewer/SKILL.md) skill. Agents share the account that
+opened the PR, and GitHub refuses `--approve` and `--request-changes` on your own PR, so a verdict is a comment. It is for
+one SHA: a new push needs a new one.
 
 ## Comment
 
 The `write-comment` skill has the formats; sign and lint the file first.
 
 ```bash
-gh pr comment <n> --body-file note.md
-gh issue comment <n> --body-file note.md
+gh pr comment <n> --repo <owner>/<repo> --body-file note.md
+gh issue comment <n> --repo <owner>/<repo> --body-file note.md
 ```
 
 Inline comment on a line (from a JSON payload file, never interpolated text):

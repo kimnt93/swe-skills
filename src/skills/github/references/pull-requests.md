@@ -1,34 +1,25 @@
 # Pull requests
 
-## Open
+## Open and update
 
 Every pull request has **one** body format, whatever its branch:
-[pr.template.md](../../work-package/assets/pr.template.md). Copy it to a file outside the worktree (`pr.md` below; an untracked
-file there makes `can-remove` refuse), replace every `<...>` and sign it `Created: <author>`. No "Generated with" or other tool footer: remove it if your harness adds one. To change the
-style, edit the template ([templates](../../write-issue/references/templates.md)); the linters read it.
+[pr.template.md](../../work-package/assets/pr.template.md). Copy it to a file outside the worktree (an untracked file there
+blocks the worktree's removal) and replace every `<...>`. No "Generated with" or other tool footer: remove it if your
+harness adds one. To change the style, edit the template ([templates](../../write-issue/references/templates.md)); the
+linters read it.
 
 ```bash
-python3 <github skill>/scripts/pr_lint.py local --body pr.md --allow 'internal/orders/**'
-gh pr create --base main --head "$(git branch --show-current)" \
-  --title "feat(orders): cancel an open order" --body-file pr.md \
-  --label "risk:standard"
+@PLUGIN@-work submit <issue> --repo <owner>/<repo> --name "<agent name>" --title "feat(orders): cancel an open order" \
+    --body-file <pr.md> --allow CHANGELOG.md
+gh pr checks <number> --repo <owner>/<repo> --watch       # wait for CI; read a failure, never just re-run
 ```
 
-The title follows the same Conventional Commit rules as a commit subject. Open it ready (not draft).
-`Closes #N` closes the issue on merge; use `Refs #N` for partial work.
+It signs the text, checks who wrote the commits, lints branch, title, text, commits and changed files (the *Owned files* of
+the issue; `--allow` adds one), pushes, opens the PR ready, not as a draft, **with the issue's labels**, and lints the live
+one. Run it again after a fix: it updates the same PR. A push after a review needs a new review: the verdict covers one
+head SHA.
 
-**Check after open:**
-
-```bash
-gh pr view --json number,url,headRefOid,isDraft,mergeable,labels
-python3 <github skill>/scripts/pr_lint.py pr <number>
-gh pr checks <number> --watch              # wait for CI; read the failure, never just re-run
-```
-
-## Update
-
-New commits on the same branch, pushed. Edit the body with `gh pr edit <n> --body-file pr.md`. A push
-after a review needs a new review: the verdict covers one head SHA.
+The title follows the rules of a commit subject. `Closes #N` closes the issue on merge; use `Refs #N` for partial work.
 
 ## Merge rules
 
@@ -108,26 +99,19 @@ python3 <github skill>/scripts/issue_gate.py pr <number> --repo <owner>/<repo>  
 
 ## Merge
 
-Who merges is the playbook's choice: in `playbook-build` the CTO/CEO on the reviewer's PASS; in `playbook-quick` the
-CTO/CEO on the mechanical conditions alone, with no check of the code; in `playbook-ship` the reviewer after its PASS;
-`playbook-plan` and `playbook-review` merge nothing. Never the PR's author, with one exception that runs only when a request
-names it: in [playbook-solo](../../playbook-solo/SKILL.md#3-self-check-then-merge) the one agent merges its own PR after
-its self-check, which is not an independent review and posts no verdict. `can-merge` is unchanged and has no form for
-that merge, so none of its refusals protects it: solo's own steps check the money path, the judgments and the head.
-A project whose rules reserve the merge for a person wins.
+Your playbook names who merges and gives the command: `playbook-build` and `playbook-design` the CTO/CEO on the reviewer's
+PASS, `playbook-quick` the CTO/CEO on the mechanical conditions alone, `playbook-ship` the reviewer after its PASS. The
+others merge nothing. Never the PR's author, except in
+[playbook-solo](../../playbook-solo/SKILL.md#3-self-check-then-merge), only when a request names it: a self-check, not an
+independent review. Asked to merge a PR with no playbook named: that is `playbook-ship`. A project whose rules reserve the
+merge for a person wins.
 
-Read and obey the project's [business rules](../../principles/references/business-rules.md) first.
+Read and obey the project's [business rules](../../principles/references/business-rules.md) first: no script knows them.
 
-Before: the [merge rules](#merge-rules) allow it, the checked SHA is still the head, required checks are green, the branch is
-not behind `main`.
-
-```bash
-python3 <github skill>/scripts/pr_loop.py can-merge --pr <number> --repo <owner>/<repo>   # the judgment is on this head
-python3 <github skill>/scripts/issue_gate.py pr <number> --repo <owner>/<repo>
-gh pr view <number> --json headRefOid,mergeable,mergeStateStatus
-gh pr checks <number> --required
-gh pr merge <number> --repo <owner>/<repo> --rebase --match-head-commit <checked sha> --delete-branch
-```
+The merge command holds every gate, each time: the judgment on this head (`can-merge`), the [merge rules](#merge-rules),
+green required checks, open, not behind `main` and without a conflict. Then it merges exactly that head by rebase, deletes
+the remote branch, and confirms that the PR is merged and its issues are closed. A refusal is a finding, not an obstacle:
+never merge around it by hand, and never with `--admin`.
 
 **Whose verdict counts.** `can-merge` counts a refusal (FAIL, `Changes required`, `Stopped`) from any owner, member or
 collaborator, and a `Verdict: PASS` only when its author can also push (the same permission lookup as the merge rules'
@@ -139,24 +123,19 @@ section of the [security-review](../../security-review/SKILL.md) skill, one with
 another head or did not run, and one with an outbound path that no linked issue asks for: each `asked for by #<n>` line
 is checked against the text `issue_gate.py asked <n> --repo <owner>/<repo> --pr <pr>` prints. A FAIL counts without it.
 
-In `playbook-quick` nobody judged the head, so its first line is the unreviewed form of `can-merge`, with the head
-the developer reported ([quick, step 5](../../playbook-quick/SKILL.md#5-ctoceo-merge-then-confirm)). Only quick uses it,
-and the script holds it to that: it refuses any PR that carries a judgment or a stop, and any PR whose linked issues do
-not all carry the `Pipeline: quick` line that only quick writes. It cannot know which head was reported: the CTO/CEO
-takes that SHA from the builder's report.
+**The other two forms.** Quick's form refuses any PR that carries a judgment or a stop, and any PR whose linked issues do not
+all carry the `Pipeline: quick` line that only quick writes. Solo's refuses commits by anybody else, a judged PR and a money
+path. Neither can know which head was reported or checked: whoever merges takes that SHA from the report or its own check,
+never the live head just read.
 
-`gh pr checks <number> --required` printing `no checks reported` and exiting 1 means the repository has **no** checks,
-not that one failed: report "no checks".
+`no checks reported` means the repository has **no** checks, not that one failed: report "no checks".
 
-`--match-head-commit` stops a later push from slipping in. Never `--admin`; a refusal is a finding, not an obstacle.
-**Always `--rebase`**: it keeps each commit's author ([why](identity.md#merges-keep-the-author)). A branch with a merge
+**Always by rebase**: it keeps each commit's author ([why](identity.md#merges-keep-the-author)). A branch with a merge
 commit cannot be rebased: its author rebases it on `main`, and the new head is checked again.
 
-**Check after merge:**
+**Check after the merge:**
 
 ```bash
-gh pr view <number> --json state,mergeCommit,closingIssuesReferences   # state MERGED
 git fetch origin && git log origin/main -<commits> --format='%an | %s'   # every author is an agent name
-gh issue view <issue> --json state                                       # CLOSED
 gh run list --branch main --limit 1                                      # CI on main started / green
 ```

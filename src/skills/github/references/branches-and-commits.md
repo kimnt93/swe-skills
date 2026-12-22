@@ -2,24 +2,15 @@
 
 ## Branch
 
-**The name is a rule, not a habit.** An issue whose title starts with its ID (`API-03: ...`) gets `<id>/<slug>`
-(`api-03/cancel-order`, the `work-package` skill). Every other issue gets `<type>/<issue>-<slug>`: a type from the list
-below, the **number of a real issue**, then a lowercase slug of letters, digits and hyphens. `pr_lint.py` reports any
-other name. Never invent a number, never use a run id or a date in its place.
+`<id>/<slug>` (`api-03/cancel-order`) for a package issue, whose title starts with its ID (`API-03: ...`; the
+`work-package` skill). `<type>/<issue>-<slug>` (`feat/42-cancel-order`) for every other: the number of a real issue, never
+an invented one, a run id or a date. `@PLUGIN@-work start <issue>` checks that work may start and makes the branch from the
+newest `main` under that name.
 
-**No issue yet? Create one first, then branch.** Check `gh issue list --search "<words>"` for a duplicate; if none,
-create it with the `write-issue` skill and use the number it prints.
-Work that is not your card's issue (a bug you found, a missing doc, a follow-up) becomes its own new issue, not a
-silent extra change on this branch.
+No issue yet: create one first, with the `write-issue` skill. A bug, a missing doc or a follow-up you find on the way
+becomes its own issue, not a silent extra change here.
 
-
-```bash
-git fetch origin
-git switch -c <type>/<issue>-<slug> origin/main      # feat/42-cancel-order, fix/57-dup-events
-```
-
-Types: `feat` `fix` `refactor` `perf` `test` `docs` `chore` `ci` `build`. One branch per issue; an issue's
-Orca worktree gets a branch named the same way (`--branch feat/42-cancel-order`).
+Types: `feat` `fix` `refactor` `perf` `test` `docs` `chore` `ci` `build`. One branch per issue.
 
 ## Commit
 
@@ -30,34 +21,33 @@ python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- 
 ```
 
 - **Conventional Commit subject:** `<type>(<scope>): <subject>`: imperative, at most 72 characters,
-  no period. Scope = the area (`orders`, `api`, `web`, `ml`). `!` after the scope marks a breaking change.
+  no period. Scope = the package's ID (`api-03`) or else the area (`orders`, `api`, `web`, `ml`). `!` after the scope marks
+  a breaking change.
 - **One logical unit per commit,** green on its own (`make verify` or at least the unit's tests).
 - A body only when the why isn't obvious; never restate the subject.
 - No generated files, build output, `.env`, keys.
 
 ## Push
 
+`@PLUGIN@-work submit` pushes, after its checks. A push without a pull request:
+
 ```bash
 python3 <github skill>/scripts/agent_identity.py check --author "<agent name>"    # 0 problem(s)
 git push -u origin HEAD
+git status -sb                                 # nothing ahead of origin/<branch>
 ```
-
-**Check after push:** `git status -sb` shows `## <branch>...origin/<branch>` with nothing ahead.
 
 ## Keep up with main
 
 ```bash
 git fetch origin
-python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- rebase origin/main   # your own branch only
-git push --force-with-lease                    # only on a branch only you push to
+python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- rebase origin/main
+GIT_EDITOR=true python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- rebase --continue   # after a conflict
+git push --force-with-lease                    # submit does it for you
 ```
 
-Never rebase or force-push a branch another agent or person pushed to, unless it was handed over to you: ask its owner.
-Resolve conflicts by keeping both intents, only in the files the issue owns (the [integrator](../../integrator/SKILL.md)
-skill), and continue under your name too, or the human becomes the committer:
+A plain `git rebase`, or a plain `--continue`, makes the human the committer. Afterwards run `make verify` again.
 
-```bash
-GIT_EDITOR=true python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- rebase --continue
-```
-
-Re-run `make verify` after.
+Never rebase or force-push a branch another agent or person pushed to, unless it was handed over to you (the reviewer's
+[fix loop](../../reviewer/references/fix-loop.md#behind-main)): ask its owner. Which conflicts you may resolve:
+[developer](../../developer/SKILL.md#keep-it-mergeable).
