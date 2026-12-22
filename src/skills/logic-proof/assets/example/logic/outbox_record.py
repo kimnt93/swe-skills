@@ -1,4 +1,5 @@
-"""Records runs of the real worker for the TLA+ model, one event per line: python3 -m logic.outbox_record <dir>"""
+"""Records runs of the real worker for the TLA+ model, one event per line:
+python3 -m logic.outbox_record <dir>"""
 
 from __future__ import annotations
 
@@ -8,7 +9,8 @@ from pathlib import Path
 
 from logic.outbox_world import World
 
-RUNS = {  # name: jobs, rounds, script (one moment per claim, send and finish)
+# name: jobs, rounds, script (one moment per claim, send and finish)
+RUNS = {
     "calm": (2, 2, ()),
     "dies_with_the_job": (1, 1, ("ok", "dies_before")),
     "dies_after_the_send": (2, 1, ("ok", "dies_after")),
@@ -17,10 +19,18 @@ RUNS = {  # name: jobs, rounds, script (one moment per claim, send and finish)
 }
 
 
+def record() -> dict[str, list[dict]]:
+    """The events of every run, the same each time."""
+    return {
+        name: World(jobs, script).play(rounds).events
+        for name, (jobs, rounds, script) in RUNS.items()
+    }
+
+
 def main(folder: Path) -> None:
-    for name, (jobs, rounds, script) in RUNS.items():
-        events = World(jobs, script).play(rounds).events
-        (folder / f"{name}.ndjson").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    for name, events in record().items():
+        lines = "".join(json.dumps(event) + "\n" for event in events)
+        (folder / f"{name}.ndjson").write_text(lines, encoding="utf-8")
 
 
 if __name__ == "__main__":

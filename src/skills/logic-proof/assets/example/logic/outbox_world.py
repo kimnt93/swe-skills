@@ -1,8 +1,11 @@
-"""Runs the real worker in a world where any step can go wrong. The tests and the recorder share it.
+"""Runs the real worker in a world where any step can go wrong. The tests and
+the recorder share it.
 
-The worker talks to its store, its gateway and its clock through ports. Here every port call first takes the next moment
-of a script: the call works, the worker dies just before or just after it, or it is slow: the lease runs out and another
-worker does a whole round before the call lands. The product code is not changed for this.
+The worker talks to its store, its gateway and its clock through ports. Here
+every port call first takes the next moment of a script: the call works, the
+worker dies just before or just after it, or it is slow: the lease runs out and
+another worker does a whole round before the call lands. The product code is
+not changed for this.
 """
 
 from __future__ import annotations
@@ -16,11 +19,13 @@ LEASE = 30
 
 
 class Died(BaseException):
-    """Not an Exception, so no `except Exception` in the product can survive it: a dead process runs nothing."""
+    """Not an Exception, so no `except Exception` in the product can survive
+    it: a dead process runs nothing."""
 
 
 class FakeGateway:
-    """Delivers each key once, as the provider promises (guarded by tests/test_contracts.py)."""
+    """Delivers each key once, as the provider promises (guarded by
+    tests/test_contracts.py)."""
 
     def __init__(self) -> None:
         self.keys: set[str] = set()
@@ -32,7 +37,8 @@ class FakeGateway:
             self.delivered.append(body)
 
 
-EMPTY = Store()  # one database for all worlds: opening one costs more than a whole round
+# one database for all worlds: opening one costs more than a whole round
+EMPTY = Store()
 
 
 class World:
@@ -42,7 +48,7 @@ class World:
         self.store.db.execute("DELETE FROM jobs")
         self.gateway = FakeGateway()
         self.script = iter(script)
-        self.busy = 0  # workers inside a round; a slow call starts the next one
+        self.busy = 0  # workers in a round; a slow call starts the next one
         self.events: list[dict[str, object]] = []
         self.jobs = [self.store.save(f"message {n + 1}") for n in range(jobs)]
 
@@ -51,7 +57,10 @@ class World:
 
     def pass_time(self) -> None:
         """The clock moves past every lease."""
-        held = self.store.db.execute("SELECT id FROM jobs WHERE done = 0 AND until > ? ORDER BY id", (self.now,))
+        held = self.store.db.execute(
+            "SELECT id FROM jobs WHERE done = 0 AND until > ? ORDER BY id",
+            (self.now,),
+        )
         self.events += [{"event": "expire", "job": job} for (job,) in held]
         self.now += LEASE
 
@@ -68,7 +77,8 @@ class World:
             self.busy -= 1
 
     def play(self, rounds: int) -> World:
-        """`rounds` rounds of the script, then healthy workers until nothing is left to do."""
+        """`rounds` rounds of the script, then healthy workers until nothing is
+        left to do."""
         for _ in range(rounds):
             self.round()
             self.pass_time()
@@ -97,7 +107,9 @@ class Ports:
         return answer
 
     def log(self, event: str, **values: object) -> None:
-        self.world.events.append({"event": event, "worker": self.name, **values})
+        self.world.events.append(
+            {"event": event, "worker": self.name, **values}
+        )
 
     def claim(self, now: int, lease: int) -> Lease | None:
         def action() -> Lease | None:
