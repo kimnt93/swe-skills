@@ -5,7 +5,7 @@ its documentation or a paper, not tried here. The gate runs none of those in the
 one line per test.
 
 For TLA+ the gate itself uses two checkers: **everystate** (a native program, MIT) for every check of every run, because it answers in
-milliseconds and needs no Java, and **TLC**, the reference, for the last word in `run --full`. Measured: on 188 of 195 random mistakes in
+milliseconds and needs no Java, and **TLC**, the reference, for the last word in `run --full`. Measured: on 277 of 284 random mistakes in
 our own models both gave the same answer, and TLC alone refused the other 7 models as malformed. everystate 0.4.13 misses mistakes behind
 [three rare forms](tla.md#write-it-so-that-both-checkers-agree). The tools below are not part of the gate.
 
