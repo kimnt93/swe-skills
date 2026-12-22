@@ -1,6 +1,6 @@
 # Python tests
 
-*Verified with: assets/template pass on Python 3.12 with pytest 9 against live infrastructure.*
+*Verified on 2026-11-02 with: assets/template pass on Python 3.12 with pytest 9 against live infrastructure.*
 
 Test behaviour at the lowest layer that can show it. Reference: `assets/template/tests`.
 
@@ -12,7 +12,7 @@ Test behaviour at the lowest layer that can show it. Reference: `assets/template
 - **Inject time, ids, randomness** (`now=lambda: ...`, `new_id=lambda: "id-1"`); use `freezegun` only where injection is not possible.
 - **API tests** with `TestClient(create_app(settings, items_service=fakes))`: table of (request -> status, error `code`); also assert
   the generic 500 leaks nothing (`TestClient(app, raise_server_exceptions=False)`) and that auth runs before handlers.
-- **Settings tests:** every secret is required by name (parametrise over them); `NAME_FILE` is read; secrets never appear in `repr`/`model_dump`;
+- **Settings tests:** every secret is required by name (parametrise over them); `NAME_FILE` is read; secrets never appear in `repr`/`dataclasses.asdict`;
   `.env.example` loads with dummy secrets and keeps them blank; SASL needs credentials. Clear variables the shell may set (`monkeypatch.delenv`).
 - **Async:** `asyncio_mode = "auto"` (pytest-asyncio); `async def test_...`; never `asyncio.sleep` to wait for a result, await the
   event/queue with a timeout.
@@ -48,7 +48,7 @@ locking, TTL and delivery semantics.
 
 ## CI
 
-`ruff format --check`, `ruff check` (PEP 8, 79 columns), `pycodestyle --max-line-length=79`, `pytest`, then the integration job on a runner with Docker; run in the same image the
+`ruff format --check`, `ruff check` (PEP 8, 79 columns), `lint-imports`, `pytest`, then the integration job on a runner with Docker; run in the same image the
 Dockerfile builds (`uv sync --locked`). Coverage is a signal, not a goal: cover every rule and error path.
 
 ## Example usage

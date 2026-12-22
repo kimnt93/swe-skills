@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Micro-benchmarks behind the py-data recommendations. Run it on the target machine before arguing about libraries:
+"""Micro-benchmarks behind the recommendations of references/data.md. Run it on the target machine before arguing about libraries:
 
     pip install msgspec orjson ciso8601 polars pandas numpy python-dateutil
     python3 scripts/bench.py            # prints median ns/op (or ms) per library, fastest first

@@ -1,6 +1,6 @@
 # Go scaffold
 
-*Verified with: compiled, linted (golangci-lint 2.14, zero findings) and tested with Go 1.26, including -race and integration tests against live PostgreSQL, Redis, Kafka and RustFS.*
+*Verified on 2026-11-02 with: compiled, linted (golangci-lint 2.14, zero findings) and tested with Go 1.26, including -race and integration tests against live PostgreSQL, Redis, Kafka and RustFS.*
 
 Start from `assets/template` rather than from a blank directory: it already encodes the stack
 ([stack](stack.md)) and the layering rules, and it builds.

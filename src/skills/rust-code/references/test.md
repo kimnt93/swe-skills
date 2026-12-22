@@ -1,6 +1,6 @@
 # Rust tests
 
-*Verified with: The tests in assets/template pass (10 unit, 4 live) on Rust stable.*
+*Verified on 2026-11-02 with: The tests in assets/template pass (10 unit, 4 live) on Rust stable.*
 
 Reference: `assets/template` (`#[cfg(test)]` modules, `crates/svc-api/src/tests.rs`, `crates/svc-infra/tests/live.rs`).
 

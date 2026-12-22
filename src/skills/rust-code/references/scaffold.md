@@ -1,6 +1,6 @@
 # Rust scaffold
 
-*Verified with: formatted with rustfmt, clippy -D warnings clean (all features), 10 unit tests and 4 live tests (PostgreSQL, Redis, Kafka, RustFS) passing on Rust stable.*
+*Verified on 2026-11-02 with: formatted with rustfmt, clippy -D warnings clean (all features), 10 unit tests and 4 live tests (PostgreSQL, Redis, Kafka, RustFS) passing on Rust stable.*
 
 Start from `assets/template`; it encodes [stack](stack.md) and passes its checks.
 

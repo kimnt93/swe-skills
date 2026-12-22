@@ -1,6 +1,6 @@
 # Python scaffold
 
-*Verified with: installed with uv; ruff and pycodestyle clean at 79 columns; 24 unit tests and 4 integration tests (live PostgreSQL, Redis, Kafka, RustFS) passing on Python 3.12.*
+*Verified on 2026-11-02 with: installed with uv; ruff clean at 79 columns; 24 unit tests and 4 integration tests (live PostgreSQL, Redis, Kafka, RustFS) passing on Python 3.12.*
 
 Start from `assets/template` instead of a blank directory: it already encodes the stack
 ([stack](stack.md)) and the layering rules, and it passes its tests.
@@ -12,7 +12,7 @@ pyproject.toml            uv + hatchling, ruff, pytest (integration marker exclu
 schemas/                  goose SQL migrations (immutable once released)
 src/service/
   settings/               the only readers of environment variables: _base.py (NAME_FILE secrets), postgres.py redis.py kafka.py s3.py,
-                          __init__.py composes Settings; SecretStr, no defaults for passwords
+                          __init__.py composes Settings; `Secret`, no defaults for passwords
   domain/                 pure rules and value types: no I/O, no framework, no logging, no clock reads
   application/            use cases + ports (typing.Protocol declared where used); imports domain only
   db/ messaging/          adapters: psycopg pool (SQL here only), redis-py, boto3 (S3/RustFS), confluent-kafka
@@ -28,7 +28,7 @@ Dependencies point inward: `api -> application -> domain`; `db`/`messaging` impl
 
 1. Copy `assets/template/.` into the new repository; rename the package (`service` -> your name) in `pyproject.toml`,
    imports and `[project.scripts]`; update `SERVICE_NAME` in `.env.example`.
-2. Delete adapters the service does not use (`messaging/`, `db/redis.py`, ...) with their lines in `app.py`, `settings.py`
+2. Delete adapters the service does not use (`messaging/`, `db/redis.py`, ...) with their lines in `app.py`, `settings/`
    and `.env.example`.
 3. Rename the sample `item` aggregate or keep it as the pattern for the first feature ([feature](feature.md)).
 4. `uv sync`, `cp .env.example .env`, fill the blank secrets (no defaults for passwords), run the checks.
@@ -39,7 +39,7 @@ Dependencies point inward: `api -> application -> domain`; `db`/`messaging` impl
 
 ```bash
 uv run ruff format --check src tests && uv run ruff check src tests    # PEP 8 at 79 columns (E W F I N ...)
-pycodestyle --max-line-length=79 --exclude=service_logging.py src tests   # the reference PEP 8 checker
+PYTHONPATH=src uv tool run --from import-linter lint-imports --no-cache   # the layering
 uv run pytest                      # unit tests, no infrastructure needed
 # with real infrastructure (deployment-setup/assets/templates/docker-compose.infra.local.yaml):
 docker compose -f docker-compose.infra.local.yaml up -d postgres redis kafka rustfs
@@ -50,8 +50,8 @@ set -a; . ./.env; set +a; uv run pytest -m integration -o addopts=""
 ## Rules baked into the template
 
 - **PEP 8 everywhere:** 79 columns, `snake_case`, exceptions end in `Error`, imports sorted, docstrings wrapped; the template passes ruff
-  and pycodestyle with zero findings.
-- Settings fail by variable name; secrets are `SecretStr`, never in `repr`/logs; a missing password is an error; `.env.example` is
+  with zero findings.
+- Settings fail by variable name; secrets are `Secret`, never in `repr`/logs; a missing password is an error; `.env.example` is
   tested to load (`test_env_example_is_complete`) and keeps every secret blank.
 - Routes only validate, call one use case and answer through the envelope (same JSON contract as the Go and Rust services: every field always present, `data` null and
   `error` `{"code": "", "retryable": false}` when unused);

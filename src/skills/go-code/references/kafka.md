@@ -1,6 +1,6 @@
 # Go + Kafka (confluent-kafka-go v2)
 
-*Verified with: confluent-kafka-go v2.15 (bundled librdkafka) on Apache Kafka 4.1 (scaffold e2e publish/consume test).*
+*Verified on 2026-11-02 with: confluent-kafka-go v2.15 (bundled librdkafka) on Apache Kafka 4.1 (scaffold e2e publish/consume test).*
 
 Reference: `assets/template/internal/infrastructure/kafkax/kafka.go`, `assets/template/internal/config/` (env loader), `assets/env/kafka.env.example` (the same code is compiled and
 tested against a live broker in the scaffold template).

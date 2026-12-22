@@ -1,6 +1,6 @@
 # Go + GORM
 
-*Verified with: gorm.io/gorm v1.25.12, gorm.io/driver/postgres v1.5.11, github.com/glebarez/sqlite (tests), Go 1.26. `assets/go-gorm` passes with `-race` on in-memory SQLite and on PostgreSQL 16; `gofmt` and `go vet` are clean.*
+*Verified on 2026-11-04 with: gorm.io/gorm v1.25.12, gorm.io/driver/postgres v1.5.11, github.com/glebarez/sqlite (tests), Go 1.26. `assets/go-gorm` passes with `-race` on in-memory SQLite and on PostgreSQL 16; `gofmt` and `go vet` are clean.*
 
 Use it only when an ORM is requested or already in the project ([orm-rules](orm-rules.md)); the default is raw SQL
 (`go-code/references/postgres.md`).

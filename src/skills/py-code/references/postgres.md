@@ -1,10 +1,10 @@
 # Python + PostgreSQL (psycopg 3)
 
-*Verified with: psycopg 3.3 and PostgreSQL 17 in the scaffold template (unit and live integration tests, ruff and pycodestyle clean).*
+*Verified on 2026-11-02 with: psycopg 3.3 and PostgreSQL 17 in the scaffold template (unit and live integration tests, ruff clean).*
 
 Plain SQL by default: explicit, reviewable, `EXPLAIN`-able. Reference: `assets/template/src/service/db/postgres.py` (repository),
 `assets/template/src/service/settings/` (environment loading), `assets/env/postgres.env.example`. The same files are tested in the scaffold template.
-Code follows PEP 8 (79 columns; `ruff` with `E W F I N`, checked by `pycodestyle`).
+Code follows PEP 8 (79 columns; `ruff` with `E W F I N`).
 
 ## Environment (load from env)
 
@@ -18,11 +18,11 @@ POSTGRES_SSLMODE=disable POSTGRES_POOL_SIZE=10
 ```python
 from service.settings import PostgresSettings      # assets/template/src/service/settings/postgres.py (+ _base.py)
 
-settings = PostgresSettings()          # raises ValidationError naming each missing variable, never a value
+settings = PostgresSettings()          # raises SettingsError naming each missing variable, never a value
 repo = await PostgresItems.open(settings)
 ```
 
-`postgres_password` is a `SecretStr` with no default: `repr`, `model_dump` and logs never show it, and a missing one fails by
+`postgres_password` is a `Secret` with no default: `repr`, `dataclasses.asdict` and logs never show it, and a missing one fails by
 name. `conninfo` contains the password: never log it.
 
 ## Rules

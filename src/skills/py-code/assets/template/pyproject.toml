@@ -28,7 +28,8 @@ service = "service.cli:main"
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "fakeredis>=2.23", "freezegun>=1.5"]
 
 [tool.uv.sources]
-jlogger = { git = "https://github.com/kimnt93/jlogger.git" }
+# Only from here: `jlogger` on the public package index is somebody else's package. A plain `pip install` would take that.
+jlogger = { git = "https://github.com/kimnt93/jlogger.git", rev = "e92647e9a6be14eff230cddecfe194030f833d48" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/service"]
@@ -81,7 +82,7 @@ max-statements = 40
 pythonpath = ["src"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["integration: needs real PostgreSQL, Redis and Kafka (see references/testing)"]
+markers = ["integration: needs real PostgreSQL, Redis and Kafka (py-code skill, references/test.md)"]
 addopts = "-m 'not integration'"
 
 # Architecture, enforced (the ARCHITECTURE.md layering): `lint-imports` fails a PR that breaches it.

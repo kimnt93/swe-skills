@@ -1,6 +1,6 @@
 # Python + Kafka (confluent-kafka)
 
-*Verified with: confluent-kafka 2.15 and Apache Kafka 4.1 in the scaffold template (live publish/consume test, ruff and pycodestyle clean).*
+*Verified on 2026-11-02 with: confluent-kafka 2.15 and Apache Kafka 4.1 in the scaffold template (live publish/consume test, ruff clean).*
 
 Reference: `assets/template/src/service/messaging/kafka.py`, `assets/template/src/service/settings/`, `assets/env/kafka.env.example` (tested in the scaffold template). PEP 8 style (79 columns).
 

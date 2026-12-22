@@ -1,6 +1,6 @@
 # pyo3 package: build, test, release
 
-*Verified with: maturin 1.15 in a Rust container (abi3 wheel for Python >= 3.11); CI/publish commands follow the maturin documentation and should be dry-run in the target CI first.*
+*Verified on 2026-11-02 with: maturin 1.15 in a Rust container (abi3 wheel for Python >= 3.11); CI/publish commands follow the maturin documentation and should be dry-run in the target CI first.*
 
 ## Develop
 
@@ -15,10 +15,10 @@ Always benchmark and run parity tests on `--release`; a debug build proves nothi
 ## Gates before every merge
 
 ```bash
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace                       # core unit tests (extension-module is OFF in Cargo)
 maturin develop --release && pytest -q       # the real extension
-ruff check python tests && pycodestyle --max-line-length=79 python tests     # PEP 8
+ruff format --check python tests && ruff check python tests                  # PEP 8
 python -c "import <pkg>, importlib.resources as r; print(r.files('<pkg>').joinpath('py.typed').is_file())"   # py.typed shipped
 ```
 
@@ -39,7 +39,7 @@ maturin sdist                                # source distribution
 
 ## CI matrix (outline)
 
-1. `lint`: fmt, clippy, ruff/pycodestyle.  2. `test`: `cargo test`, then `maturin develop` + pytest on Python 3.11/3.12/3.13.
+1. `lint`: fmt, clippy, ruff.  2. `test`: `cargo test`, then `maturin develop` + pytest on Python 3.11/3.12/3.13.
 3. `wheels`: matrix of OS/arch with the maturin action, artifacts uploaded.  4. `publish` on a version tag only: trusted publishing (OIDC) to the
 package index; never a long-lived token in the repository. Pin third-party actions to commit SHAs.
 

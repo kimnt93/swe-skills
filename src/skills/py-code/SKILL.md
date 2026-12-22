@@ -54,7 +54,7 @@ data endpoint in process. A measured hot loop moves to Rust through PyO3 (the py
 - **Stack:** uv, ruff, Litestar + uvicorn, msgspec at the edges, psycopg 3 (plain SQL; SQLAlchemy 2 only when asked: `db-orm`), redis-py asyncio, confluent-kafka, boto3, Celery, polars
   (not pandas), msgspec / orjson / ciso8601 for hot paths ([stack](references/stack.md)).
 - **PEP 8, enforced:** 79 columns, `snake_case` / `CapWords` / `UPPER_CASE`, exception names end in `Error`, imports sorted, docstrings wrapped; `ruff format`,
-  `ruff check` (`E W F I N UP B SIM ASYNC`) and `pycodestyle --max-line-length=79` must be clean.
+  `ruff check` (`E W F I N UP B SIM ASYNC`) must be clean.
 - **Readable code, always:** one statement per line (no `;`, no `if x: y`), spaces around every operator, 79 columns, a condition has at most two operands (more: one
   `if` per rule, each with its own error), a chain has at most three calls per line, a function fits one screen, a blank line between steps, and **SQL is written
   multi-line in a triple-quoted constant, one clause and one column per line**. Never compress code to save lines ([readable-code](references/readable-code.md): bad/good examples).
@@ -62,7 +62,7 @@ data endpoint in process. A measured hot loop moves to Rust through PyO3 (the py
 - **No pydantic, ever** (and so no FastAPI, which cannot run without it, and no pydantic-settings). Layering enforced by `lint-imports` (import-linter contracts in the template's `pyproject.toml`). Enforced by ruff `TID251` in the template's
   `pyproject.toml`, which also bans `pandas` (use polars); **Typed boundaries:** `msgspec.Struct` for API models and messages, frozen dataclasses in the domain, a dataclass loaded from the environment for settings; UTC-aware datetimes; no per-row Python in data paths.
 - **Layers:** `api -> application -> domain`; adapters implement ports; domain does no I/O and reads no clock.
-- **Environment only:** a `settings/` package, one module per infrastructure; secrets are `SecretStr` read from `NAME` or `NAME_FILE` with **no default**; `.env.example`
+- **Environment only:** a `settings/` package, one module per infrastructure; secrets are `Secret` read from `NAME` or `NAME_FILE` with **no default**; `.env.example`
   lists everything with secrets blank and a test proves it loads.
 
 | Infrastructure | Variables | Example file | Settings module |
@@ -77,7 +77,8 @@ The settings modules are `assets/template/src/service/settings/` (`_base.py` plu
 ## Verify
 
 ```bash
-uv run ruff format --check src tests && uv run ruff check src tests && pycodestyle --max-line-length=79 src tests
+uv run ruff format --check src tests && uv run ruff check src tests
+PYTHONPATH=src uv tool run --from import-linter lint-imports --no-cache                                              # the layering
 uv run pytest
 docker compose -f docker-compose.infra.local.yaml up -d && scripts/health.sh --wait postgres,redis,kafka,s3        # deployment-setup templates
 set -a; . ./.env; set +a; uv run pytest -m integration -o addopts=""                                                # live adapters
