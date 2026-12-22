@@ -1,6 +1,6 @@
 ---
 name: ketchup
-description: "Catch the human up on what changed since their last message, in plain words, and list every decision waiting on them with what they need to decide it from the reply alone. Use for 'catch me up', after a long unattended run, or at the start of a session that resumes work."
+description: "Catch the human up: 'what happened', 'catch me up', after a long unattended run or when a session resumes. In plain words: what came of each request, and each open decision with your pick, its evidence and its risk."
 metadata:
   group: process
   summary: "Plain-words catch-up on what changed and what waits on you"
@@ -21,7 +21,6 @@ Read-only. Assume the human remembers their last message and nothing after it.
    to ask; a choice already taken goes under *What happened*, with its reason. For each, the call (merge, approve,
    choose), your pick, what it changes for users, the evidence, and the risk (always say it, even "low: only the docs
    change"). For a choice between options, each option's gain and cost.
-5. **Pictures only when they help:** a screenshot of a changed page, a Mermaid diagram of a PR stack
-   or a data flow (at most six boxes). Never a picture of something you didn't capture.
+5. A screenshot of a changed page or a small diagram only when it helps, and never of something you did not capture.
 
 Leave out hashes, paths and commands unless the human needs one to act.
