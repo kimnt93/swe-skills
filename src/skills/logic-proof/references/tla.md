@@ -67,6 +67,7 @@ java -cp $T/tla2tools.jar:$T/CommunityModules-deps.jar tlc2.TLC -metadir <a fold
 | "the model never takes the action X" | X is impossible: a condition is too strict, so nothing about X was checked. This check waits while a rule of that model is broken, because a checker stops at the first broken rule |
 | "it still passes with Fence = FALSE" | the rule, the switch or the world is too weak to show the mistake |
 | "TLC found this, everystate did not" | a mistake that the quick run misses. It is real: treat it like any other, and look for one of the [forms to stay away from](#write-it-so-that-both-checkers-agree) |
+| "everystate could not check it" | mostly an error in the model: read the reason. To be sure, ask TLC by hand with the command above. If TLC accepts the model, everystate cannot read that part: write it in a simpler form that both read |
 | "the final check: TLC could not check it", "the final check of the recorded run `calm`: TLC ..." | everystate passed it, TLC refuses to read or evaluate it: often a key of another type, or `/\` and `\/` mixed in one list |
 | "the final check needs Java" | nothing is wrong with the model. Install a JRE, or run `--full` where there is one |
 | "TLC did not confirm the model: a rule is broken" | fix that rule first; TLC checks the whole model then |
