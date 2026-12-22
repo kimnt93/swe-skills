@@ -14,10 +14,12 @@ ARG SERVICE_VERSION=0.0.0
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npx vite build \
     && printf '{"status":"ok","service_name":"%s","service_version":"%s","api_versions":[]}\n' \
-       "$SERVICE_NAME" "$SERVICE_VERSION" > dist/healthz.json
+       "$SERVICE_NAME" "$SERVICE_VERSION" > dist/healthz.json \
+    && chmod -R a+rX dist
 
 FROM ${NGINX_IMAGE} AS runtime
-COPY nginx.spa.conf /etc/nginx/conf.d/default.conf
+# COPY keeps the file modes of the machine that builds: nginx must read these also when its umask is strict.
+COPY --chmod=644 nginx.spa.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 # Every HTTP service listens on 3000 (api-contract skill).
 EXPOSE 3000
