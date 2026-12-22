@@ -47,7 +47,6 @@ src/skills/developer/SKILL.md
 src/skills/tdd/SKILL.md
 src/skills/reviewer/SKILL.md
 src/skills/architect/SKILL.md
-src/skills/planner/SKILL.md
 src/skills/interrogate/SKILL.md
 src/skills/verify-create/SKILL.md
 src/skills/replay-test/SKILL.md
