@@ -103,6 +103,17 @@ def installed(name: str, folder: Path, env: dict[str, str]) -> None:
         must(code == 0, "npm ci", text)
 
 
+def phases(name: str, folder: Path, env: dict[str, str]) -> None:
+    """The settings of a finished test leave out Hypothesis's phase `explain`, which takes minutes on many cases in one example."""
+    file, test = {"python": ("test_payout_rules", "test_pay_r1_never_above_asked_balance_or_limit"),
+                  "polars": ("test_sales_rules", "test_data_r1_the_trend_never_looks_ahead")}[name]
+    ask = f"import sys; sys.path[:0] = ['.', 'tests']; import {file} as t; " \
+          f"print(sorted(p.name for p in t.{test}._hypothesis_internal_use_settings.phases))"
+    packages = [w for p in ("hypothesis==6.177.1", "pytest==9.2.0", "polars==1.44.1") for w in ("--with", p)]
+    code, text = command(["uv", "run", "--no-project", *packages, "python", "-c", ask], folder, env)
+    must(code == 0 and text.strip().endswith("['explicit', 'generate', 'shrink']"), f"{name}: the phases of {test}", text)
+
+
 def ordinary(name: str, lang: dict, folder: Path, env: dict[str, str]) -> None:
     """The tests that `make verify` runs, on a fault for large amounts only."""
     installed(name, folder, env)
@@ -225,6 +236,8 @@ def language(name: str, tmp: Path) -> str:
     env = without_proofs(tmp)
     try:
         lint(name, copy(lang, tmp / "lint"), tmp, env)
+        if name in ("python", "polars"):
+            phases(name, tmp / "lint", env)
         if name in LANGUAGES:
             ordinary(name, lang, copy(lang, tmp / "ordinary"), env)
             known_broken(name, lang, copy(lang, tmp / "known"), env)

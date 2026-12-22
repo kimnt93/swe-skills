@@ -12,7 +12,7 @@ import os
 from datetime import date, timedelta
 
 import polars as pl
-from hypothesis import example, given, settings
+from hypothesis import Phase, example, given, settings
 from hypothesis import strategies as st
 
 from pipeline.sales import (
@@ -28,7 +28,11 @@ from pipeline.sales import (
 CASES = int(os.environ.get("LOGIC_CASES", "1000"))
 SHOPS = 50
 SETTINGS = settings(
-    max_examples=math.ceil(CASES / SHOPS), deadline=None, database=None
+    max_examples=math.ceil(CASES / SHOPS),
+    deadline=None,
+    database=None,
+    # without `explain`: hundreds of changes of a failing table take minutes
+    phases=(Phase.explicit, Phase.generate, Phase.shrink),
 )
 
 FIRST = date(2026, 1, 1)
