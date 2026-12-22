@@ -14,7 +14,7 @@ gh repo set-default <fork-owner>/<repo>                                   # gh t
 
 ## Before every card: bring the fork's main up to date
 
-Run in the central clone (it stays on `main`, clean):
+Run in a clean clone that is on `main`:
 
 ```bash
 git fetch upstream --prune

@@ -1,6 +1,6 @@
 # Issues
 
-An issue is the unit of work everyone can see. One workflow card ↔ one issue.
+An issue is the unit of work everyone can see. A card is an issue.
 
 ## Create
 
@@ -45,7 +45,7 @@ and posts the line again. To withdraw it, hide or delete the comment, or close t
 
 ## Work on it
 
-- Reference it from the branch (`feat/<n>-...`), the card body (`issue: #<n>`) and the PR (`Closes #<n>`).
+- Reference it from the branch (`feat/<n>-...`, or the ID in `api-03/...`) and the PR (`Closes #<n>`).
 - Progress or a blocker: a comment (`gh issue comment <n> --body-file note.md`), never an edit of the
   original goal. Comments use the `write-comment` skill.
 

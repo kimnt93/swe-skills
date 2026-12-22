@@ -19,6 +19,9 @@ the plan comment (the `write-comment` skill).
 | copy-ready bodies | [epic](assets/epic.template.md), [planning card](assets/planning.template.md), [package](assets/package.template.md) |
 | a filled epic; a filled planning card | [epic example](assets/example/epic.md), [planning example](../playbook-plan/assets/example/card.md) |
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## Steps
 
 1. **Search first:** `gh issue list --repo <owner>/<repo> --state all --search "<words>"`. A match gets a comment, not a
@@ -34,7 +37,7 @@ the plan comment (the `write-comment` skill).
 3. **Pick the values** from the [catalog](references/catalog.md): exactly one **type**, one **lane** and one
    **difficulty** as labels; the **priority** as a body line; **area** labels only if they already exist
    (`gh label list`). Never invent a value.
-4. **Write the body** from the kind's template into a file. Replace every placeholder. A `package` is the **complete**
+4. **Write the body** from the kind's template into a file outside the worktree. Replace every placeholder. A `package` is the **complete**
    work of one pull request: the feature, its unit tests and its functional tests
    ([what a developer delivers](../developer/SKILL.md#what-you-deliver)). Its `Owned files` hold the test files, and its
    `Done when` has a `Unit tests` and a `Functional tests` line, each with the command that runs them, or `none:` and why

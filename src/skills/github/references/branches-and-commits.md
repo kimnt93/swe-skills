@@ -2,13 +2,13 @@
 
 ## Branch
 
-**The name is a rule, not a habit.** `<type>/<issue>-<slug>`: a type from the list below, the **number of a real
-issue**, then a lowercase slug of letters, digits and hyphens. `pr_lint.py` fails any other name and the merge gate
-refuses it. Never invent a number, never use a run id or a date in its place.
+**The name is a rule, not a habit.** An issue whose title starts with its ID (`API-03: ...`) gets `<id>/<slug>`
+(`api-03/cancel-order`, the `work-package` skill). Every other issue gets `<type>/<issue>-<slug>`: a type from the list
+below, the **number of a real issue**, then a lowercase slug of letters, digits and hyphens. `pr_lint.py` reports any
+other name. Never invent a number, never use a run id or a date in its place.
 
 **No issue yet? Create one first, then branch.** Check `gh issue list --search "<words>"` for a duplicate; if none,
-write the goal and the done-predicate to a file and run
-`gh issue create --title "<type>: <goal>" --body-file <file>` (labels per the **project** skill). Use the number it prints.
+create it with the `write-issue` skill and use the number it prints.
 Work that is not your card's issue (a bug you found, a missing doc, a follow-up) becomes its own new issue, not a
 silent extra change on this branch.
 
@@ -52,5 +52,12 @@ python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- 
 git push --force-with-lease                    # only on a branch only you push to
 ```
 
-Never rebase or force-push a branch another agent or person pushed to: ask its owner. Resolve
-conflicts by keeping both intents; re-run `make verify` after.
+Never rebase or force-push a branch another agent or person pushed to, unless it was handed over to you: ask its owner.
+Resolve conflicts by keeping both intents, only in the files the issue owns (the [integrator](../../integrator/SKILL.md)
+skill), and continue under your name too, or the human becomes the committer:
+
+```bash
+GIT_EDITOR=true python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- rebase --continue
+```
+
+Re-run `make verify` after.

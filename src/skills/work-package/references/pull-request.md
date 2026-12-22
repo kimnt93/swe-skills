@@ -2,7 +2,7 @@
 
 ## Branch
 
-`<id-lowercase>/<slug>`: `api-03/cancel-order`. The slug is 2 to 5 lowercase words joined by hyphens. Branch from the newest
+`<id-lowercase>/<slug>`: `api-03/cancel-order`. The slug is 1 to 6 lowercase words joined by hyphens. Branch from the newest
 `main` (after the packages this one depends on have merged). One package, one branch, one worktree.
 
 ## Commits
