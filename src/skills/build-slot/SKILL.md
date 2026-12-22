@@ -1,6 +1,6 @@
 ---
 name: build-slot
-description: "Limit how many heavy builds run at once on a machine where several workers build: `@PLUGIN@-build-slot <command>` waits in arrival order for one of 2 shared build slots per user and machine (SWE_BUILD_SLOT_MAX), gives Cargo, CMake and Go a job limit you have not set yourself, runs the command as given and returns its exit code. Use before a heavy compile, image build, make target or build script of any language (Rust, Go, C/C++, TypeScript, native Python, Java/Kotlin, docker build and the like), in every brief that starts one, and when builds slow the machine down."
+description: "Before a heavy compile, image build, make target or build script in any language, and when builds slow a shared machine: `@PLUGIN@-build-slot <command>` waits for one of 2 build slots, then runs it."
 metadata:
   group: process
   summary: "Limit concurrent heavy builds of any language on a shared machine: @PLUGIN@-build-slot <command>"
@@ -57,11 +57,9 @@ script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` 
 | Containers | `docker build -t <image> .` | `docker run` |
 | Mobile apps | `./gradlew assembleRelease` (Expo, React Native), `expo prebuild`, the first `npm install` of an app; `mobile-build` does it for you | `adb`, a virtual device, `mobile-testing` runs |
 
-Any other heavy build works the same way. A slot limits how many builds start, not their CPU use: the wrapper sets
-`CARGO_BUILD_JOBS`, `CMAKE_BUILD_PARALLEL_LEVEL` and Go's `-p` (in `GOFLAGS`) to `SWE_BUILD_SLOT_JOBS` (6) when you
-have not set them, but no `GOMAXPROCS` or `MAKEFLAGS`: pass `make -j6`, `ninja -j6`, `--max-workers=6`, `mvn -T 6`,
-`bazel build --jobs=6` or `dotnet build -maxcpucount:6` yourself. `docker build` runs in the Docker daemon, which the
-slot does not limit.
+Any other heavy build works the same way. The wrapper limits the jobs of Cargo, CMake and Go unless you set them; give other
+tools their own limit: `make -j6`, `ninja -j6`, `--max-workers=6`, `mvn -T 6`, `bazel build --jobs=6`. `docker build` runs in
+the Docker daemon, which the slot does not limit.
 
 ## Builds started by make or a script
 
@@ -84,18 +82,11 @@ verify:
 	cargo test --workspace
 ```
 
-## Settings
+## Settings and exit codes
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `SWE_BUILD_SLOT_MAX` | `2` | builds that run at once; every caller of a queue should use the same value |
-| `SWE_BUILD_SLOT_JOBS` | `6` | the job limit given to Cargo, CMake and Go; a value you set is never changed |
-| `SWE_BUILD_SLOT_TIMEOUT` | none | seconds to wait for a slot, then exit `75` without running the command |
-| `SWE_BUILD_SLOT_GRACE` | `10` | seconds a cancelled build gets to stop before it is killed |
-| `SWE_BUILD_SLOT_DIR` | `~/.cache/build-slot` | the queue; every installed copy shares the default |
-
-Exit codes: the command's own; `75` no slot in time; `143` (SIGTERM) or `129` (SIGHUP) cancelled; `130` interrupted
-while waiting; `127` command not found; `126` not executable; `2` usage error.
+`@PLUGIN@-build-slot --help` lists them. The ones you meet: `SWE_BUILD_SLOT_TIMEOUT=<seconds>` gives up waiting and exits
+`75` without running the command; `143` means it was cancelled; every other code is the command's own. Every caller on a
+machine uses the same `SWE_BUILD_SLOT_MAX` (2).
 
 ## Caveats
 
