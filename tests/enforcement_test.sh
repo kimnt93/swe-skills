@@ -87,6 +87,35 @@ for s in py-code data-dagster data-pathway; do
   done
 done
 pass "python: the three templates' ruff rules report prints, commented-out code and bare or unneeded suppressions"
+if command -v golangci-lint >/dev/null; then
+  mkdir "$tmp/left-go"
+  printf 'module example.com/left\n\ngo 1.26\n' >"$tmp/left-go/go.mod"
+  printf '// Package left holds what debugging leaves.\npackage left\n\nimport "fmt"\n\n// Show prints.\nfunc Show() {\n\tfmt.Println("x") //nolint\n}\n\n// Tell prints.\nfunc Tell() {\n\tfmt.Println("x")\n}\n' >"$tmp/left-go/left.go"
+  rc=0
+  (cd "$tmp/left-go" && golangci-lint run -c "$skills/go-code/assets/template/.golangci.yml" ./...) >"$tmp/go.txt" 2>&1 || rc=$?
+  [ "$rc" = 1 ] && grep -q "(nolintlint)" "$tmp/go.txt" && grep -q "(forbidigo)" "$tmp/go.txt" \
+    || { cat "$tmp/go.txt"; fail "golangci-lint with the template's settings must report a print and a bare //nolint"; }
+  pass "go: the template's golangci-lint settings report a print and a bare //nolint"
+else
+  echo "SKIP golangci-lint on what debugging leaves: not installed"
+fi
+if command -v cargo-clippy >/dev/null; then
+  for s in template pyrust-template; do
+    crate="$tmp/left-rust-$s"
+    mkdir -p "$crate/src"
+    { printf '[package]\nname = "left"\nversion = "0.1.0"\nedition = "2021"\n\n'
+      sed -n '/^\[workspace\.lints/,/^\[profile/p' "$skills/rust-code/assets/$s/Cargo.toml" | sed '/^\[profile/d; s/^\[workspace\.lints/[lints/'
+    } >"$crate/Cargo.toml"
+    printf '//! What debugging leaves.\n\npub fn show() {\n    println!("{}", dbg!(1));\n}\n' >"$crate/src/lib.rs"
+    rc=0
+    CARGO_TARGET_DIR="$tmp/left-target" cargo clippy --offline --manifest-path "$crate/Cargo.toml" -- -D warnings >"$tmp/rs.txt" 2>&1 || rc=$?
+    [ "$rc" != 0 ] && grep -q 'the `dbg!` macro' "$tmp/rs.txt" && grep -q 'use of `println!`' "$tmp/rs.txt" \
+      || { cat "$tmp/rs.txt"; fail "clippy with the lints of the Rust $s must report dbg! and println!"; }
+  done
+  pass "rust: the lints of both templates report dbg! and println!"
+else
+  echo "SKIP clippy on what debugging leaves: not installed"
+fi
 
 # 2b. Python layering (import-linter contracts in the py-code template)
 li=(lint-imports)
