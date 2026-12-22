@@ -8,6 +8,7 @@ worked. An agent can do every other step. Installing, updating and removing the 
 | 1 | [Fill the agent table](#1-fill-the-agent-table) | choose harness, model and effort for each row |
 | 2 | [Publish the plugin](#2-publish-the-plugin) | decide the release, create the publish remote |
 | 3 | [Give agents a Mac for iOS builds](#3-give-agents-a-mac-for-ios-builds) | set up key login to the Mac, name it once |
+| 4 | [Switch the weekly template check on again](#4-switch-the-weekly-template-check-on-again) | do it when GitHub writes that it is off |
 
 ## 1. Fill the agent table
 
@@ -97,4 +98,23 @@ named outside every repository. Android needs nothing from you except the SDK on
 
 ```bash
 python3 src/skills/mobile-build/scripts/ios.py check      # exit 0 and "ok": true; 5 = the Mac cannot do it, 255 = no ssh
+```
+
+## 4. Switch the weekly template check on again
+
+### Goal
+
+The shipped templates are tried every Monday at the newest versions. GitHub switches a scheduled run off after 60 days
+without activity in the repository, and then nobody notices a template that stopped working.
+
+### Steps
+
+1. `gh workflow enable templates.yml`
+2. `gh workflow run templates.yml` makes up for the runs that were missed.
+
+### Verify
+
+```bash
+gh workflow list --all          # templates: active
+gh run list --workflow templates.yml --limit 1
 ```

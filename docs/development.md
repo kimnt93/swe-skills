@@ -90,6 +90,27 @@ bash tests/testing_skills_test.sh --browser --keep ~/test-evidence/fixture-run
 every failure has a code. Maestro was tried on an emulator: a second plan language with one verdict per flow and no time per step,
 a 350 MB archive on a JVM, and analytics libraries that one variable has to switch off.
 
+## What runs on GitHub, and what only here
+
+| Workflow | When | What |
+|---|---|---|
+| `checks.yml` | every pull request, and `main` | `make validate`, also under another name and domain, and the light suites of `make test`, one job each; about 2 minutes |
+| `build-slot.yml` | a change to the build queue or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows |
+| `templates.yml` | every Monday, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one |
+
+A suite that you add to `make test` runs in `checks.yml` by itself. `python3 tests/template_check.py --list` names the
+templates; run one with `swe-build-slot python3 tests/template_check.py <name>`. GitHub stops scheduled runs after 60 days
+without activity in the repository: [switch the weekly run on again](runbooks.md#4-switch-the-weekly-template-check-on-again).
+
+These run only on a machine of yours, so run them before a pull request that touches what they test:
+
+- `bash tests/frontend_test.sh`, with `--docker` for the images;
+- `bash tests/logic_proof_test.sh`, with `LOGIC_TOOLS_REQUIRED=1` for the real Lean, everystate and TLC;
+- `bash tests/testing_skills_test.sh --browser`.
+
+**A skill that goes away:** add its name to `RETIRED` in `scripts/validate_skills.py`, and no page can send an agent there
+again. A name that is also an ordinary word goes into the check of removed skills in `tests/enforcement_test.sh` instead.
+
 ## Layout
 
 ```
