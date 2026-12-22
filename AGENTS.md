@@ -8,8 +8,8 @@ operation. `README.md` and `STACK.md` are for who uses the skills, `INSTALL.md` 
 The source of a software-engineering plugin. `scripts/build.py` renders it into
 `dist/<PLUGIN_NAME>/` (default name `swe`): a complete plugin for Claude Code, Codex and omp, and
 plain skills for every other harness. The stack runs in **Orca**: Orca bots hold the roles and orchestrate, and Orca
-runs their agents in the harnesses, started with `<name>-work delegate` (the `bot-orchestration` skill). Workflows are
-structured **playbooks** (`playbook-*` skills). Which harness, model and reasoning effort an agent runs on comes only from the team's **agent
+runs their agents in the harnesses, started with the `delegate` skill. Workflows are structured **playbooks**
+(`playbook-*` skills). Which harness, model and reasoning effort an agent runs on comes only from the team's **agent
 table** (`bot-orchestration`), kept outside this repository; `config.json` (`$SWE_CONFIG` or
 `~/.config/@PLUGIN@/config.json`) may name where it is. `cli/` is the `<name>-cli` command (`swe-cli`): `update`,
 `agents`, `delegate`, `playbooks`, `config`, `doctor`.
