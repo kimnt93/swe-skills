@@ -1,4 +1,5 @@
 # verify.mk: the one proof command of a service. In the service Makefile: include verify.mk
+# (the Makefile of the Go template does it by itself).
 # PLUGIN_SKILLS = the check scripts vendored into this repo (tools/skills/<skill>/scripts/...), so CI
 # runs exactly what agents run. The verify-create skill vendors them.
 PLUGIN_SKILLS ?= tools/skills
@@ -6,7 +7,7 @@ PORT ?= 3000
 SERVICE ?= $(notdir $(CURDIR))
 SCHEMAS ?= schemas
 INFRA ?= docker-compose.infra.local.yaml
-E2E ?= go test -tags e2e ./internal/e2e/...
+E2E ?= go test -tags integration ./internal/e2e/...
 RUN ?= go run ./cmd/api
 READY_SECONDS ?= 60
 
