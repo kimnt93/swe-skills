@@ -1,7 +1,7 @@
 # Dev stack
 
 The stack the `swe` skills assume. Each row names the choice and the skill that holds the rules. When a project
-differs, its `PROJECT.md` and `ARCHITECTURE.md` win; the skills say so where it matters.
+differs, its `ARCHITECTURE.md` and its agents file (such as `AGENTS.md`) win; the skills say so where it matters.
 
 ## Languages: one job each
 
@@ -63,14 +63,14 @@ Router rule: Go unless the task is ML or data (Python) or a measured hot path (R
 | Tests | tests first for bugs; Go `testing`, pytest, `cargo test`, Vitest + Testing Library, Playwright | `tdd` |
 | Risky logic: amounts, limits, state changes, retries, duplicates | rules with IDs, checked on the real code: property tests (Hypothesis, `rapid`, `proptest`, fast-check), Lean 4 with shared cases, TLA+ with recorded runs (everystate in every run, TLC for the last word in the full one); one report in the pull request, no merge condition | `logic-proof` |
 | Money paths | replay of a recorded day against a golden file, beside the rules above | `replay-test`, `logic-proof` |
-| Review | an agent that wrote none of the change reviews (another model family when the table offers one); findings are proven by a run | `interrogate` |
+| Review | an agent that wrote none of the change reviews; findings are proven by a run | `interrogate` |
 
 ## Agents
 
 | Concern | Choice |
 |---|---|
 | Orca | the one place agents run: workspaces, one git worktree per task, orchestration between bots and workers |
-| Orca bots | standing role holders (CTO/CEO, architect, developer, tester, devops, reviewer) that orchestrate and never do the task themselves |
+| Orca bots | standing role holders (CTO/CEO, architect, designer, developer, tester, devops, reviewer) that orchestrate and never do the task themselves |
 | Harnesses | the coding CLIs Orca runs agents in; the plugin installs into each (`make harness` lists them) |
 | Which agent | one agent table per team: harness, model and reasoning effort for `simple`, `medium`, `hard` and `planner/architect`; no default |
 

@@ -1,6 +1,6 @@
 # Development
 
-For people changing this repo. Agents working here: read `../AGENTS.md` first.
+For whoever changes this repository, an agent as a rule. The rules are in [AGENTS.md](../AGENTS.md): read them first.
 
 ## Name and build settings
 
@@ -10,6 +10,8 @@ The plugin's name comes from the build; the default is **`swe`**.
 make claude                      # plugin "swe"   ->  /swe, /swe:go-code, ...
 PLUGIN_NAME=acme make claude     # plugin "acme"  ->  /acme, /acme:go-code, ...
 ```
+
+After a new name, remove the old plugin: `PLUGIN_NAME=<old name> make claude REMOVE=1` (and each other harness that has it).
 
 Build settings live in `plugin.env`. Put private values (your real domain, owner) in a git-ignored `plugin.local.env`, for example
 `PLUGIN_DOMAIN ?= mycompany.io`. An environment variable always wins.
@@ -29,6 +31,8 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | one place sets harness, model and effort | `agent_table.py` (no default), the "one agent table" checks in `tests/enforcement_test.sh` |
 | Orca is the only way agents start; no model id in a tracked file | `tests/enforcement_test.sh` |
 | a good submit: branch, title, body, issue, size, scope | `github/scripts/pr_lint.py` |
+| one command per job (`<name>-work start`, `submit`, `merge`, `delegate`): every gate runs, nothing is written after a refusal | `github/scripts/work.py`; `tests/work_command_test.py` |
+| installing touches only what it wrote, and says so when it failed | `scripts/install.py`; `tests/install_test.py` |
 | repo: rebase only, protected `main`, labels | `project/scripts/setup_repo.sh` |
 | "done" means proven | `verify-create/assets/verify.mk` + the `verify` CI job in `deployment-setup` |
 | security and outbound data on every reviewed PR: the verdict's `## Security` section, no unasked outbound path | `work-package/scripts/package_lint.py`, `github/scripts/pr_loop.py`, `issue_gate.py asked`; their self-tests and `tests/enforcement_test.sh` |
@@ -43,14 +47,14 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 |---|---|
 | `make build` | render `dist/<name>/` from `src/` |
 | `make validate` | build, then validate (names, links, groups, portability, placeholders) |
-| `make install` | build, validate, install into every harness detected on this machine |
-| `make <harness>` | install into that harness only: `make claude`, `make codex omp hermes ...` |
+| `make <harness>` | build, validate, install into that harness only: `make claude`, `make codex omp hermes ...`; the options are at the top of the `Makefile` |
+| `make install` | the same for every harness detected on this machine |
 | `make harness` (`make list`) | list every supported harness (55), detected ones marked |
 | `make skills` | list the skills |
 | `make <harness> REMOVE=1` | uninstall (only what this tool installed) |
 | `make cli` | link the `<name>-cli` command into `~/.local/bin` |
 | `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot and cli tests |
-| `make docs` | regenerate `docs/skills.md`, `docs/harnesses.md` and the index in `docs/skills/README.md` |
+| `make docs` | write `docs/skills.md` and the `.github` copies of the issue and PR templates |
 | `make package` | `dist/<name>-<version>.zip` |
 | `make publish` | release `dist/<name>/` into a publish repo, commit and tag (`PUSH=1` pushes) |
 
@@ -91,9 +95,10 @@ src/agents/          Claude Code subagents (worker, adversary); they name no mod
 src/manifests/       plugin manifests with placeholders
 scripts/             build.py, install.py, validate_skills.py, gen_docs.py, publish.sh
 cli/                 the `<name>-cli` command (bin/main) and its tests
-docs/                this documentation; skills.md and harnesses.md are generated
+docs/                for maintainers and operators; skills.md is generated
 tests/               build, enforcement, harness and frontend tests, fixtures
 config.example.json  the shipped config.json: it only names where the team's agent table is
-CHANGELOG.md         one entry per version (make publish requires it)
+INSTALL.md           what an agent follows to install, update or remove the skills
+CHANGELOG.md         what is new in the current version, one line per change (make publish requires its entry)
 dist/                build output (git-ignored); never edit it
 ```

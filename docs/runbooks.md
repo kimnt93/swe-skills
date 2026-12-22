@@ -1,14 +1,13 @@
 # Runbooks
 
 The steps that need you: your logins, your machine, your approval. Each ends with a command whose output proves it
-worked.
+worked. An agent can do every other step. Installing, updating and removing the skills is in [INSTALL.md](../INSTALL.md).
 
 | # | Runbook | You must |
 |---|---|---|
 | 1 | [Fill the agent table](#1-fill-the-agent-table) | choose harness, model and effort for each row |
-| 2 | [Install or remove the plugin locally](#2-install-or-remove-the-plugin-locally) | restart open sessions |
-| 3 | [Publish the plugin to teammates](#3-publish-the-plugin-to-teammates) | create the publish remote |
-| 4 | [Give agents a Mac for iOS builds](#4-give-agents-a-mac-for-ios-builds) | set up key login to the Mac, name it once |
+| 2 | [Publish the plugin](#2-publish-the-plugin) | decide the release, create the publish remote |
+| 3 | [Give agents a Mac for iOS builds](#3-give-agents-a-mac-for-ios-builds) | set up key login to the Mac, name it once |
 
 ## 1. Fill the agent table
 
@@ -28,7 +27,7 @@ on. Do this before the first agent starts, and again when a model ships or is re
    and the reasoning effort (`none` when you set none). `orca orchestration worker-start --help` says what it accepts.
    Rows may name the same harness and model.
 4. To change a model later, edit the row. Nothing else sets a model. Before you change it for real work, compare old and
-   new on past tasks with the router's [`eval`](skills/router.md#eval) method.
+   new on past tasks with the router's [`eval`](../src/skills/router/references/eval.md) method.
 
 ### Verify
 
@@ -38,41 +37,7 @@ swe-cli agents row medium     # what a medium brief runs on
 swe-cli doctor                # git, gh, Orca, the harness CLIs and the table
 ```
 
-## 2. Install or remove the plugin locally
-
-### Goal
-
-The plugin is installed in your harnesses: `/swe` works in Claude Code, Codex and omp.
-
-### Steps
-
-1. Check for an older plugin that uses the same marketplace or skill names: `claude plugin list`, `omp plugin list`.
-   Remove it from its own repository.
-2. `make claude codex omp` (or `make install` for every harness detected on the machine).
-3. In a fresh session in any git repository: `/swe` prints the grouped skill table (Claude Code), `/skill:swe` (omp).
-4. The install also puts the command `swe-build-slot` in `~/.local/bin` (`make install BIN_DIR=<dir>` elsewhere). If it
-   warns that the directory is not on PATH, add it with the line it prints; it edits no shell profile. On Windows
-   without make: `py scripts\build.py`, then `py dist\swe\scripts\install.py install --bin-only` (a
-   `swe-build-slot.cmd` launcher in `%USERPROFILE%\.local\bin`).
-
-### Verify
-
-```bash
-make status
-claude plugin list | grep swe@swe-skills
-cd / && swe-build-slot --status    # the command, from any directory
-```
-
-### Undo
-
-`make claude codex omp REMOVE=1`
-
-### Notes
-
-Claude Code, Codex and omp read the plugin from `dist/swe`: a `make build` updates them in place (start a new session to
-see it), and a `make clean` breaks them until the next `make claude codex omp`.
-
-## 3. Publish the plugin to teammates
+## 2. Publish the plugin
 
 ### Goal
 
@@ -90,19 +55,21 @@ existing tag.
 1. Decide visibility: the domain skills describe conventions of your own, so a private repository is the safe default.
 2. Create the remote (for example `gh repo create <owner>/<name>-plugin --private`) and add it:
    `git -C ~/src/<name>-plugin remote add origin <url>`.
-3. Bump `PLUGIN_VERSION` in `plugin.env`, add the `CHANGELOG.md` entry, then `make publish PUSH=1`.
-4. Teammates: `claude plugin marketplace add <owner>/<name>-plugin` and `claude plugin install <name>@<name>-skills`.
+3. Set `PLUGIN_VERSION` in `plugin.env` and replace the entry in `CHANGELOG.md` with `## <version>` and what is new in it.
+   After a release, the next change that a user notices starts the next version.
+4. `make publish PUSH=1`. The tag it makes is in the publish repository, not in this one.
+5. Teammates: `claude plugin marketplace add <owner>/<name>-plugin` and `claude plugin install <name>@<name>-skills`.
    Each fills their own agent table (runbook 1).
 
 ### Verify
 
 ```bash
-PUBLISH_DIR=$(mktemp -d) bash scripts/publish.sh    # after step 3's entry: a release commit and its tag
+PUBLISH_DIR=$(mktemp -d) bash scripts/publish.sh    # after step 3: a release commit and its tag, in a folder to throw away
 ```
 
 Without a `## <version>` heading in `CHANGELOG.md` for `PLUGIN_VERSION`, it stops and says so.
 
-## 4. Give agents a Mac for iOS builds
+## 3. Give agents a Mac for iOS builds
 
 ### Goal
 
