@@ -1167,8 +1167,9 @@ names += sorted(p.name for p in skills.glob("playbook-*"))
 folder = ("In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the "
           "folder `github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.")
 rules = [  # what a line may not say, why, a line that must be refused
-    (r"\b(CARD|NODE|REVIEW) (DONE|BLOCKED)\b|workflow (node|card)|waits_for|\bplan\.json\b",
+    (r"\b(CARD|NODE|REVIEW) (DONE|BLOCKED)\b|workflow (node|card)|waits_for",
      "belongs to a workflow engine that is gone: report in the agent report format", "NODE DONE <n> card(s) planned"),
+    (r"\bplan\.json\b", "no plan file: the plan is a comment on the issue", "write `plan.json` next to the brief"),
     (r"(?<!-- )\brebase (origin/|--continue)",
      "a plain rebase makes the human the committer: agent_identity.py git --author ... -- rebase", "`git fetch origin && git rebase origin/main`"),
     (r"`/orchestration`", "that skill is not installed everywhere: `ORCA skills get orchestration`", "Load the Orca `/orchestration` skill first."),
@@ -1178,8 +1179,12 @@ rules = [  # what a line may not say, why, a line that must be refused
     (r"\bORCA (worktree (focus|delete)|browser screenshot)\b|\bORCA terminal (send|read|wait)\b(?!.*--terminal )",
      "not a command of Orca: see `ORCA skills get orca-cli`", "ORCA terminal read --worktree active --lines 200 --json"),
 ]
-def problems(line):
-    return [why for pattern, why, _ in rules if re.search(pattern, line)]
+# the plan of a test run is a file: these skills may name it
+test_plan = {"web-testing", "api-cli-testing", "mobile-testing", "mobile-code"}
+def problems(line, skill=""):
+    return [why for pattern, why, _ in rules if re.search(pattern, line) and not (skill in test_plan and why.startswith("no plan file"))]
+if problems("web_test.py plan.json", "web-testing") or not problems("NODE DONE plan.json", "web-testing"):
+    bad.append("the check of plan.json does not tell a test plan from a workflow plan")
 for pattern, why, planted in rules:
     if why not in problems(planted):
         bad.append(f"the check misses {planted!r}")
@@ -1195,7 +1200,7 @@ for name in names:
         bad.append(f"{name}: reaches a script by a path that breaks when the folders carry a prefix: use <name skill>/scripts/")
     for page, text in pages.items():
         for number, line in enumerate(text.splitlines(), 1):
-            bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line)]
+            bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line, name)]
 if bad:
     raise SystemExit("; ".join(bad[:20]))
 PY
