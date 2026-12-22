@@ -1,6 +1,6 @@
 ---
 name: ts-code
-description: "Write, change or review frontend TypeScript in this stack: Next.js (App Router) for server-rendered web apps, Vite + React + TypeScript for dashboards and internal SPAs; a typed API client from the Go service's OpenAPI with the response envelope, React Query for server state, strict tsconfig, ESLint, Vitest + Testing Library, Playwright end to end, and Docker images for both. Use for any frontend task: scaffold an app, add a page or component, call an API, fix a UI bug, write UI tests, or set up the frontend build and deploy."
+description: "Write, change, review or test frontend TypeScript: a Next.js page, a Vite + React app, a component, a form, an API call, a UI bug, Vitest or Playwright tests, the image. House versions and tested templates."
 metadata:
   group: language
   summary: "Frontends: Next.js (App Router) or Vite + React + TypeScript, with tested templates"
@@ -8,47 +8,39 @@ metadata:
 
 # TypeScript frontends
 
-One entry point for frontend work. Read this page, then the references that match the request.
-
-## Which framework
-
 | The app | Use | Template |
 |---|---|---|
 | public or SEO pages, server-side data fetching, a backend-for-frontend, auth on the server | **Next.js** (App Router) | `assets/nextjs` |
 | a dashboard, an internal tool, an app behind login, anything that is a single page app | **Vite + React** | `assets/vite-react` |
 
-The backend is a Go/Fiber API (`go-code`); the frontend never talks to a database or Kafka directly.
-
-A phone or tablet app (Expo or React Native) is the `mobile-code` skill: it builds on this page's strict TypeScript, API
-client and readable-code rules, and adds what differs on a phone; build and test it with `mobile-build` and `mobile-testing`.
+The backend is a Go/Fiber API (`go-code`); a frontend never talks to a database or Kafka. A phone or tablet app (Expo,
+React Native) is the `mobile-code` skill, which builds on this one.
 
 ## How to work
 
-1. **Discover first:** `package.json`, the lockfile (npm or pnpm: keep the one the repo has),
-   `tsconfig.json`, the router (`app/` or the React Router tree), the API client.
-2. **Pick the topic** from the table below and read its reference.
+1. **The project's conventions win.** Read `package.json`, the lockfile (npm or pnpm: keep the one the repo has),
+   `tsconfig.json`, the router and the API client. The defaults here are for new code.
+2. **Read the page that matches the request**, and start a new app from the template: both pass typecheck, lint, unit
+   tests, the production build and Playwright.
 3. **Types from the API:** generate them from the service's `/docs/openapi.json`
    (`npm run api:types`); never hand-write a response type the OpenAPI file already defines.
-4. **Build inside out:** API types → the client call → a data hook or a server function → components
-   → the page or route.
+4. **Work inside-out:** API types, client call, data hook or server function, components, page or route.
 5. **Verify:** `npm run typecheck && npm run lint && npm test && npm run build`, then
    `npm run e2e` (Playwright) for anything a user can see. Report what ran.
 
-## Which reference to read
-
-| The request mentions | Read |
+| The request | Read |
 |---|---|
-| new app, scaffold, versions, package manager, pins, tsconfig, ESLint | [stack](references/stack.md) |
-| Next.js, App Router, server or client component, route handler, middleware, SSR, `NEXT_PUBLIC_` | [nextjs](references/nextjs.md) |
-| Vite, SPA, React Router, React Query, client state, `VITE_` | [vite-react](references/vite-react.md) |
-| calling the API, OpenAPI types, the envelope, errors, auth headers, CORS | [api-client](references/api-client.md) |
-| tests, Vitest, Testing Library, Playwright, e2e, mocking the API | [testing](references/testing.md) |
-| amounts, limits, rounding, state changes, retries, duplicates, permissions: rules and their proof | the [logic-proof](../logic-proof/SKILL.md) skill |
-| readability, components, hooks, naming, formatting, review | [readable-code](references/readable-code.md) |
-| Dockerfile, deploy, `/healthz`, static hosting, env at build vs run time | [deploy](references/deploy.md) |
-| logging, errors to Sentry, tracing in the browser | the `service-errors`, `service-logging`, `service-tracing` skills |
+| a new app, versions, tsconfig, ESLint | [stack](references/stack.md) |
+| Next.js: server and client components, route handlers | [nextjs](references/nextjs.md) |
+| Vite: routes, React Query, client state | [vite-react](references/vite-react.md) |
+| an API call: types, the envelope, errors, auth headers | [api-client](references/api-client.md) |
+| tests, mocking the API | [testing](references/testing.md) |
+| amounts, limits, rounding, state changes, retries, duplicates, permissions | the [logic-proof](../logic-proof/SKILL.md) skill |
+| components, hooks, props, names | [readable-code](references/readable-code.md) |
+| the image, `/healthz`, build-time and run-time settings | [deploy](references/deploy.md) |
+| error reports, logs, traces | `service-errors`, `service-logging`, `service-tracing` |
 
-## Rules that always apply
+## House rules
 
 - **Strict TypeScript:** `strict`, `noUncheckedIndexedAccess`; no `any`, no `@ts-ignore`
   (`@ts-expect-error` only with a reason); no non-null `!` on API data.
@@ -61,5 +53,3 @@ client and readable-code rules, and adds what differs on a phone; build and test
 - **Secrets never reach the browser:** only `NEXT_PUBLIC_*` / `VITE_*` values are public, and they
   are compiled in; anything secret stays on the server (route handlers, server components) or in the API.
 - **Accessible by default:** semantic elements, labels on inputs, `getByRole` in tests.
-- **Tested templates:** start from `assets/` instead of writing config from scratch; both pass
-  typecheck, lint, unit tests, the production build and Playwright.
