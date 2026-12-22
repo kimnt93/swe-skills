@@ -1203,6 +1203,13 @@ for name in names:
     for page, text in pages.items():
         for number, line in enumerate(text.splitlines(), 1):
             bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line, name)]
+# the stack and method skills that use such a folder say the same sentence; the two adversarial skills leave the model to the table
+for home in [skills / x for x in "go-code logic-proof replay-test security-review service-logging".split()]:
+    if lacks_folder((home / "SKILL.md").read_text(encoding="utf-8"), "\n".join(p.read_text(encoding="utf-8") for p in home.rglob("*.md"))):
+        bad.append(f"{home.name}: uses a <name skill> folder but SKILL.md does not say which folder it is")
+for name in ("interrogate", "blast-radius"):
+    if "model family" in (skills / name / "SKILL.md").read_text(encoding="utf-8"):
+        bad.append(f"{name}: only the agent table picks the model")
 if bad:
     raise SystemExit("; ".join(bad[:20]))
 PY

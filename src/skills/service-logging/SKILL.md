@@ -26,6 +26,9 @@ flat snake_case scalars. Full spec: [references/log-format.md](references/log-fo
 
 ## Steps
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 1. **Pick the language** and copy the template into the service; read its guide:
 
    | Language | Library | Template (copy this) | Guide (read this) |
