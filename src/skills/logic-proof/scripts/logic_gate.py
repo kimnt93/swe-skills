@@ -77,6 +77,7 @@ MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own t
 SLOT = "@PLUGIN@-build-slot"
 SLOT_QUIET = 15  # seconds a build waits for its slot before the gate says so
 BUILDERS = {"cargo", "cmake", "go", "make", "maturin"}  # programs that build a whole project; a linter needs no slot
+NATIVE = re.compile(rb"maturin|setuptools[-_]rust|scikit[-_]build|meson-?py")  # what an input of `prepare` names when it builds
 SAVED = 500  # cases in the file that a project's own tests read; the seed of `save` is fixed, so saving twice changes nothing
 SAVED_SEED = 1
 SAVED_WIDTH = 1_900  # characters in a line of a saved file: the security scan of a pull request reads no line over 2,000
@@ -638,7 +639,7 @@ def short(text: str, most: int = 260) -> str:
 
 
 def builds(command) -> bool:
-    """Whether a `compile` command is a compiler that builds a project, also behind `env NAME=value`."""
+    """Whether a command is a compiler that builds a project, also behind `env NAME=value`."""
     words = command["run"] if isinstance(command, dict) else command
     if Path(words[0]).name == "env":
         words = list(itertools.dropwhile(lambda word: word.startswith("-") or "=" in word, words[1:]))
@@ -1152,13 +1153,15 @@ class Gate:
         known = json.loads(stamps.read_text(encoding="utf-8")) if stamps.exists() else {}
         for step in self.m.prepare:
             key = json.dumps([str(self.copy.home), step["command"]])
-            state = hashlib.sha256()
+            state, heavy = hashlib.sha256(), builds(step["command"])
             for name in step["inputs"]:
                 path = self.copy.home / name
-                state.update(path.read_bytes() if path.is_file() else b"-")
+                text = path.read_bytes() if path.is_file() else b"-"
+                state.update(text)
+                heavy = heavy or bool(NATIVE.search(text))
             if known.get(key) == state.hexdigest():
                 continue
-            done = self.runner.run("prepare", step["command"], step.get("timeout", 900), heavy=True)
+            done = self.runner.run("prepare", step["command"], step.get("timeout", 900), heavy=heavy)
             if done.code != 0:
                 why = out_of_time(done).text if done.late else done.tail()
                 self.problems.append(Result(UNFINISHED, f"nothing ran: `prepare` failed: {why}"))
@@ -2088,8 +2091,8 @@ class Case:
         name = TOOLCHAIN.replace("/", "--").replace(":", "---")
         write(tools, {"tla2tools.jar": "", "CommunityModules-deps.jar": "", "lean.ok": "",
                       f"elan/toolchains/{name}/bin/lean": "", "elan/bin/lake": FAKE_LAKE})
-        write(programs, {"java": FAKE_JAVA})
-        for path in (tools / "elan/bin/lake", programs / "java"):
+        write(programs, {"java": FAKE_JAVA, SLOT: "#!/bin/sh\necho it took a build slot\nexit 1\n"})
+        for path in (tools / "elan/bin/lake", programs / "java", programs / SLOT):
             path.chmod(0o755)
         if not self.tools:
             (tools / "lean.ok").unlink()
@@ -2141,6 +2144,10 @@ def edit(*path, to):
             at[path[-1]] = to
         return manifest
     return change
+
+
+def prepares(program: str):
+    return lambda manifest: manifest.update(prepare=[{"command": [program], "inputs": ["pyproject.toml"]}])
 
 
 def fact(key: str, value):
@@ -2309,6 +2316,11 @@ def the_cases() -> list[Case]:
         Case("manifest: no property test", 2, "no 'tests'", change=edit("rules", 0, "tests", to=None)),
         Case("manifest: a model without cases", 2, "nothing ties to the code", change=edit("rules", 0, "lean", "cases", to="x")),
         Case("manifest: a missing damage", 2, "none of the kind double", change=edit("tla", 0, "runs", "damage", 3, to=None)),
+        Case("prepare: packages that are only fetched take no slot", 0, held, change=prepares("true"), files={"pyproject.toml": "hatchling"}),
+        Case("prepare: a native package takes a slot", 2, "`prepare` failed: it took a build slot", change=prepares("true"),
+             files={"pyproject.toml": '[build-system]\nrequires = ["maturin>=1.15"]\n'}),
+        Case("prepare: a compiler takes a slot", 2, "`prepare` failed: it took a build slot", change=prepares("make"),
+             files={"pyproject.toml": "hatchling"}),
         Case("manifest: no saved answers", 2, "cases pay: no 'saved'", args="check", change=edit("cases", 0, "saved", to=None)),
         Case("manifest: no saved runs", 2, "tla box, runs: no 'saved'", args="check", change=edit("tla", 0, "runs", "saved", to=None)),
         Case("manifest: no such test of the saved answers", 2, "no test test_gone", change=edit("cases", 0, "saved", "test", to="test_gone")),
