@@ -27,7 +27,7 @@ on. Do this before the first agent starts, and again when a model ships or is re
    and the reasoning effort (`none` when you set none). `orca orchestration worker-start --help` says what it accepts.
    Rows may name the same harness and model.
 4. To change a model later, edit the row. Nothing else sets a model. Before you change it for real work, compare old and
-   new on past tasks with the router's [`eval`](../src/skills/router/references/eval.md) method.
+   new blind on past tasks, as the router's [methods](../src/skills/router/SKILL.md#methods) say.
 
 ### Verify
 

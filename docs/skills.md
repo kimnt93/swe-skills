@@ -1,6 +1,6 @@
 # Skills
 
-68 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
+60 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
 `/skill:<skill>` in omp, `swe-<skill>` elsewhere; the entry point is `swe`.
 
 Written by `make docs` from each skill's `metadata.summary`: change it there, not here.
@@ -31,25 +31,18 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 | [bot-orchestration](../src/skills/bot-orchestration/SKILL.md) | Bots delegate to bots and run their own agents; agents report only to their bot |
 | [build-slot](../src/skills/build-slot/SKILL.md) | Limit concurrent heavy builds of any language on a shared machine: swe-build-slot <command> |
 | [changelog](../src/skills/changelog/SKILL.md) | Change logs: a CHANGELOG.md entry in every PR that changes behaviour, and the release steps |
-| [ci-fixer](../src/skills/ci-fixer/SKILL.md) | CI fixer: reproduce a red check locally, fix the cause in the card's files, never weaken the check |
 | [correct](../src/skills/correct/SKILL.md) | Make a repeated agent mistake impossible with a check, not a sentence |
-| [delegate](../src/skills/delegate/SKILL.md) | One task to one Orca worker, on a row of the team's agent table; check before landing |
 | [design-handoff](../src/skills/design-handoff/SKILL.md) | The design PR: every state at 3 widths in CI, a check that fails gaps, notes for porting it |
 | [deslop](../src/skills/deslop/SKILL.md) | Clean a diff before review: debug output, dead code, noisy comments |
-| [developer](../src/skills/developer/SKILL.md) | Developer: one card in one worktree, test first, verify on the head, push and open the PR |
-| [docs-sync](../src/skills/docs-sync/SKILL.md) | Docs sync: compare a change with docs/, update the README index and references, hand back |
-| [documenter](../src/skills/documenter/SKILL.md) | Documenter: update docs true to the code, check every command and path, open the PR |
+| [developer](../src/skills/developer/SKILL.md) | Developer: one issue in one worktree, test first, the PR opened, kept green and up to date |
+| [docs-sync](../src/skills/docs-sync/SKILL.md) | Docs: bring docs/, README, runbook or ADR in line with the code, every command and path tried |
 | [github](../src/skills/github/SKILL.md) | Branch, commit, PR, issue, review and merge the one way, with a check after each step |
 | [how](../src/skills/how/SKILL.md) | Explain how a part of the codebase works, with file:line evidence |
-| [intake](../src/skills/intake/SKILL.md) | Intake: turn chat feedback into one clear goal per project, deduped and risk-classified |
-| [integrator](../src/skills/integrator/SKILL.md) | Integrator: rebase a PR on main, resolve conflicts only in its own files, re-verify, re-review |
 | [interrogate](../src/skills/interrogate/SKILL.md) | Adversarial review where only findings proven by a run survive |
 | [ketchup](../src/skills/ketchup/SKILL.md) | Plain-words catch-up on what changed and what waits on you |
 | [logic-proof](../src/skills/logic-proof/SKILL.md) | State the rules of risky logic, prove them on the real code, report in one section |
-| [manager](../src/skills/manager/SKILL.md) | Manager: pick the playbook (build by default), orchestrate only, delegate by role, verify, report |
 | [mobile-build](../src/skills/mobile-build/SKILL.md) | Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH) |
 | [mobile-testing](../src/skills/mobile-testing/SKILL.md) | Test a phone or tablet app as a user: real taps, a video per tap, pass or fail with evidence |
-| [planner](../src/skills/planner/SKILL.md) | Planner: split a goal into PR-sized cards with disjoint files, risk and difficulty, for the plan |
 | [principles](../src/skills/principles/SKILL.md) | 23 engineering principles; the router opens the ones that apply (money-path, idempotency, ...) |
 | [project](../src/skills/project/SKILL.md) | Run a project's docs, GitHub repo setup, backlog and status |
 | [reflect](../src/skills/reflect/SKILL.md) | Turn a long task's lessons into approved skill edits or new checks |
@@ -93,7 +86,6 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 |---|---|
 | [api-contract](../src/skills/api-contract/SKILL.md) | One shape for every HTTP API: /v1, /docs, one /healthz, port 3000, internal token |
 | [deployment-setup](../src/skills/deployment-setup/SKILL.md) | Dockerfile, Swarm and local compose, Traefik labels, secrets and CI callers |
-| [orca-cli](../src/skills/orca-cli/SKILL.md) | Operate Orca worktrees, terminals, automations, and embedded browser via orca CLI |
 
 ## Observability
 
