@@ -40,7 +40,8 @@ The manifest runs commands, and they come from the pull request. Your rule for r
 |---|---|
 | `Broken`, and the counterexample happens on the real code | a finding, with the counterexample as its proof; FAIL as for any proven bug |
 | `Broken: known` with a link or a place | a note; check that it is still open and says the same |
-| a changed saved file, but no changed rule, model, generator or recorder | a finding: `save` changes nothing by itself, so it was edited by hand |
+| changed saved answers, but no changed rule, model or generator | a finding: `save` changes nothing by itself, so they were edited by hand |
+| a changed saved run | read which event changed and whether it was meant: when the code does its steps in another order that the model allows, `save` writes it. Not meant: a finding. No changed code, model or recorder either: it was edited by hand, a finding |
 | a statement that says less than its rule | a finding when the plan or the issue has that rule: the rule is not checked |
 | a planted fault nobody notices or that waits, an assumption without a guard (`guard: none`, with its reason) | a note: what it leaves unchecked |
 | `Not proved` | a note: which rule, why, and what still checks it |
