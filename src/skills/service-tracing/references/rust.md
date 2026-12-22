@@ -1,6 +1,7 @@
 # Rust
 
 Template: `assets/templates/rust/service_tracing.rs` (a module) with `main.rs` (tests + demo) and `Cargo.toml`.
+To try it alone, copy `Cargo.toml` to a new folder and the two `.rs` files into its `src/`: cargo looks for them there.
 Tested with opentelemetry / opentelemetry_sdk / opentelemetry-otlp 0.33 (`cargo test`). Match the API, SDK,
 exporter and the `tracing-opentelemetry` bridge versions from the project's lockfile; these are not pins.
 
