@@ -6,7 +6,7 @@ when to use it, what to say, what happens, what you get, and its files.
 | Page | Covers |
 |---|---|
 | [router.md](router.md) | `/swe` and its engineering methods (bug-fix, feature, refactoring, migration, perf-issue, ...), plus the ten playbooks |
-| [process.md](process.md) | how, why, architect, principles, tdd, deslop, blast-radius, interrogate, security-review, verify-create, verify-maintain, replay-test, formal-verify, correct, ketchup, reflect, github, project, design-handoff |
+| [process.md](process.md) | how, why, architect, principles, tdd, deslop, blast-radius, interrogate, security-review, verify-create, verify-maintain, replay-test, logic-proof, correct, ketchup, reflect, github, project, design-handoff |
 | [languages.md](languages.md) | go-code, py-code, rust-code, ts-code, ui-design, mock-data |
 | [data-platform.md](data-platform.md) | db-migrations, db-orm, api-contract, deployment-setup |
 | [observability.md](observability.md) | service-logging, service-tracing, service-errors |
@@ -51,13 +51,13 @@ when to use it, what to say, what happens, what you get, and its files.
 | [developer](process.md#developer) | Developer: one card in one worktree, test first, verify on the head, push and open the PR |
 | [docs-sync](process.md#docs-sync) | Docs sync: compare a change with docs/, update the README index and references, hand back |
 | [documenter](process.md#documenter) | Documenter: update docs true to the code, check every command and path, open the PR |
-| [formal-verify](process.md#formal-verify) | Check state machines, races and retries across every case in a bounded scope |
 | [github](process.md#github) | Branch, commit, PR, issue, review and merge the one way, with a check after each step |
 | [how](process.md#how) | Explain how a part of the codebase works, with file:line evidence |
 | [intake](process.md#intake) | Intake: turn chat feedback into one clear goal per project, deduped and risk-classified |
 | [integrator](process.md#integrator) | Integrator: rebase a PR on main, resolve conflicts only in its own files, re-verify, re-review |
 | [interrogate](process.md#interrogate) | Adversarial review where only findings proven by a run survive |
 | [ketchup](process.md#ketchup) | Plain-words catch-up on what changed and what waits on you |
+| [logic-proof](process.md#logic-proof) | State the rules of risky logic, prove them on the real code, report in one section |
 | [manager](process.md#manager) | Manager: pick the playbook (build by default), orchestrate only, delegate by role, verify, report |
 | [mobile-build](process.md#mobile-build) | Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH) |
 | [mobile-testing](process.md#mobile-testing) | Test a phone or tablet app as a user: real taps, a video per tap, pass or fail with evidence |
@@ -126,7 +126,8 @@ when to use it, what to say, what happens, what you get, and its files.
 | a new page | `/swe add a page ...` | `ts-code`, `api-contract` |
 | a model | `/swe train ...` | `py-code` (`ml`), explain-the-number |
 | something is slow | `/swe ... is slow` (perf-issue) | profiling, explain-the-number, maybe `rust-code` |
-| orders, fills, positions, P&L | any task, `money-path` applies | `replay-test`, `formal-verify`, `interrogate`, never auto-merged |
+| orders, fills, positions, P&L | any task, `money-path` applies | `logic-proof`, `replay-test`, `interrogate`, never auto-merged |
+| amounts, limits, state changes, retries, duplicates, permissions | any task | `logic-proof`: the rules first; its report in the PR, no merge condition |
 | a schema change | `/swe:db-migrations` | `check_migrations.py`, expand then contract |
 | production is wrong | `/swe ... errors spiking` (incident) | `service-errors`, `service-logging`, `service-tracing` |
 | a PR needs to be opened or fixed | `/swe:github` | `pr_lint.py`, babysit |

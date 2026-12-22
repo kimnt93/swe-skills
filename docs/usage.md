@@ -57,8 +57,12 @@ Skills you can call directly (no router): `/swe:interrogate review this branch`,
 
 Then seed one bug and confirm `make verify` fails; make the CI `verify` job a required check.
 For orders, fills, positions, balances, risk and P&L also use `/swe:replay-test` (replay a recorded
-day, then with duplicated and redelivered events) and, for state machines and races,
-`/swe:formal-verify`.
+day, then with duplicated and redelivered events).
+
+For any logic where a wrong result loses money, repeats or loses an action, breaks saved state or lets someone in, use
+`/swe:logic-proof`: rules in plain words, checked on the real code, with one short report for the pull request. It blocks no
+merge. Its tools (Lean and TLC, about 3.4 GB) go into one per-user cache with
+`python3 <the skill>/scripts/logic_gate.py setup`; property tests need neither.
 
 ## Playbooks: from a problem or a pull request to its end
 
