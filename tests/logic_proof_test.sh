@@ -69,8 +69,7 @@ src/skills/playbook-ship/SKILL.md
 src/skills/playbook-quick/SKILL.md
 src/skills/playbook-solo/SKILL.md
 src/skills/principles/references/money-path.md
-src/skills/principles/references/make-operations-idempotent.md
-src/skills/principles/references/model-the-domain.md
+src/skills/principles/SKILL.md
 src/skills/write-issue/assets/package.template.md
 src/skills/write-issue/references/kinds.md
 src/skills/write-comment/assets/plan.template.md

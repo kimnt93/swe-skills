@@ -97,7 +97,7 @@ def mentioned_names(text: str, known: set[str], agents: set[str], principles: se
                 found.append((match.start() + item.start(), {
                     "skill": f"**{name}** skill is not in this stack",
                     "agent": f"`{name}` agent does not exist (agents/ holds {', '.join(sorted(agents))})",
-                    "principle": f"**{name}** principle has no file in principles/references/"}[kind]))
+                    "principle": f"**{name}** principle is no page and no entry of the principles skill"}[kind]))
     for match in PLAIN.finditer(text):
         if match.group(1) not in known:
             found.append((match.start(1), f"**{match.group(1)}** skill is not in this stack"))
@@ -178,6 +178,9 @@ def mentions(skills: Path) -> list[str]:
     known = {p.parent.name for p in skills.glob("*/SKILL.md")}
     agents = {p.stem for p in (skills.parent / "agents").glob("*.md")}
     principles = {p.stem for p in (skills / "principles" / "references").glob("*.md")}
+    page = skills / "principles" / "SKILL.md"
+    if page.exists():  # most principles are one entry of the page: "- **name**: ..."
+        principles |= set(re.findall(r"^- \*\*([a-z0-9-]+)\*\*:", page.read_text(encoding="utf-8"), re.M))
     shipped = {name: {f"/{p.relative_to(skills / name).as_posix()}" for p in (skills / name).rglob("*") if p.is_file()} for name in known}
     errors = []
     pages = [(p, skills / p.relative_to(skills).parts[0]) for p in sorted(skills.rglob("*")) if p.is_file()]

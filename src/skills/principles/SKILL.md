@@ -1,59 +1,82 @@
 ---
 name: principles
-description: "The engineering principles of the @PLUGIN@ plugin, one short file each with what it means in Go, Python, Rust and TypeScript: when it applies and what it requires. Read the index at the start of a task and open every principle whose applies line matches: idempotency for Kafka consumers, explain-the-number for a benchmark or a model score, money-path for orders and P&L."
+description: "House rules for engineering decisions: when to ask the human, the money path, a project's business rules, duplicates and retries, reporting a number. Open before asking, merging, or touching orders, fees or balances."
 metadata:
   group: process
-  summary: "23 engineering principles; the router opens the ones that apply (money-path, idempotency, ...)"
+  summary: "House rules: when to ask, money path, business rules; the other principles on one page"
 ---
 
 # Principles
 
-Open a principle when its "applies" text matches the task, then follow it. Name each principle that changed a decision in your reply.
+Three rules bind every role. Read the one that applies, in full:
 
-## Core
-
-| Principle | Applies |
+| Before you | Read |
 |---|---|
-| [laziness-protocol](references/laziness-protocol.md) | Apply when a diff is growing: a new layer, interface, option, helper or dependency is about to appear. |
-| [subtract-before-you-add](references/subtract-before-you-add.md) | Apply when sequencing a feature, a refactor or a rewrite. |
-| [foundational-thinking](references/foundational-thinking.md) | Apply before writing logic: choosing types and data shapes, ordering scaffold against features, deciding what concurrent actors share. |
-| [build-the-lever](references/build-the-lever.md) | Apply to any non-trivial work: edits across many files, migrations, data fixes, checks. Build the tool that does it or proves it instead of working by hand. |
-| [attack-the-premise](references/attack-the-premise.md) | Apply when two or more fixes that share one assumption have failed the same check. |
-| [redesign-from-first-principles](references/redesign-from-first-principles.md) | Apply when a new requirement does not fit the current design. |
+| ask a question, wait for an answer, or call a decision open | [never-block-on-the-human](references/never-block-on-the-human.md) |
+| merge, deploy, or rate a change's risk | [business-rules](references/business-rules.md) |
+| touch orders, fills, executions, positions, balances, margin, risk limits, fees or P&L, or the messages and tables that carry them | [money-path](references/money-path.md) |
 
-## Architecture
+The others fit here. Other skills refer to them by name.
 
-| Principle | Applies |
-|---|---|
-| [model-the-domain](references/model-the-domain.md) | Apply when writing stateful logic, or when code branches on the same fields in several places. |
-| [boundary-discipline](references/boundary-discipline.md) | Apply when wiring HTTP handlers, Kafka consumers, config loading, database reads, or calls to external APIs. |
-| [type-system-discipline](references/type-system-discipline.md) | Apply when designing types or a function signature in Go, Python or Rust. |
-| [make-operations-idempotent](references/make-operations-idempotent.md) | Apply when designing a Kafka consumer, a retry, a job, a migration step, or any handler that can run twice after a crash. |
-| [separate-before-serializing-shared-state](references/separate-before-serializing-shared-state.md) | Apply when concurrent actors (goroutines, async tasks, threads, consumers, workers) might write the same row, key, file or branch. |
-| [migrate-callers-then-delete-legacy-apis](references/migrate-callers-then-delete-legacy-apis.md) | Apply when a new internal API replaces an old one that still has callers. |
-| [minimize-reader-load](references/minimize-reader-load.md) | Apply when code is hard to follow: many layers between a question and its answer, or hidden state. |
+## The shape of a change
 
-## Verification
+- **laziness-protocol**: one implementation means no interface, trait, `Protocol` or base class, unless it is a port
+  the application layer owns (a repository, a publisher). No option, flag or dependency nobody asked for.
+- **subtract-before-you-add**: what this change makes dead goes first, in its own green commit: functions, flags,
+  Kafka consumers, readers of a column, environment variables with their `.env.example` lines. Dead code you only came
+  across is reported, not removed.
+- **sequence-verifiable-units**: one commit per unit, and `make verify` or the unit's check is green at each. Order:
+  deletions, scaffold (types, ports, migrations), behaviour, cleanup. A migration is expand, migrate, contract, each
+  its own pull request.
+- **migrate-callers-then-delete-legacy-apis**: inside the repository, move every caller and delete the old API in the
+  same pull request or the next one, with no compatibility layer between them. A contract someone else reads (a public
+  `/v1` route, a Kafka topic, a column another service queries) goes expand, migrate, contract, with a dated removal.
+- **build-the-lever**: many similar edits, or a data fix: commit the script that does it and the check that proves it
+  (row counts, a checksum per batch), so that a reviewer can run it again.
+- **redesign-from-first-principles**: a requirement does not fit: compare today's design with the one you would build
+  now (the **architect** skill) before you add a flag, a special case in every handler or a mirror table.
 
-| Principle | Applies |
-|---|---|
-| [prove-it-works](references/prove-it-works.md) | Apply after completing a task, before saying it is done. |
-| [fix-root-causes](references/fix-root-causes.md) | Apply when debugging. |
-| [sequence-verifiable-units](references/sequence-verifiable-units.md) | Apply to multi-step work (migrations, sweeps, many similar edits) and to how commits and PRs are ordered. |
-| [test-behavior-not-implementation](references/test-behavior-not-implementation.md) | Apply when writing, changing or keeping a test. |
-| [explain-the-number](references/explain-the-number.md) | Apply before trusting, reporting or acting on a measured number: latency, throughput, memory, a speedup, a backtest result. |
+## Data and boundaries
 
-## Delegation and meta
+- **foundational-thinking**: the type and its table first, then the port, the adapter tested on real infrastructure,
+  the use case, the handler. Decide who owns what concurrent actors share before you write logic.
+- **model-the-domain**: a lifecycle is one state type and one transition function. An illegal move is refused and
+  changes nothing; test every state with every event. Money is a decimal or integer minor units, with its currency.
+  The domain does no I/O and reads no clock: time is an argument.
+- **type-system-discipline**: distinct types for distinct ids and amounts; no `any`, `interface{}` or `dict[str, Any]`
+  in the domain; types derived from the schema that owns them (OpenAPI, SQL, the message schema).
+- **boundary-discipline**: parse and validate once, at the edge: a request struct, a domain event (or the dead-letter
+  path with the reason), a row struct with no NULL inward, a typed client that holds timeouts and retries, and the one
+  config module, which stops at start-up and names the missing variable, never its value. Inside, nothing is checked
+  again.
+- **make-operations-idempotent**: Kafka is at-least-once. Dedup by a stable key (`fill_id`, `event_id`) with a unique
+  constraint and `INSERT ... ON CONFLICT DO NOTHING`, in the same transaction as the effect; commit the offset after
+  that transaction, never before. **A Redis lock is never the only guard:** a crash before the commit loses the message,
+  and an expired lock applies it twice. State that converges (totals, snapshots) is an upsert. A migration or backfill
+  can run again: `IF NOT EXISTS`, batches keyed by id, a marker of the last one done. Prove it by sending the duplicate
+  (`replay.py check --mutate duplicate`); for every order of crashes and retries, the **logic-proof** skill has a tested
+  worker and consumer.
+- **separate-before-serializing-shared-state**: one owner per key (a partition per account or symbol, a worktree per
+  agent) before any lock. Where a single writer is the rule, as for a balance: `SELECT ... FOR UPDATE` or a `version`
+  column, with a test of the race.
+- **minimize-reader-load**: no pass-through layer, no mutable state at package or module level. A refactor that leaves
+  the reader as many hops as before is not worth keeping.
 
-| Principle | Applies |
-|---|---|
-| [guard-the-context-window](references/guard-the-context-window.md) | Apply when output is large: long logs, big files, many search results, profiles, fan-out planning. |
-| [never-block-on-the-human](references/never-block-on-the-human.md) | Apply before you ask a question, end a turn to wait for an answer, or record a decision as open. |
-| [business-rules](references/business-rules.md) | Apply before a merge or a deploy, and when you rate a change's risk. |
-| [encode-lessons-in-structure](references/encode-lessons-in-structure.md) | Apply when the same instruction is written a second time, or the same correction is made twice. |
+## Proof
 
-## Domain
-
-| Principle | Applies |
-|---|---|
-| [money-path](references/money-path.md) | Apply whenever a change touches orders, fills, executions, positions, balances, margin, risk limits, fees or P&L, or the messages and tables that carry them. |
+- **prove-it-works**: before "done", run `make verify` on the committed head and look at the changed thing itself: the
+  route, the message, the row. Paste the command and the end of its output, and say what you did not check.
+- **fix-root-causes**: fix where the wrong value is made. A nil check on a value that cannot be missing, a retry of an
+  error that always comes back and a swallowed exception are not fixes. The pull request names the cause and its
+  evidence in one sentence.
+- **attack-the-premise**: two fixes failed the same check: test the assumption they share before you write a third.
+- **test-behavior-not-implementation**: assert the response, the row or the message, on real PostgreSQL, Redis and
+  Kafka. No mock of your own adapter, no test that only checks that something was called.
+- **explain-the-number**: report `metric: before -> after (median of N, spread), limited by X, work done Y, errors Z`.
+  Same machine, data, build mode (release, `-race` off, `NODE_ENV=production`) and seed on both sides. Count the work and
+  the errors: a fast run full of errors measures the error path, and a compiler may remove the loop (`b.Loop()`,
+  `black_box`). Say what the gain is end to end. ML: a fixed validation split, several seeds, no leakage.
+- **encode-lessons-in-structure**: a correction made twice becomes a type, a lint, a test or a CI step (the
+  **correct** skill), and a sentence only when none of them can hold it.
+- **guard-the-context-window**: large output goes to a file. Read logs and profiles through a filter; keep the finding,
+  its `file:line` and the command.

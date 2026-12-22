@@ -1,8 +1,8 @@
-<!-- applies: Apply whenever a change touches orders, fills, executions, positions, balances, margin, risk limits, fees or P&L, or the messages and tables that carry them. -->
 # Money Path
 
-Code that moves or counts money is held to a higher bar than the rest of the stack, because a
-wrong answer there is a loss, not a bug report.
+This rule covers orders, fills, executions, positions, balances, margin, risk limits, fees or P&L, and the messages and
+tables that carry them. Such code is held to a higher bar than the rest of the stack, because a wrong answer there is a
+loss, not a bug report.
 
 - **Always row `hard`.** Money-path work and its review run on row `hard` of the team's agent table, never on
   `simple` or `medium`; an agent doing mechanical work (documents, change logs, running checks) neither writes nor
