@@ -1,4 +1,3 @@
-<!-- applies: Apply before a merge or a deploy, and when you rate a change's risk. -->
 # Business Rules
 
 The one rule for business rules, for every role and playbook. A business's own policy is not a rule of this plugin: the

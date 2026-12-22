@@ -1,4 +1,3 @@
-<!-- applies: Apply before you ask a question, end a turn to wait for an answer, or record a decision as open. -->
 # Never Block on the Human
 
 The one rule for asking, for every role and playbook. It removes needless questions only: no safety rule, merge check,
