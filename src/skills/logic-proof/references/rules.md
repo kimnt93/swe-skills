@@ -1,0 +1,56 @@
+# Write the rules
+
+A rule is one promise of the code that somebody can check. The rules come first, because everything else is only as good as
+they are: a proof of a wrong rule proves the wrong thing.
+
+## One row per rule
+
+| ID | Rule | Source | Allowed | Refused | Check | Package |
+|---|---|---|---|---|---|---|
+| `PAY-R1` | A payout is never more than was asked for, than the balance, or than the limit. | payouts.md, 1.1 | asked 500, balance 900, limit 300, lot 100: pays 300 | the same request: pays 400 | property, Lean | `PAY-04a` |
+| `PAY-R3` | The payout is the largest number of whole lots that R1 allows. | payouts.md, 1.3 | asked 250, lot 100: pays 200 | the same request: pays 100, or nothing | property, Lean | `PAY-04a` |
+
+- **ID:** a short area in capitals and `R` with a number: `PAY-R1`. It appears in the test name, the Lean statement, the TLA+
+  property and the report, so a reader can follow one promise through all of them.
+- **Source:** the document and paragraph, the issue, the law. No source: ask who can decide it, or write "decided in this
+  plan" so that accepting the plan decides it.
+- **Allowed and refused:** real numbers, one case each. Put the edge there, not the easy middle.
+- **Package:** the package that builds it. The plan's linter wants its ID in backticks.
+
+## How to find them
+
+1. **Read the document before the code.** Rules copied from the code repeat its mistakes.
+2. Ask of every number: what is the largest, the smallest, exactly the limit, one unit beside it, zero, negative?
+3. Ask of every step: what if the process dies right after it, it runs twice, it runs late, another replica does it too?
+4. Say what the code **must do**, not only what it must not. "Never above the limit" is met by code that always answers 0, so
+   add "pays the largest allowed amount". For a worker, "never twice" needs "every job is done sooner or later".
+5. One promise per rule. Two promises in one rule hide the second mistake behind the first.
+6. Look for two rules that cannot both hold, before you build. Ask then; do not pick one quietly.
+
+Rules by kind of code are in [property tests](property-tests.md#rules-worth-stating-by-kind-of-code), and by building block in
+[stack](stack.md).
+
+## Good and bad
+
+- **Good:** "Only the worker with the latest lease of a job marks it done. Refused: the worker with lease 1 comes back after
+  lease 2 was given, and the job becomes done."
+- **Bad:** "Leases work correctly under concurrency." Nobody can write the case that breaks it.
+- **Good:** "The parts add up to the total exactly; no part differs from its exact share by one unit or more. Refused: 100 in
+  three equal parts gives 33, 33, 33."
+- **Bad:** "Rounding errors are small."
+
+## Keep the statement apart from the code
+
+Write each statement on its own, in terms of the input and the answer. Never call the product's helper functions, or the
+helper functions of the model, in a statement: a mistake in the helper then changes the promise too, and nothing notices.
+Measured in a trial: statements that reused the model's helpers caught 7 of 12 planted faults; the same rules written on their
+own caught 11.
+
+## After the plan is accepted
+
+The rules are frozen. The gate lists every rule, statement, assumption and planted fault that differs from the base, and the
+reviewer compares that list with the plan. A rule turns out to be wrong: say so in the issue, get the plan changed, then change
+the rule. Never edit it to make a check pass.
+
+An existing bug you may not fix now: mark the rule `"known_broken": "<link to the open issue>"` in `logic.json`. The gate then
+expects the check to fail, shows the rule as broken with the link, and tells you when to remove the mark.

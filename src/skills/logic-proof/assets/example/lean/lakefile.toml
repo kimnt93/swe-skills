@@ -1,0 +1,9 @@
+name = "logic"
+defaultTargets = ["Payout", "payoutmodel"]
+
+[[lean_lib]]
+name = "Payout"
+
+[[lean_exe]]
+name = "payoutmodel"
+root = "Main"

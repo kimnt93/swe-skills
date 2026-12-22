@@ -50,5 +50,5 @@ Add the three `check` runs to the service's `make verify` (a `replay` target cal
   fill twice, drop the dedup key) and watch `--mutate duplicate` fail. Then revert.
 - **Say what you did not replay** in the PR: market conditions, symbols, or order types missing
   from the recorded streams.
-- Ordering bugs between independent orders are out of scope here; for those use the
-  `formal-verify` skill.
+- Ordering bugs between independent orders, and rules that must hold for every input, are out of scope here: use the
+  [logic-proof](../logic-proof/SKILL.md) skill.
