@@ -16,6 +16,9 @@ The sibling of [web-testing](../web-testing/SKILL.md) for an app on a phone or a
 for **local and staging builds on a virtual device you made**; a mobile plan with `production` is refused, because
 nothing can hold back a tap until the owner approves it.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 | Need | Read |
 |---|---|
 | write the plan: controls, expected results, sizes | [plan](references/plan.md), [example plan](assets/example-plan.json) |
@@ -46,7 +49,7 @@ nothing can hold back a tap until the owner approves it.
 6. **Sort each failure.** A mistake in your plan (a wrong control name) is fixed and run again, and you say what you
    changed. Never loosen an expected result or a time budget to turn a FAIL into a PASS. Run a real failure a second
    time; one that happens once is flaky, still a FAIL.
-7. **Report:** `python3 <web-testing>/scripts/testkit.py report --out report.md <run>/results.json ...`: pass or fail per
+7. **Report:** `python3 <web-testing skill>/scripts/testkit.py report --out report.md <run>/results.json ...`: pass or fail per
    function and size, evidence paths, bugs ready to file; what you did not test. Then `down` your devices.
 
 ## Limits

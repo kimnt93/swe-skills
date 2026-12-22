@@ -33,5 +33,5 @@ layout that broke on the tablet. Report that as a failure you saw, with the fram
 Several runs in one report (a failure in any run stays a failure; phone and tablet stay separate rows):
 
 ```bash
-python3 <web-testing>/scripts/testkit.py report --out <dir>/report.md <run-1>/results.json <run-2>/results.json
+python3 <web-testing skill>/scripts/testkit.py report --out <dir>/report.md <run-1>/results.json <run-2>/results.json
 ```

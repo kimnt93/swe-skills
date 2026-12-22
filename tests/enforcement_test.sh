@@ -1161,7 +1161,8 @@ import re, sys
 from pathlib import Path
 skills = Path(sys.argv[1]); bad = []
 names = """router bot-orchestration manager planner intake integrator ci-fixer developer reviewer verifier documenter docs-sync
-           project delegate orca-cli write-issue write-comment work-package github changelog build-slot""".split()
+           project delegate orca-cli write-issue write-comment work-package github changelog build-slot web-testing api-cli-testing
+           mobile-testing mobile-build mobile-code ui-design mock-data design-handoff""".split()
 names += sorted(p.name for p in skills.glob("playbook-*"))
 folder = ("In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the "
           "folder `github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.")

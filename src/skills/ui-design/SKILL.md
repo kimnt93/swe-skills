@@ -18,6 +18,9 @@ the gallery, the prototype, the screenshots and the handoff check, all passing `
 the `design-handoff` skill in `tools/skills/`; a repository that has a design extends it. The example screens (orders)
 show the shape: replace them with yours and keep the structure.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## How to work
 
 1. **Brief.** Restate the request in a few lines: who uses it, the task they finish, the data they see and change,
