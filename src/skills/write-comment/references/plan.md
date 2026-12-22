@@ -6,10 +6,11 @@ reads it can start every package without asking a design question.
 ## Analyse the code first
 
 1. Read the issue, `ARCHITECTURE.md`, `STACK.md`, `AGENTS.md`, every file under `Read first`, their callers and their
-   tests (the `how` and `why` skills).
+   tests (the `how` skill).
 2. Note what exists, what is reused, what is missing and what must stay unchanged, each with a file or symbol.
 3. Compare at least two whole designs (the `architect` skill up to its checkpoint). Keep one.
-4. Split by observable outcome, with disjoint files per wave (the `planner` skill's splitting rules; no plan file).
+4. Split by observable outcome, with disjoint files per wave ([the splitting rules](../../write-issue/references/kinds.md#split-a-problem-into-packages)). You open no
+   issue: the CTO/CEO files one per package, from the accepted plan.
 
 ## Write it from the template
 
