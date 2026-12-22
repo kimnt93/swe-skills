@@ -1,62 +1,37 @@
 # Rust stack
 
-*Verified on 2026-11-02 with: Workspace tested with Rust stable (1.99), axum 0.8, tokio 1, tokio-postgres 0.7, deadpool-postgres 0.14, redis 0.27, rdkafka 0.38, aws-sdk-s3 1, time 0.3; rustfmt and clippy -D warnings clean; live tests against PostgreSQL, Redis, Kafka and RustFS.*
+Use these unless the project already has a working different choice. The versions are in the templates' `Cargo.toml`.
 
-Defaults: the workspace shape and the libraries (`thiserror`, `tracing`, `serde`,
-`time`, `parking_lot`, `arc-swap`, `blake3`, `rdkafka`, `redis`, pinned `polars`, `pyo3`), and for an async service
-`tokio` and `axum`, which the scaffold tests. Follow the project's existing choice when it differs.
+*Verified on 2026-12-22 with: the template's format, clippy and unit tests on Rust 1.98, axum 0.8.9, tokio 1.55,
+tokio-postgres 0.7, redis 0.27, rdkafka 0.38, aws-sdk-s3 1.166; the PyO3 template on pyo3 0.28, numpy 0.28, Python 3.13.
+The live tests last ran on 2026-11-02, against PostgreSQL, Redis, Kafka and RustFS.*
 
 | Concern | Crate | Rule |
 |---|---|---|
-| Edition / toolchain | edition 2021+, `rust-toolchain.toml` (stable, `rustfmt`, `clippy`) | `unsafe_code = "forbid"` in `[workspace.lints]` |
-| Errors | `thiserror` for library/domain enums; `anyhow` only in binaries | one enum per crate boundary, stable `code()`, no secrets in messages |
-| Async runtime / HTTP | `tokio`, `axum` 0.8, `tower` | thin handlers, one envelope ([feature](feature.md)) |
-| Serialisation | `serde`, `serde_json`; `time` (not `chrono`) with `serde::rfc3339` | UTC everywhere |
-| Fast JSON | `sonic-rs` or `simd-json` on measured hot paths; `serde_json::value::RawValue` to forward | benchmark first; never parse what you only forward |
-| Logging / tracing | `tracing` + `tracing-subscriber` (JSON), OpenTelemetry via `service-tracing` | span per boundary, fields not strings |
-| PostgreSQL | `tokio-postgres` + `deadpool-postgres` (raw SQL), or `sqlx` where compile-time checking is wanted | SQL only in the infra crate ([env-config](env-config.md)) |
-| Redis | `redis` with `ConnectionManager` | token-owned locks, TTLs |
-| Kafka | `rdkafka` (librdkafka, `cmake-build`, needs cmake) behind a Cargo feature | idempotent producer, manual-commit consumer |
-| Object store | `aws-sdk-s3` with static credentials and a custom endpoint | path-style, checksums only when required |
-| DataFrames | `polars` (pinned exactly, `default-features = false`) | one version across the workspace: `cargo tree -d -i polars` prints nothing |
-| Concurrency | `parking_lot`, `arc-swap`, `rayon` for CPU work | no blocking I/O under a lock |
-| Hashing | `blake3` (digests), `ahash`/`hashbrown` (maps) | `BTreeMap` where output order must be deterministic |
+| toolchain | edition 2021+, `rust-toolchain.toml` (stable, `rustfmt`, `clippy`) | `unsafe_code = "forbid"` in `[workspace.lints]` |
+| errors | `thiserror` for library and domain enums, `anyhow` only in binaries | one enum per crate boundary, a stable `code()`, no secret in a message |
+| async, HTTP | `tokio`, `axum` 0.8, `tower` | thin handlers, one envelope ([feature](feature.md)) |
+| serialisation, time | `serde`, `serde_json`; `time` (not `chrono`) with `serde::rfc3339` | UTC everywhere |
+| fast JSON | `sonic-rs` or `simd-json` | only on a measured hot path; `serde_json::value::RawValue` forwards without parsing |
+| logs, traces | `tracing` + `tracing-subscriber` (JSON), OpenTelemetry | `service-logging`, `service-tracing`; a span per boundary, fields and not text |
+| PostgreSQL | `tokio-postgres` + `deadpool-postgres`, raw SQL; `sqlx` where compile-time checks are wanted | SQL only in the infra crate ([postgres](postgres.md)); no ORM |
+| Redis | `redis` with `ConnectionManager` | ([redis](redis.md)) |
+| Kafka | `rdkafka` behind a Cargo feature | builds librdkafka, so it needs cmake ([kafka](kafka.md)) |
+| S3, RustFS | `aws-sdk-s3` | ([s3](s3.md)) |
+| dataframes | `polars`, pinned exactly, `default-features = false` | one version in the workspace: `cargo tree -d -i polars` prints nothing |
+| concurrency | `parking_lot`, `arc-swap`, `rayon` for CPU work | no blocking I/O under a lock |
+| hashing | `blake3` (digests), `ahash` or `hashbrown` (maps) | |
 | Python bindings | `pyo3` (abi3), `pyo3-polars`, `maturin` | [pyrust-scaffold](pyrust-scaffold.md) |
-| Tests | built-in `#[test]`, `#[tokio::test]`, `#[ignore]` for live infrastructure; `criterion` for benches | ([test](test.md)) |
+| tests | `#[test]`, `#[tokio::test]`, `#[ignore]` for live infrastructure, `criterion` | ([test](test.md)) |
 
-## Code standard (the common Rust format)
+## What the linters do not decide
 
-- **Format:** `cargo fmt --all` (default rustfmt, no hand formatting); CI runs `cargo fmt --all -- --check`.
-- **Readable layout:** one statement per line, at most 100 columns (`rustfmt.toml`), a condition has at most two operands, a function fits one screen (clippy
-  `too_many_lines`, `cognitive_complexity`), SQL constants are multi-line. `cargo fmt` is the minimum, not the goal: see [readable-code](readable-code.md) for bad/good examples.
-- **Lint:** `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `[workspace.lints]` enables clippy `all`, and warns on
-  `unwrap_used`/`expect_used` (tests opt out with `#[allow(...)]`). Never `unwrap()`/`expect()` on external input.
-- **Naming (RFC 430):** `snake_case` functions/modules/variables, `UpperCamelCase` types and traits, `SCREAMING_SNAKE_CASE` consts;
-  acronyms as words (`HttpClient`, `Uuid`); conversions `as_`/`to_`/`into_`, getters without `get_`; one module per concept.
-- **API guidelines:** public items have `///` docs and each module a `//!` header stating its contract; derive `Debug`, `Clone`, `PartialEq` where
-  meaningful; manual `Debug` for types holding secrets; `#[must_use]` on results that matter; `pub(crate)` for internals; private fields with
-  constructors that validate.
-- **Errors and panics:** `Result` everywhere on I/O and parsing; panics only for programmer errors at start-up.
-- **Determinism:** no `HashMap` iteration order in output, no wall clock in logic (inject time), UTC `time::OffsetDateTime`.
-- **Environment:** one `config` module loads everything through a `Loader` (every missing variable listed by name, never a value); secrets come
-  from `NAME` or `NAME_FILE` with **no default**; `.env.example` is tested to load ([env-config](env-config.md)).
-- **Workspace:** `[workspace.dependencies]` for every version, members use `dep.workspace = true`; `core` (pure) / `infra` (adapters) / `api`
-  (binary) split; features gate optional heavy deps (Kafka, Postgres in a data crate).
-- **Build profiles:** `[profile.dev] debug = "line-tables-only"`, `[profile.test] debug = 0`, `[profile.release] lto = "thin"`.
-
-## Performance
-
-Measure with `criterion` and `cargo flamegraph` before tuning; borrow instead of clone (`&str`, `Cow`), `Vec::with_capacity`, avoid per-item
-allocation and logging in hot loops, `bytes::Bytes` for shared buffers, `rayon` for data-parallel CPU work, SIMD JSON only where profiling shows
-parsing dominates.
-
-## Related skills
-
-[readable-code](readable-code.md) · [scaffold](scaffold.md) · [env-config](env-config.md) · [feature](feature.md) ·
-[test](test.md) · [pyrust-scaffold](pyrust-scaffold.md) · `deployment-setup` (cmake in the build stage when Kafka is used) ·
-`service-logging` · `service-tracing`.
-
-## Example usage
-
-- “Which crates should this new Rust service use?”
-- “Add the Postgres and S3 adapters to this crate with env-based config.”
+- **Deterministic:** no `HashMap` order in output (`BTreeMap`), no clock in logic, UTC `time::OffsetDateTime`.
+- **Public items have `///` docs,** and a module's `//!` header states its contract. `pub(crate)` for internals; private
+  fields with a constructor that validates.
+- **A type that holds a secret has a manual `Debug`:** the derived one prints it.
+- **A panic is only for a programmer's error at start-up.**
+- **Workspace:** every version in `[workspace.dependencies]`, members say `dep.workspace = true`, a heavy optional
+  dependency is behind a feature.
+- **Speed:** measure first (`criterion`, `cargo flamegraph`). Then borrow instead of clone, `Vec::with_capacity`,
+  `bytes::Bytes` for shared buffers, no allocation or log line per item, `rayon`.
