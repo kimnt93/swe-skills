@@ -44,6 +44,7 @@ data endpoint in process. A measured hot loop moves to Rust through PyO3 (the py
 | Celery, background job, scheduled task, worker process, queue | [worker](references/worker.md) |
 | add a feature, use case, business rule end to end | [feature](references/feature.md) |
 | tests, pytest, fixtures, integration test, CI | [test](references/test.md) |
+| amounts, limits, rounding, state changes, retries, duplicates, permissions: rules and their proof | the [logic-proof](../logic-proof/SKILL.md) skill |
 | refactor, clean up, restructure, split a module, replace pandas | [refactor](references/refactor.md) |
 | Rust for speed, pyo3, maturin, native extension, wheels | the Rust references: [pyrust-scaffold](../rust-code/references/pyrust-scaffold.md), [pyrust-binding](../rust-code/references/pyrust-binding.md), [pyrust-polars](../rust-code/references/pyrust-polars.md), [pyrust-release](../rust-code/references/pyrust-release.md) |
 | logging, tracing, metrics, Dockerfile, Compose, CI deploy | the `service-logging`, `service-tracing`, `service-errors` (Sentry/GlitchTip), `deployment-setup`; Pathway and Dagster pipelines: `data-pathway`, `data-dagster` skills |

@@ -15,6 +15,7 @@ Test behaviour at the lowest layer that can show it. Reference: `assets/template
   (events published, repo calls). Handler tests go through `app.Test` and assert status, envelope and error `code`.
 - **Race detector on:** `go test -race ./...`; a data race is a failing test. Run goroutine-heavy code with `-count=10`.
 - **Config tests** assert that a missing password fails by name and that no secret value appears in the error.
+- **Risky logic has property tests**, one per rule (`rapid`): start from the [Go example](../../logic-proof/assets/properties/go/payout/rules_test.go) of the [logic-proof](../../logic-proof/references/property-tests.md) skill.
 - A new safeguard needs a test that fails when the safeguard is removed.
 
 ## Integration tests (`//go:build integration`)

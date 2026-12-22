@@ -47,6 +47,9 @@ that owns the code. Two or more get a parent `epic` that lists them. An existing
 - **Complete:** each holds its feature, [unit tests and functional tests](../developer/SKILL.md#what-you-deliver):
   test files under `Owned files`, both kinds in its `Done when`. No test issue, and
   [no tester](../bot-orchestration/SKILL.md#the-tester-only-on-request).
+- **Risky logic** (amounts, limits, state changes, retries, permissions): there is no plan, so write its rules in the issue's
+  `Notes`, and name their IDs and the gate command in `Done when` ([logic-proof](../logic-proof/SKILL.md)). The gate's
+  [exit code is a report](../write-issue/references/kinds.md#what-makes-it-good), not a condition of the merge.
 - **Order:** name what each needs under `Depends on`. That order is the list you work through, one issue at a time.
 - **Money path** (the **money-path** principle): label it `risk:money-path` and `hard`.
 - **No unasked data:** an issue names an outbound destination and its data only when the person's problem does. Never

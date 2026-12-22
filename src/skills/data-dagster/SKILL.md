@@ -21,6 +21,7 @@ schedules. In this stack it is the tool for **batch, scheduled and backfilled da
 | Daily/hourly job that builds tables or files, with lineage, retries, backfills | **Dagster** (this skill) |
 | Data-quality gates that must block downstream work | **Dagster** asset checks (`blocking=True`) |
 | Continuous Kafka-to-Kafka transforms and live windows | `data-pathway` |
+| Rules of the data that must hold for every input: no look-ahead, a partition that runs twice is replaced, amounts | with Dagster, the [logic-proof](../logic-proof/SKILL.md) skill |
 | A one-off script | a script; do not add Dagster for one run |
 | A cron that calls one HTTP endpoint | the platform's scheduler, not Dagster |
 

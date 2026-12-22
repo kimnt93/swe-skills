@@ -18,6 +18,8 @@ Test behaviour at the lowest layer that can show it. Reference: `assets/template
   event/queue with a timeout.
 - **Data tests:** build tiny polars frames inline and compare with `polars.testing.assert_frame_equal`; test determinism (same input,
   same output), null handling and time zone, not just the happy path.
+- **Risky logic has property tests**, one per rule (Hypothesis): start from the [example](../../logic-proof/assets/example/tests/test_payout_rules.py),
+  for dataframes from the [polars one](../../logic-proof/assets/properties/polars/tests/test_sales_rules.py), of the [logic-proof](../../logic-proof/references/property-tests.md) skill.
 - A new safeguard needs a test that fails when the safeguard is removed.
 
 ## Integration tests (`-m integration`, excluded by default)

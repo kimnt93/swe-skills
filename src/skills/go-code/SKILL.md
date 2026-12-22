@@ -42,6 +42,7 @@ a measured hot path to `rust-code`, web UIs to `ts-code` (which calls this servi
 | S3, RustFS, MinIO, bucket, object, file, artifact, upload | [s3](references/s3.md) |
 | add a feature, use case, business rule, new capability end to end | [feature](references/feature.md) |
 | tests, table tests, integration test, race, benchmark, CI | [test](references/test.md) |
+| amounts, limits, rounding, state changes, retries, duplicates, permissions: rules and their proof | the [logic-proof](../logic-proof/SKILL.md) skill |
 | refactor, clean up, restructure, split, simplify, remove ORM or pointers | [refactor](references/refactor.md) |
 | logging, tracing, metrics, Dockerfile, Compose, CI deploy | the `service-logging`, `service-tracing`, `service-errors` (Sentry/GlitchTip), `deployment-setup` skills |
 

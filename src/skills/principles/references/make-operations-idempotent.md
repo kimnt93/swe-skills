@@ -7,4 +7,5 @@ The same input applied twice gives the same end state.
 - Commit the consumer offset after the database transaction commits, never before.
 - Upserts over inserts for state that converges (current totals, snapshots).
 - Migrations and backfills are re-runnable: `IF NOT EXISTS`, batches keyed by id, a marker of the last done batch.
-- Prove it: send the duplicate in a test (`replay.py check --mutate duplicate`).
+- Prove it: send the duplicate in a test (`replay.py check --mutate duplicate`). For every order of crashes, retries and
+  duplicates: the **logic-proof** skill, with a tested worker and consumer to start from.

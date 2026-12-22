@@ -24,6 +24,12 @@ work [only when a request asks for testing](../bot-orchestration/SKILL.md#the-te
   a local instance with a throwaway database.
 - **Bad:** the PR holds the route and a mocked unit test, and says the HTTP test follows in a `test` lane issue.
 
+**Risky logic brings its rules.** Does the card hold logic where a wrong result loses money, repeats or loses an action,
+breaks saved state or lets someone in (amounts, limits, rounding, state changes, retries, leases, duplicates, permissions)?
+Then the [logic-proof](../logic-proof/SKILL.md) skill is part of the delivery in **every** pipeline, `quick` and `solo`
+included: the rules first, each with its property test, and the gate's `## Logic proof` section in the PR body. "Not proved"
+is an honest result; no rules at all is not.
+
 ## Steps
 
 **Before any step:** `issue_gate.py issue <n> --repo <owner>/<repo>` (the **github** skill) must allow the card's issue.
@@ -39,7 +45,8 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
    say so. Run the [security scan](../security-review/SKILL.md#the-scan) before the PR and resolve its items.
 2. **Test first** (the **tdd** skill): a failing test that states the goal, then the smallest change that passes. Both
    kinds of [what you deliver](#what-you-deliver) go in this branch. Money-path cards also get a replay test
-   (**replay-test**).
+   (**replay-test**). Risky logic: write its rules and their property tests before the code (**logic-proof**); take the rules
+   from the accepted plan or the issue, word for word, and never change one to get a pass.
    A mobile app (`mobile-code` for how to write it): see it run on a virtual device of your own (`mobile-build`), and
    prove a user-visible change with `mobile-testing`; delete the device when done.
 3. Small Conventional Commits (the **github** skill), one feature function, a small diff. Run **deslop** before
@@ -47,6 +54,8 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
 4. Before the PR: fetch, rebase on the newest `origin/main` under your name
    (`agent_identity.py git --author "<your name>" -- rebase origin/main`), then run the project's verify command. On a
    conflict, stop and report the files; do not resolve it (the integrator does).
+   Risky logic, or `logic_gate.py changed` names a covered file: run the gate (`run --full`) on the committed head and paste its
+   section into the PR body unchanged. A broken rule is a bug to fix now.
 5. Done means the verify command (`make verify`, or the issue's `Done when`) exits 0 on the committed head, it ran the
    unit and the functional tests, and
    `git diff --name-only origin/main...HEAD` lists nothing outside the card's files.

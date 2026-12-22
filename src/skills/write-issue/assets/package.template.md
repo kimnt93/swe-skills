@@ -25,7 +25,7 @@ Priority: medium
 - nothing; start now
 
 ## Notes <!-- optional -->
-- <constraint, decision, shared contract, pitfall>
+- <constraint, decision, shared contract, pitfall; for risky logic each rule with its ID (the logic-proof skill), named with the gate command under Done when>
 
 ## Done when (run from the repository root on the committed head) <!-- needs code -->
 - **Unit tests:** <the command that runs them, in backticks; or "none:" and why this kind cannot apply>
