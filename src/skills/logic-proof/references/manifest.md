@@ -8,7 +8,9 @@ Paths in it are relative to it. `python3 $G check` says everything that is wrong
 
 1. Write the rules ([rules](rules.md)).
 2. Move the logic into a pure function (calculation) or behind ports (worker), if it is not there yet.
-3. Write the property tests in the project's normal test folder, from the asset of your language. Rename the rule IDs.
+3. Write the property tests in the project's normal test folder, from the asset of your language, with its helper file (`logic/every.py` and
+   `logic/saved.py`, `internal/cases`, `tests/cases`): it holds the number of cases, the mark for a known broken rule and the saved answers.
+   Rename the rule IDs.
 4. A calculation: copy `assets/example/lean/` to `logic/lean/` and `assets/example/logic/payout_cases.py` to `logic/`, and write the
    adapter in the project's language (`payout_adapter` in the asset of your language). A worker: copy the `tla/` folder of the asset
    that is closest to `logic/tla/`.
@@ -17,7 +19,8 @@ Paths in it are relative to it. `python3 $G check` says everything that is wrong
    `["python3", "-m", "logic.payout_cases", "{count}", "{seed}"]`, without `dir`.
 6. Add `.lake/`, `states/`, `.hypothesis/` and `**/testdata/rapid/` to `.gitignore`, those that apply. Commit `logic.json`, the models and
    `lake-manifest.json` if `lake` writes one.
-7. `python3 $G check`, then `run`, then `save`, then plant one fault per rule, then `run --full`.
+7. `python3 $G check`, then `save` (it needs code and model to agree, and names the first case where they do not), then `run`, then plant
+   one fault per rule, then `run --full`.
 
 **These files belong to every card with risky logic, also when the card does not list them:** `logic.json`, `logic/`, the property test
 library in the dependency and lock file (for tests only) and the lines in `.gitignore`. Name them under `Scope` in the PR body.
