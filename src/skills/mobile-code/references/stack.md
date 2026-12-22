@@ -1,24 +1,25 @@
 # Stack
 
+The exact versions are in the template's `package.json` and lockfile, and nowhere else.
+
 | Concern | Choice | Notes |
 |---|---|---|
-| framework | Expo SDK 58 (`expo` 58.1.2) | React Native 0.88.2 and React 19.3.0 are the SDK's own, not the newest on npm |
-| routing | expo-router 58 (file-based, `app/`) | built on React Navigation; deep links come from the file names |
-| language | TypeScript 6.0.3 | same line as [ts-code](../../ts-code/references/stack.md); `typescript-eslint` 8 supports `<6.1` |
-| server state | `@tanstack/react-query` 5 | wired to foreground and connectivity ([data](data.md)) |
-| secure storage | `expo-secure-store` 58 | iOS Keychain, Android Keystore-backed ([secrets](secrets.md)) |
-| connectivity | `@react-native-community/netinfo` 12 | feeds React Query's online state |
-| safe areas, screens | `react-native-safe-area-context` 5, `react-native-screens` 4 | the SDK's versions |
-| unit and component tests | `jest-expo` 58 + Jest 30 + `@testing-library/react-native` 14 | v14 is async: `await render(...)` |
+| framework | Expo SDK (`expo`) | React Native and React are the SDK's own, not the newest on npm |
+| routing | `expo-router` (file-based, `app/`) | built on React Navigation; deep links come from the file names |
+| language | TypeScript | same line as [ts-code](../../ts-code/references/stack.md); `typescript-eslint` sets the newest one you can use |
+| server state | `@tanstack/react-query` | wired to foreground and connectivity ([data](data.md)) |
+| secure storage | `expo-secure-store` | iOS Keychain, Android Keystore-backed ([secrets](secrets.md)) |
+| connectivity | `@react-native-community/netinfo` | feeds React Query's online state |
+| safe areas, screens | `react-native-safe-area-context`, `react-native-screens` | the SDK's versions |
+| unit and component tests | `jest-expo` + Jest + `@testing-library/react-native` | rendering is async: `await render(...)` |
 | lint | ESLint 9 + `eslint-config-expo` + `typescript-eslint` strict | `no-console` and AsyncStorage are errors |
 | device proof | `mobile-build` + `mobile-testing` | Android and iOS, phone and tablet |
 
 ## How versions are chosen
 
 An Expo SDK ships with the React Native and the native modules it was tested with (its `bundledNativeModules.json`).
-So **the SDK decides**, not `npm view`: `react-native` is 0.88.2 although 0.89 exists on npm, `react` is 19.3.0 although
-19.3.1 exists, because SDK 58 says so. Versions this template was checked against on 2026-12-10:
-`npm view expo version` gave 58.1.2, and `npx expo install --check` reports the tree up to date.
+So **the SDK decides**, not `npm view`: a newer `react-native` or `react` on npm is not for this app until an SDK names it.
+`npx expo install --check` says whether the tree agrees with the SDK.
 
 - **Add a package:** `npx expo install <name>` (an Expo or native package gets the SDK's version; a plain JavaScript one
   gets the latest). A native package that is not in the SDK's list needs a development build and a note in the PR.

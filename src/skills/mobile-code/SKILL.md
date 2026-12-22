@@ -1,6 +1,6 @@
 ---
 name: mobile-code
-description: "Write, change or review a phone and tablet app with Expo (React Native) and TypeScript in this stack: the Expo SDK and how its versions are chosen (npx expo install), expo-router screens, navigation and deep links, phone and tablet layouts, safe areas, the keyboard covering a button, touch targets, accessibility roles and labels (what mobile-testing finds controls by), React Query on a phone (offline, reconnect, background and back, long lists), tokens only in the secure store, what the bundle makes public, config plugins and prebuild, permissions asked when used, jest-expo and Testing Library tests, and a tested template. Use for any Expo or React Native task: scaffold an app, add a screen, call the API, fix a layout or keyboard bug, store a token, add a native module, write tests, or build a merged design. Signing, store uploads, over-the-air updates and push accounts need the owner."
+description: "Write, change, fix or review a mobile app (phone, tablet) with Expo and React Native: screen, navigation, keyboard, API call, offline, login token, native module, permission, upgrade, tests. Web: ts-code. Not signing."
 metadata:
   group: language
   summary: "Phone and tablet apps: Expo (React Native) + TypeScript, with a tested template"
