@@ -1,6 +1,6 @@
 ---
 name: how
-description: "Answer a question about existing code: how does it work, why is it like this, who added this and what for, where does a value come from. Also before you change an unfamiliar part or remove a guard, retry or flag. Read-only."
+description: "Answer a question about existing code: how does it work, why is it like this, who added this and what for, where does a value come from. Also before you change an unfamiliar part or remove a guard, retry or flag."
 metadata:
   group: process
   summary: "Explain how code works and why it is like this, with file:line and the history behind it"

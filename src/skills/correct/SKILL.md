@@ -1,6 +1,6 @@
 ---
 name: correct
-description: "Stop a mistake that agents keep repeating, or keep the lesson of a long task or chat ('reflect', 'don't let this happen again'): make it impossible with structure, a type, a lint whose error names the fix, or a test; text only last."
+description: "Stop a mistake that agents keep repeating, or keep the lesson of a long task or chat ('reflect', 'don't let this happen again'): make it impossible with structure, a type, a lint that names the fix, or a test."
 metadata:
   group: process
   summary: "Make a repeated mistake impossible, or a task's lesson last, with a check before a sentence"

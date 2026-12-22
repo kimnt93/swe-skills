@@ -1,6 +1,6 @@
 ---
 name: verify-create
-description: "Prove that a whole project works: give a repo without checks its `make verify` and a skill that drives the app like a user, bring these up to date after features changed, or run the nightly sweep of main that files regressions."
+description: "Prove that a whole project works: give a repo without checks its `make verify` and a skill that drives the app like a user, update these after features changed, or run the nightly sweep of main that files regressions."
 metadata:
   group: process
   summary: "make verify and a skill that drives the app like a user: write them, keep them true, sweep main"
