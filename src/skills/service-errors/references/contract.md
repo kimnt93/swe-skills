@@ -12,7 +12,8 @@
 Why so strict: a Sentry project is read by more people than the production logs, and an exception text or a frame's
 locals routinely hold a connection string, a token or submitted data. Everything needed to debug is one search away:
 copy the event's `trace_id` into Tempo and Loki, where the full, access-controlled detail lives. Opting in to exception
-text is a conscious per-service choice (`include_exception_text=True` in Python); the Go and Rust templates have no such switch.
+text is a conscious per-service choice (`include_exception_text=True` in Python); the Go and Rust templates have no such
+switch.
 
 ## Environment
 

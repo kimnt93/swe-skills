@@ -33,8 +33,8 @@ cmd/api/main.go                       Init after the logger, AddHook, defer flus
    logger.AddHook(&errtracking.Hook{})
    ```
 
-4. Panics: in the HTTP recovery boundary call `errtracking.CapturePanic(c.Context())` (Fiber: inside the
-   `recover` middleware's `StackTraceHandler`, or your own `defer`). It sends a fixed message and the stack, not the value.
+4. Panics: in the HTTP recovery boundary call `errtracking.CapturePanic(c.Context())` (Fiber: inside the `recover`
+   middleware's `StackTraceHandler`, or your own `defer`). It sends a fixed message and the stack, not the value.
 5. `.env.example`: copy `assets/sentry.env.example`; Compose: `assets/compose.sentry.yaml`.
 
 ## Behaviour to keep
@@ -42,12 +42,12 @@ cmd/api/main.go                       Init after the logger, AddHook, defer flus
 - The hook only reads the level and the **message**. Fields on the event (`.Err(err)`, `.Str(...)`) are never read, so
   `log.Error().Err(err).Str("order", id).Msg("order failed")` sends only `order failed` (plus trace ids from `.Ctx(ctx)`).
   Pass the request context with `.Ctx(ctx)` so `trace_id` and `span_id` are attached.
-- `skipped` in `errtracking.go` lists messages that are not failures (`request completed`, the RequestLog line). Add a noisy
-  message there on purpose, not to hide a real failure.
+- `skipped` in `errtracking.go` lists messages that are not failures (`request completed`, the RequestLog line). Add a
+  noisy message there on purpose, not to hide a real failure.
 - `SendDefaultPII`, breadcrumbs, tracing and the telemetry buffer are off or default-off; `scrub` deletes request, user,
   breadcrumbs, contexts, attachments and every tag outside `service_name`, `trace_id`, `span_id`.
-- The throttle is per `Hook` value: install **one** hook with `AddHook`. `CapturePanic` has its own shared hook, so a panic
-  loop is one event a minute, like any other repeated error.
+- The throttle is per `Hook` value: install **one** hook with `AddHook`. `CapturePanic` has its own shared hook, so a
+  panic loop is one event a minute, like any other repeated error.
 
 ## Tests (shipped)
 
