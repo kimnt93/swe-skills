@@ -7,9 +7,9 @@ wrong answer there is a loss, not a bug report.
 - **Always row `hard`.** Money-path work and its review run on row `hard` of the team's agent table, never on
   `simple` or `medium`; an agent doing mechanical work (documents, change logs, running checks) neither writes nor
   reviews it.
-- **Prove it on a replay, not only on unit tests.** Replay a recorded stream of market data,
-  orders and fills through the changed code, and diff positions, balances and P&L against a
-  known-good result (the **replay-test** skill). A unit test proves the case you thought of; a replay
+- **Prove it on a replay, not only on unit tests.** This is for code that handles a stream of events (orders,
+  fills, messages): replay a recorded stream of market data, orders and fills through the changed code, and diff
+  positions, balances and P&L against a known-good result (the **replay-test** skill). A unit test proves the case you thought of; a replay
   proves the day that happened.
 - **Idempotent under retries and duplicates.** Kafka is at-least-once and brokers resend fills.
   Every handler must give the same end state when a message arrives twice or out of order (the
@@ -24,4 +24,4 @@ wrong answer there is a loss, not a bug report.
 - **No auto-merge.** A money-path PR needs a human approval after the review.
 - **A project only adds to this.** A high-risk path its [business rules](business-rules.md) add is held the same way.
   They remove nothing named here.
-- **Say what you did not test.** Every money-path PR lists the scenarios it did not replay.
+- **Say what you did not test.** Every money-path PR lists the scenarios it did not test.

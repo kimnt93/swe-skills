@@ -56,7 +56,7 @@ Skills you can call directly (no router): `/swe:interrogate review this branch`,
 ```
 
 Then seed one bug and confirm `make verify` fails; make the CI `verify` job a required check.
-For orders, fills, positions, balances, risk and P&L also use `/swe:replay-test` (replay a recorded
+For money-path code that handles a stream of events (orders, fills, messages) also use `/swe:replay-test` (replay a recorded
 day, then with duplicated and redelivered events).
 
 For any logic where a wrong result loses money, repeats or loses an action, breaks saved state or lets someone in, use
