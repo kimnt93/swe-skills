@@ -43,6 +43,7 @@ client and readable-code rules, and adds what differs on a phone; build and test
 | Vite, SPA, React Router, React Query, client state, `VITE_` | [vite-react](references/vite-react.md) |
 | calling the API, OpenAPI types, the envelope, errors, auth headers, CORS | [api-client](references/api-client.md) |
 | tests, Vitest, Testing Library, Playwright, e2e, mocking the API | [testing](references/testing.md) |
+| amounts, limits, rounding, state changes, retries, duplicates, permissions: rules and their proof | the [logic-proof](../logic-proof/SKILL.md) skill |
 | readability, components, hooks, naming, formatting, review | [readable-code](references/readable-code.md) |
 | Dockerfile, deploy, `/healthz`, static hosting, env at build vs run time | [deploy](references/deploy.md) |
 | logging, errors to Sentry, tracing in the browser | the `service-errors`, `service-logging`, `service-tracing` skills |

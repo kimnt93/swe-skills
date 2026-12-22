@@ -22,6 +22,7 @@ Dagster ([data-dagster](../data-dagster/SKILL.md)); plain consume-and-act servic
 | Kafka topic in, cleaned/enriched/aggregated topic out, continuously | **Pathway** (this skill) |
 | Rolling or tumbling window per key, latest-value-per-key, streaming joins | **Pathway** |
 | A stateless consumer that calls an API or writes rows | `go-code` (Kafka reference) |
+| Rules that must hold for every order of rows: a repeated or late row, a restart, amounts and limits | with Pathway, the [logic-proof](../logic-proof/SKILL.md) skill |
 | Hourly/daily batch, backfills, asset lineage | `data-dagster` |
 | Model training and evaluation | `py-code` (ml) |
 
@@ -79,6 +80,9 @@ copy (ruff excludes them). The metrics below use the same endpoint and token as 
 - Versions: pin `pathway` in `pyproject.toml`; the API moves between minor versions, so re-run the tests on every bump.
 
 ## Verify
+
+Rules of the data (a repeated row takes effect once, parts equal the whole) have property tests: start from the
+[polars example](../logic-proof/assets/properties/polars/tests/test_sales_rules.py) of the [logic-proof](../logic-proof/references/property-tests.md) skill.
 
 ```bash
 uv run ruff format --check src tests && uv run ruff check src tests

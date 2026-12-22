@@ -19,7 +19,8 @@ Two layers, as for the web: fast component tests, then the app on a device.
 - **Test the states, not the pixels:** loading, ready, retryable error and its Try again, a non-retryable error, offline and
   back online, a validation error that sends nothing, a busy button that does not send twice.
 - **A route test:** `renderRouter` from `expo-router/testing-library` with `initialUrl` opens a deep link (`app.test.tsx`).
-- Test files sit beside the code (`*.test.ts(x)`). Money assertions compare strings.
+- Test files sit beside the code (`*.test.ts(x)`). Money assertions compare strings. Code that must calculate amounts or limits has property
+  tests (fast-check), one per rule: the [TypeScript example](../../logic-proof/assets/properties/typescript/tests/payout.rules.test.ts) of the [logic-proof](../../logic-proof/references/property-tests.md) skill.
 - `npm run typecheck && npm run lint && npm test && npm run export` is the template's check: `export` bundles the app for
   Android and iOS with Metro, so a missing module or a bad import fails here.
 

@@ -42,6 +42,7 @@ baseline number that justifies it (the **explain-the-number** principle); new or
 | S3, RustFS, MinIO, bucket, object | [s3](references/s3.md) |
 | add a feature, use case, endpoint end to end | [feature](references/feature.md) |
 | tests, `#[ignore]` live tests, clippy, CI, benchmarks | [test](references/test.md) |
+| amounts, limits, rounding, state changes, retries, duplicates, permissions: rules and their proof | the [logic-proof](../logic-proof/SKILL.md) skill |
 | Python package with a Rust core, pyo3, maturin, abi3, layout | [pyrust-scaffold](references/pyrust-scaffold.md) (`assets/pyrust-template`) |
 | expose a Rust function or class to Python, numpy, GIL, exceptions, stubs | [pyrust-binding](references/pyrust-binding.md) |
 | polars DataFrame in or out of Rust, pyo3-polars | [pyrust-polars](references/pyrust-polars.md) (`assets/pyrust-polars`) |

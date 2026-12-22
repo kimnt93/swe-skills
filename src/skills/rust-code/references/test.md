@@ -8,6 +8,7 @@ Reference: `assets/template` (`#[cfg(test)]` modules, `crates/svc-api/src/tests.
 
 - Beside the code in `#[cfg(test)] mod tests` (core logic) or a `tests.rs` file; test modules `#[allow(clippy::unwrap_used, clippy::expect_used)]`.
 - **Table-driven:** a `struct Case { name, ... }` array and a loop with the case name in every assertion message (clippy `type_complexity` clean).
+- **Risky logic has property tests**, one per rule (`proptest`): start from the [Rust example](../../logic-proof/assets/properties/rust/tests/payout_rules.rs) of the [logic-proof](../../logic-proof/references/property-tests.md) skill.
 - **Fakes, not mock crates:** ports are small traits; implement them in the test (`FakeRepo(Mutex<HashMap<..>>)`, `FakeEvents`).
 - **Inject time and ids** (`fn() -> OffsetDateTime`, `fn() -> String`); no `SystemTime::now()` in logic under test.
 - **Config tests:** each secret required by name, one error listing every problem and no values, `Debug` hides secrets, `NAME_FILE` read,

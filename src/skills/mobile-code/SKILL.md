@@ -36,6 +36,7 @@ same as the web stays there: strict TypeScript, the API client and its envelope
 | token, login, secure store, AsyncStorage, secret, `EXPO_PUBLIC_`, environment, bundle | [secrets](references/secrets.md) |
 | native module, config plugin, prebuild, `android/`, `ios/`, permission, camera, location, dev build | [native](references/native.md) |
 | tests, jest-expo, Testing Library, a device run, a plan for mobile-testing | [testing](references/testing.md) |
+| amounts, limits, rounding, state changes, retries, duplicates, permissions: rules and their proof | the [logic-proof](../logic-proof/SKILL.md) skill |
 | logging, errors to Sentry, tracing | the `service-errors`, `service-logging`, `service-tracing` skills |
 
 ## Rules that always apply

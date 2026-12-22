@@ -10,6 +10,8 @@ assert result.success
 ```
 
 - **Asset logic**: call the asset function directly with a polars frame (`assets.clean_orders(frame)`) for pure transforms.
+- **Rules of the data** (no look-ahead, a partition that runs twice is replaced, parts equal the whole): property tests, from
+  the [polars example](../../logic-proof/assets/properties/polars/tests/test_sales_rules.py) of the [logic-proof](../../logic-proof/references/property-tests.md) skill.
 - **Wiring**: `materialize([...], resources=..., partition_key=...)` runs the real graph in process with a fake resource. Assert
   success, the materialised keys, and (`result.get_asset_check_evaluations()`) the checks.
 - **Failure paths**: an empty day, a duplicate id, a source error; assert the check fails or the run fails, not that nothing happens.

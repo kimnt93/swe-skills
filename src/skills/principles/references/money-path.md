@@ -14,6 +14,8 @@ wrong answer there is a loss, not a bug report.
 - **Idempotent under retries and duplicates.** Kafka is at-least-once and brokers resend fills.
   Every handler must give the same end state when a message arrives twice or out of order (the
   **make-operations-idempotent** principle). Test it by sending the duplicate (`replay.py check --mutate duplicate`).
+- **State the rules and check them for every input.** Each promise about an amount, a limit or a state change has an ID, a
+  source and a property test, and a proof or a model where the skill says so (the **logic-proof** skill).
 - **Exact arithmetic.** Prices, quantities and amounts use decimal or integer minor units with an
   explicit rounding rule. Never floats for money.
 - **Model the order lifecycle as a state machine** with named states and allowed transitions, not

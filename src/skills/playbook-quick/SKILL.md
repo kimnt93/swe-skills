@@ -73,6 +73,9 @@ How to split:
 - **The `Done when` is the only check**, so make it a command that proves the outcome and runs the issue's unit and
   functional tests. No issue is only another's tests, and none is for the tester unless the request
   [asks for testing](../bot-orchestration/SKILL.md#the-tester-only-on-request).
+- **Risky logic** (amounts, limits, state changes, retries, permissions): there is no plan, so **you** write its rules in the
+  issue's `Notes`, and the `Done when` names their IDs and the gate command ([logic-proof](../logic-proof/SKILL.md)), whose
+  [exit code is a report](../write-issue/references/kinds.md#what-makes-it-good), not a condition. A rule you cannot write is an open design question: say so and ask.
 - **Mark every issue quick:** the header line `Pipeline: quick` right after `Priority:`, before the first `## `
   heading, with nothing else there but the template's header lines
   ([the quick line](../write-issue/references/catalog.md#the-quick-line-pipeline-quick-only-from-playbook-quick)).
