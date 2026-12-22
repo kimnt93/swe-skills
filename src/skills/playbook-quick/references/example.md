@@ -1,6 +1,6 @@
 # Example: one problem, two issues, merged without a check
 
-The request: "`/swe:playbook-quick` users misread order times, because the list shows them in the server's zone". It
+The request: "`/@PLUGIN@:playbook-quick` users misread order times, because the list shows them in the server's zone". It
 names quick, so quick runs. It needs an API change and a web change, with one contract between them. `CTO (example)`
 and `Developer (example)` are bots. The project, files, numbers and names are made up. `ORCA` is as in
 [orchestration](orchestration.md).

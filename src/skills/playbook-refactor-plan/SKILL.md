@@ -23,6 +23,9 @@ Commands and a full run: [example](references/example.md). Who may message whom:
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); this playbook still only
 plans and posts.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## Roles
 
 | Role | Does | Does not |

@@ -18,6 +18,9 @@ One task goes to one coding agent, which Orca runs in a worktree. **Review first
 [bot-orchestration](../bot-orchestration/SKILL.md) skill. It comes first; this skill is how one task reaches one
 worker.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## 1. The brief
 
 An agent that a bot runs in a playbook gets the

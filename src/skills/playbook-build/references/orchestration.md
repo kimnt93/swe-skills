@@ -1,9 +1,9 @@
 # Orchestration
 
-How the messages of `playbook-build` travel in Orca. Load the Orca `/orchestration` skill first. `ORCA`, the message
+How the messages of `playbook-build` travel in Orca. Read the guide `ORCA skills get orchestration` prints first. `ORCA`, the message
 types and the commands for looking at a worker are as in
 [the plan orchestration](../../playbook-plan/references/orchestration.md); the installed guide and `ORCA <command> --help`
-win. Write each body to a file and pass `--body-file` or `--spec-file`.
+win. Write each body to a file outside the worktree and pass `--body-file` or `--spec-file`.
 
 ## 1. Look before you send
 
@@ -102,8 +102,8 @@ ORCA orchestration worker-start --spec-file agent-brief-reviewer.md --agent <har
 
 An agent started this way is in a new worktree: it brings the PR branch into it
 (`git fetch origin <branch> && git switch -c review/pr-<n> origin/<branch>`). It runs on the issue's
-[row](../../bot-orchestration/references/routing.md) of the agent table, and it is never the agent that built the PR. It is of another
-model family than the author only where the table gives one; never go around the table to get one.
+[row](../../bot-orchestration/references/routing.md) of the agent table, and it is never the agent that built the PR. Never go
+around the table to get another model.
 Then **end your turn**; do not poll.
 
 ## 6. The reviewer reports back

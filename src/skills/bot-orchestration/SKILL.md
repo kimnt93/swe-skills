@@ -30,6 +30,9 @@ CEO bot ── issue ──► developer bot ──┬─ brief ─► agent A (
    └────── status ──────────┘
 ```
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## The messages
 
 | From → to | Use it to | Orca | Template |

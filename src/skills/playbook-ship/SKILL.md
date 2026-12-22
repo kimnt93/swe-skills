@@ -27,6 +27,9 @@ Your own fixes are **checked by nobody else** before `main`. The PASS names them
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); the stops this playbook
 names stay.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## 1. Check that it may be shipped
 
 ```bash

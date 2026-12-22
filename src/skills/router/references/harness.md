@@ -10,7 +10,7 @@ each harness. If a row has no way to do it, say so in your reply and continue.
 | a read-only subagent | `Agent` with `subagent_type: "@PLUGIN@:adversary"` to break a change, or `"Explore"` to map code; say "do not edit files" in the brief | the `scout` agent | a brief that says read-only; check `git status` after |
 | a separate worktree | `Agent` with `isolation: "worktree"` | `task.isolation.enabled` in omp config | `git worktree add` |
 | ask the human | `AskUserQuestion` (plain text in `-p` mode) | ask in plain text | ask in plain text |
-| a todo list | `TodoWrite` | the `todo` tool | in the reply |
+| a todo list | its task tool; without one, in the reply | the `todo` tool | in the reply |
 | wake me later / keep going | `/loop` | `--max-time`, or a cron schedule | a scheduled delegation |
 | a decision trail | a `.trail.tsv` in the worktree (one row per decision) | same | same |
 | a project-local skill | `.claude/skills/<name>/` | `.omp/skills/<name>/` or `.claude/skills/<name>/` | `.agents/skills/<name>/` |
@@ -20,5 +20,8 @@ The [agent table](../../bot-orchestration/references/routing.md) alone says whic
 runs on. A subagent runs in your own harness: use it only when the row names this harness and the tool can set the
 row's model and effort. Otherwise start an Orca worker on the row (the `delegate` skill). A missing row means stop and
 ask.
+
+**An Orca worker asks with `ORCA orchestration ask`**, whatever its harness: whoever started it cannot see a question
+dialog in its terminal.
 
 Read transcripts only for the current workspace. Never glob across other workspaces.

@@ -1,17 +1,17 @@
 # The Orca worker
 
-Load the Orca `/orchestration` skill first; the installed guide and `ORCA <command> --help` win over this page.
+Read the guide `ORCA skills get orchestration` prints first; it and `ORCA <command> --help` win over this page.
 
 ## The executable
 
-`ORCA` is the executable that skill resolves to: `$ORCA_CLI_COMMAND` when set, else `orca-ide` (`orca-dev` in an Orca
+`ORCA` is `$ORCA_CLI_COMMAND` when set, else `orca-ide` (`orca-dev` in an Orca
 development checkout), and a bare `orca` **only inside an Orca terminal**. On Linux a bare `orca` elsewhere is the
 GNOME screen reader. `delegate.py` follows the same rule and stops when it finds none.
 
 ## Start
 
 ```bash
-python3 <this skill's folder>/../bot-orchestration/scripts/agent_table.py row medium     # harness, model, effort
+python3 <bot-orchestration skill>/scripts/agent_table.py row medium     # harness, model, effort
 ORCA orchestration worker-start --spec-file brief.md --agent <harness> --model <model> --effort <effort> \
     --worktree new-child --repo <repo> --name <id-lowercase> --json
 ```

@@ -32,13 +32,16 @@ names them, and a `risk:money-path` PR is never auto-merged.
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); the stops this playbook
 names stay.
 
-Commands: [orchestration](references/orchestration.md) (Orca `/orchestration`). A
+Commands: [orchestration](references/orchestration.md) (read `ORCA skills get orchestration` first). A
 full run, with a blocked package and a second wave: [example](references/example.md).
 
 Who may message whom is [bot-orchestration](../bot-orchestration/SKILL.md). Each role is held by a bot or by an agent;
 which bot holds which role is the team's own mapping. The CTO/CEO **only orchestrates**: it never plans, codes, tests,
 deploys or reviews, and it starts no agent for a role another bot holds. Only when no bot has a role does it start its
 own agent for it.
+
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## Where does this run stand
 
@@ -73,7 +76,7 @@ python3 <github skill>/scripts/pr_loop.py state --pr <pr> --repo <owner>/<repo>
 | **CTO/CEO** | writes the card and the package issues, sends each job to the role that holds it, checks the plan against the card and decides, **trusts the verdict**, merges, confirms, closes the card | plan, code, test, deploy, review the diff, edit code |
 | **Architect** | analyses the code, plans carefully, posts the plan comment, sends it back | accept its own plan, build |
 | **Builder**: the developer (a `test` lane issue too); devops for an `ops` lane issue; the tester for a `test` lane issue [only when the request asks for testing](../bot-orchestration/SKILL.md#the-tester-only-on-request) | builds the [complete issue](../developer/SKILL.md#what-you-deliver) in its own worktree as the plan says, opens one PR, hands it over, removes its worktree | merge, fix after the handover, leave its tests for another issue or role |
-| **Reviewer** (from a different model family than the builder when the project has one) | reviews the PR against its issue **and the accepted plan**, **fixes its findings**, passes or stops it | judge code it wrote first, merge, change the issue or the plan |
+| **Reviewer** (never the builder; its agent runs on the issue's row) | reviews the PR against its issue **and the accepted plan**, **fixes its findings**, passes or stops it | judge code it wrote first, merge, change the issue or the plan |
 
 Each role signs with its own [name](../bot-orchestration/SKILL.md#names). No bot for the devops or requested tester role: the
 developer builds that issue. No developer bot either: your own agent, named `<your name> / <role>`.
@@ -179,7 +182,7 @@ own agent that wrote none of the PR an [agent brief](assets/example/agent-brief-
 
 ### Reviewer: review against the plan, and fix
 
-A reviewer **bot** gives the loop to its own agent, from another model family when the team's table has one. The agent
+A reviewer **bot** gives the loop to its own agent, on the issue's row of the agent table. The agent
 signs with the **reviewer bot's** name, and the bot checks the verdict before it reports.
 
 Follow the [review and fix loop](../reviewer/references/fix-loop.md): own worktree on the PR branch, a

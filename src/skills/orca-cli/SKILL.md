@@ -8,7 +8,9 @@ metadata:
 
 # Orca CLI
 
-This skill provides instructions for controlling the Orca Agent Development Environment through the `orca` CLI.
+This skill provides instructions for controlling the Orca Agent Development Environment through the `orca` CLI. The
+installed Orca prints the full guide of its own version: `ORCA skills get orca-cli`. That guide and
+`ORCA <command> --help` win over these pages.
 
 ## 1. Resolve the CLI Executable
 
@@ -40,11 +42,14 @@ ORCA status --json
 # Create isolated task worktree
 ORCA worktree create --repo id:<repoId> --name feature-branch --json
 
-# Launch agent in worktree
-ORCA terminal create --worktree active --command "codex" --json
+# Run a command in a terminal: the answer carries its handle
+ORCA terminal create --worktree active --command "npm test" --json
 
-# Send brief and wait for idle
-ORCA terminal send --worktree active --text "$BRIEF" --enter --json
-ORCA terminal wait --for tui-idle --timeout-ms 300000 --json
-ORCA terminal read --worktree active --lines 200 --json
+# Wait until it exits, then read its output
+ORCA terminal wait --terminal <handle> --for exit --timeout-ms 300000 --json
+ORCA terminal read --terminal <handle> --limit 200 --json
 ```
+
+**An agent is not started or messaged through a terminal.** It starts with `ORCA orchestration worker-start` on its row of
+the agent table (the [delegate](../delegate/SKILL.md) skill), and messages go through `ORCA orchestration send`
+([bot-orchestration](../bot-orchestration/SKILL.md)).

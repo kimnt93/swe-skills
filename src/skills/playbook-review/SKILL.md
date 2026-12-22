@@ -19,6 +19,9 @@ A bot that has a reviewer bot beside it [delegates](../bot-orchestration/SKILL.m
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); this playbook still only
 comments.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## Steps
 
 1. **Take the PR** (a number or URL; ask which repository only if you cannot tell). A PR you wrote is not yours to

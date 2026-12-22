@@ -28,10 +28,13 @@ problem ─► CTO/CEO: one or more issues ─► send each to a developer
 names stay.
 
 This skill gives the **workflow**. How to send, track and answer is in [orchestration](references/orchestration.md),
-which uses the Orca `/orchestration` skill; load that skill before the first send. A complete run is in [the example](references/example.md).
+which uses the guide that `ORCA skills get orchestration` prints; read that guide before the first send. A complete run is in [the example](references/example.md).
 
 Who may message whom is [bot-orchestration](../bot-orchestration/SKILL.md): when a bot holds the developer role,
 delegate to it; it runs its own agents.
+
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## Roles
 

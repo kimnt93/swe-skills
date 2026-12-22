@@ -26,6 +26,9 @@ no verdict comment, no `Accepted by` on a PR.
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); the stops this playbook
 names stay. Ask the person who gave you the problems.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## When to use it, and who runs it
 
 **Only when the request names `playbook-solo`.** Nobody picks it by itself, whatever the size of the work: with no

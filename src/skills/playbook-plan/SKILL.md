@@ -23,9 +23,12 @@ problem ─► CTO/CEO: planning card (issue) ─► send to architect (bot or d
 the accepted plan.
 
 This skill gives the **workflow**. How to send, delegate and watch is in [orchestration](references/orchestration.md),
-which uses the Orca `/orchestration` skill; load that skill before the first send. A complete run, from the problem to the acceptance, is in [the example](references/example.md).
+which uses the guide that `ORCA skills get orchestration` prints; read that guide before the first send. A complete run, from the problem to the acceptance, is in [the example](references/example.md).
 
 Who may message whom is [bot-orchestration](../bot-orchestration/SKILL.md): when an architect bot exists, delegate to it.
+
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## Roles
 
