@@ -1,4 +1,4 @@
-"""Answers shared cases with the real code: one JSON object per line in, one per line out."""
+"""Answers cases with the real code: one JSON object per line in and out."""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ import sys
 
 from shop.payout import payout
 
-for line in sys.stdin:
-    case = json.loads(line)
-    answer = payout(case["asked"], case["balance"], case["limit"], case["lot"])
-    sys.stdout.write(json.dumps({"outcome": answer.outcome, "amount": answer.amount}) + "\n")
+
+def answer(case: dict[str, int]) -> dict[str, str | int]:
+    got = payout(case["asked"], case["balance"], case["limit"], case["lot"])
+    return {"outcome": got.outcome, "amount": got.amount}
+
+
+if __name__ == "__main__":
+    for line in sys.stdin:
+        sys.stdout.write(json.dumps(answer(json.loads(line))) + "\n")

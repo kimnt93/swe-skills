@@ -1,4 +1,5 @@
-"""What the rules assume about others. In a project, run this against the provider's sandbox, not only the fake."""
+"""What the rules assume about others. In a project, run this against the
+provider's sandbox, not only the fake."""
 
 from __future__ import annotations
 
