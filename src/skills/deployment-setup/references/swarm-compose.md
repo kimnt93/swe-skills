@@ -36,7 +36,8 @@ services:
       rollback_config: {parallelism: 1, delay: 10s, order: stop-first, failure_action: pause}
 ```
 
-- **Labels**: write `deploy.labels` as a list (`- key=value`) when a key contains `${RUN_ENV}`; see [Traefik labels](traefik-labels.md).
+- **Labels**: write `deploy.labels` as a list (`- key=value`) when a key contains `${RUN_ENV}`; see [Traefik
+  labels](traefik-labels.md).
 - **Logging**: log files are unbounded without the cap. Write JSON to stdout/stderr.
 - **Resources**: size the memory limit from a measured peak with headroom; software that sizes caches
   from visible memory needs an explicit flag or it is OOM-killed at the limit.
@@ -57,9 +58,9 @@ services:
   Plane values live in `deploy/<plane>.env` as literal `KEY=VALUE` (no `export`, quotes, shell
   evaluation or inline comments) and must not set variables the workflow owns (`RUN_ENV`, `DOCKER_*`,
   `GITHUB_*`, `PATH` and similar).
-- Secrets: external, versioned, explicitly named, mounted as files and read through `*_FILE`
-  variables ([secrets](secrets.md)); never a default value. Keep the top-level `secrets:` block plain: no YAML anchors, one
-  explicit `name:` per entry, so CI preflight can read it.
+- Secrets: external, versioned, explicitly named, mounted as files and read through `*_FILE` variables
+  ([secrets](stacks-and-secrets.md)); never a default value. Keep the top-level `secrets:` block plain: no YAML anchors,
+  one explicit `name:` per entry, so CI preflight can read it.
 - Telemetry: `OTEL_EXPORTER_OTLP_ENDPOINT` points at the plane's collector on the monitoring overlay;
   `OTEL_AUTH_TOKEN_FILE`/headers come from a mounted secret, never a committed value.
 
@@ -89,7 +90,7 @@ happens when the task reschedules (named volumes are host-local).
 
 Share defaults through `x-` anchors **outside** the `secrets:` block, with per-service overrides
 (`<<: *base`). Give each service its own command, resources, replicas and secret list. Keep services
-that must roll out independently in separate stacks/files ([multi-service](multi-service-pipelines.md)).
+that must roll out independently in separate stacks/files ([stacks](stacks-and-secrets.md)).
 
 ## Local file
 
@@ -97,8 +98,3 @@ that must roll out independently in separate stacks/files ([multi-service](multi
 `build:`, `pull_policy: build`, `env_file: .env`, published ports and development credentials. Use
 Docker-provider Traefik labels there (see [Traefik labels](traefik-labels.md)); a local render does
 not prove the Swarm provider discovers the service.
-
-## Example usage
-
-- “Write the Swarm compose file for an API plus a worker that share one image.”
-- “Add logging, limits and update policy to this compose file.”

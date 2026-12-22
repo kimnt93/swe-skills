@@ -37,11 +37,13 @@ Rules:
 - Each service lists the infrastructure it uses in `HEALTH_DEPS` (`postgres,redis,s3`); the checker flags a
   service that uses an infra variable but does not list it, and the reverse.
 
-Each language skill implements this contract with a tested adapter and its own env example: Go [postgres](../../go-code/references/postgres.md) ·
-[redis](../../go-code/references/redis.md) · [kafka](../../go-code/references/kafka.md) · [s3](../../go-code/references/s3.md); Python
-[postgres](../../py-code/references/postgres.md) · [redis](../../py-code/references/redis.md) · [kafka](../../py-code/references/kafka.md) ·
-[s3](../../py-code/references/s3.md); Rust [env-config](../../rust-code/references/env-config.md). All read the variables above from the environment,
-take secrets from `NAME` or `NAME_FILE`, and have no default for a password or key.
+Each language skill implements this contract with a tested adapter and its own env example: Go
+[postgres](../../go-code/references/postgres.md) · [redis](../../go-code/references/redis.md) ·
+[kafka](../../go-code/references/kafka.md) · [s3](../../go-code/references/s3.md); Python
+[postgres](../../py-code/references/postgres.md) · [redis](../../py-code/references/redis.md) ·
+[kafka](../../py-code/references/kafka.md) · [s3](../../py-code/references/s3.md); Rust
+[env-config](../../rust-code/references/env-config.md). All read the variables above from the environment, take secrets
+from `NAME` or `NAME_FILE`, and have no default for a password or key.
 
 ## `health.sh`
 
@@ -88,13 +90,8 @@ closed at start-up; `health.sh` only keeps it from starting before the infrastru
 
 ## Verify
 
-Run `scripts/check_deploy.py` (variables complete, no secret defaults, no secret in env files, `HEALTH_DEPS`
+Run `check_deploy.py` (variables complete, no secret defaults, no secret in env files, `HEALTH_DEPS`
 consistent). Start the infrastructure (`docker-compose.infra.local.yaml`), run `health.sh <deps>` against it,
 then check the failure paths: stop a dependency (exit 1, container waits without restarting), omit a password
 (exit 2, immediately), wrong Redis password (reported), unreadable secret file (names the file). Confirm PID 1
 is the application and that `docker stop` exits within `stop_grace_period`.
-
-## Example usage
-
-- “Add Postgres, Redis and Kafka variables and the start-up wait to this service.”
-- “Why does this service restart before the database is up?”

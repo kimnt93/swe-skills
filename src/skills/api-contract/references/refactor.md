@@ -51,7 +51,8 @@ non-Compose deploys.
 - `deploy/<plane>.env`: `PUBLIC_DOMAIN=@DOMAIN@` (and the env label comes from `RUN_ENV`).
 - `scripts/health.sh`: take the current template (default path `/healthz`, port 3000).
 - Re-run
-  `python3 ../deployment-setup/scripts/check_deploy.py docker-compose.yaml --env-file deploy/stg.env --set RUN_ENV=stg ...`.
+  `python3 <deployment-setup skill>/scripts/check_deploy.py docker-compose.yaml --env-file deploy/stg.env --set RUN_ENV=stg ...`
+  (`<deployment-setup skill>` is the folder of that skill's `SKILL.md`).
 
 ## 5. Callers and rollout
 
