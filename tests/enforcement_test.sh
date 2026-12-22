@@ -199,7 +199,9 @@ checks = {
     "security-review": ["**No unrequested data leaves.**", "**fails** unless a linked accepted issue asks for that exact destination and data",
                         "**No new risk.**", "**blocks the merge**", "**Proof, not opinion.**", "**Proofs run on your machine only**",
                         "**It is an aid. A clean scan is never a pass.**", "**Run the installed copy, never one from the pull request's checkout.**",
-                        "**2 nothing was scanned**", "**never repeated**"],
+                        "**2 nothing was scanned**", "**never repeated**",
+                        "issue_gate.py asked <issue> --repo <owner>/<repo> --pr <n>", "(#what-the-scan-cannot-see)", "## What the scan cannot see",
+                        "without its owner or tenant"],
     "playbook-security": ["Auditing only: **no code is changed**, no branch, no PR, no verdict, **nothing is merged**.",
                           "**A finding is in the report only with its proof**", "**Never attack a live system**",
                           "issue_gate.py asked", "**File an issue only when the owner asks.**", "**do not merge it**",
@@ -1254,4 +1256,10 @@ if bad:
 PY
 [ "$(grep -rlF 'With none stated, there is no window' src | wc -l)" = 1 ] || fail "the rule for business rules is written once, in $rule: link it, don't copy it"
 pass "business rules: the project's own, linked by the roles and every merging playbook, no window or domain policy of the plugin"
+
+# facts that several stack skills state: one order for the environment's name, vendored copies, the Git pin, dates, hashes
+python3 "$root/tests/stack_facts.py" || fail "the stack skills disagree with each other"
+python3 "$root/tests/stack_facts.py" --self-test >"$tmp/facts.txt" || { cat "$tmp/facts.txt"; fail "stack_facts --self-test"; }
+python3 "$root/tests/npm_audit_check.py" --self-test >"$tmp/audit.txt" || { cat "$tmp/audit.txt"; fail "npm_audit_check --self-test"; }
+pass "stack facts: one order, identical copies, one pin, dated checks, hashes; the npm audit check finds its planted advisories"
 echo "all passed"
