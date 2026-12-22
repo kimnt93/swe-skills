@@ -1,4 +1,7 @@
-/** How much of a requested payout is paid out. Whole numbers of minor units, as bigint: a number rounds above 2^53. */
+/**
+ * How much of a requested payout is paid out. Whole numbers of minor units, as bigint: a number
+ * rounds above 2^53.
+ */
 export type Payout = { outcome: "paid" | "cut" | "refused"; amount: bigint };
 
 const REFUSED: Payout = { outcome: "refused", amount: 0n };
