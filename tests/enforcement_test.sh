@@ -76,6 +76,17 @@ config="$skills/py-code/assets/template/pyproject.toml"
 grep -q "TID251.*Use polars" "$tmp/py.txt" && grep -q "TID251.*Use msgspec" "$tmp/py.txt" \
   || { cat "$tmp/py.txt"; fail "ruff banned-api messages"; }
 pass "python: ruff passes the template, bans pydantic and pandas with the fix in the message"
+# what a clean-up must not leave: a print, commented-out code, a suppression that names no rule or is not needed
+for s in py-code data-dagster data-pathway; do
+  (cd "$skills/$s/assets/template" && "${ruff[@]}" check --no-cache . >"$tmp/py.txt" 2>&1) || { cat "$tmp/py.txt"; fail "ruff on the $s template"; }
+  rc=0
+  "${ruff[@]}" check --config "$skills/$s/assets/template/pyproject.toml" --no-cache --output-format concise \
+    "$root/tests/fixtures/bad-py/leftovers.py" >"$tmp/py.txt" 2>&1 || rc=$?
+  for rule in T201 ERA001 PGH003 PGH004 RUF100; do
+    [ "$rc" = 1 ] && grep -q " $rule " "$tmp/py.txt" || { cat "$tmp/py.txt"; fail "ruff in the $s template must report $rule"; }
+  done
+done
+pass "python: the three templates' ruff rules report prints, commented-out code and bare or unneeded suppressions"
 
 # 2b. Python layering (import-linter contracts in the py-code template)
 li=(lint-imports)

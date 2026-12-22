@@ -31,7 +31,20 @@ extend-exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM"]
+# T20 print, ERA commented-out code, PGH and RUF100: a suppression names its rule and is still needed
+select = [
+    "E",
+    "F",
+    "I",
+    "B",
+    "UP",
+    "SIM",
+    "T20",
+    "ERA",
+    "PGH003",
+    "PGH004",
+    "RUF100",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
