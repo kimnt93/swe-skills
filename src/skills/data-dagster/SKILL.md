@@ -1,7 +1,7 @@
 ---
 name: data-dagster
 description: Build and run batch and scheduled data pipelines as Dagster assets - daily partitioned assets, asset checks, jobs, schedules, resources, backfills - from a tested project template (polars, PostgreSQL source, Docker, compose) with the dagster_* OTel metric contract (exported by a sensor), its timeframes (partition, schedule, freshness, query windows) and a Grafana dashboard for runs, durations, materializations, checks and freshness. Use when starting, changing or reviewing a Dagster project or DAG, scheduling or backfilling a data job, adding data-quality checks, or when asked for Dagster, assets, orchestration or pipeline lineage in Python.
-compatibility: Python 3.11+, dagster 1.10 to 1.x (below 2.0), polars, psycopg 3. Template tests use Dagster's in-process execution and an in-memory OTel reader; no database or Docker needed. Tested with dagster 1.13, polars 1.x, opentelemetry-sdk 1.3x. The compose stack and Dockerfile were not run by the authors.
+compatibility: Python 3.11+, dagster 1.10 to 1.x (below 2.0), polars, psycopg 3. Template tests use Dagster's in-process execution and an in-memory OTel reader; no database or Docker needed. Tested with dagster 1.13, polars 2.2, opentelemetry-sdk 1.46. The compose stack and Dockerfile were not run by the authors.
 metadata:
   group: data
   summary: "Dagster DAGs: assets, checks, schedules, template, dagster_* OTel metrics, dashboard"
@@ -46,7 +46,7 @@ schedules. In this stack it is the tool for **batch, scheduled and backfilled da
    `build_sensor_context`. Read [testing](references/testing.md).
 10. **Deploy** the webserver and the daemon from one image, with PostgreSQL storage and a queued run coordinator.
    Read [deploy](references/deploy.md) and the `deployment-setup` skill.
-11. **Verify**: `make verify` (ruff + pytest), `dagster definitions validate -m dag.definitions`, and
+11. **Verify**: `make verify` (ruff + pytest), `make validate` (the definitions load as Dagster loads them; needs `.env`), and
     `python3 scripts/check_dashboard.py assets/grafana-dashboard.json assets/template/src/dag/metrics.py`.
 
 ## Settings, logs, traces and errors (same as every Python project)
@@ -82,7 +82,7 @@ The metrics sensor uses the same OTLP endpoint and token as the traces.
 ```bash
 uv run ruff format --check src tests && uv run ruff check src tests
 uv run pytest
-uv run dagster definitions validate -m dag.definitions
+DAGSTER_HOME=$(mktemp -d) uv run dagster definitions validate -d src -m dag.definitions   # needs .env, no database
 python3 scripts/check_dashboard.py assets/grafana-dashboard.json assets/template/src/dag/metrics.py
 ```
 

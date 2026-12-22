@@ -1,7 +1,7 @@
 ---
 name: data-pathway
 description: Build realtime data pipelines with Pathway (Python, Rust engine) - Kafka in, streaming transforms, tumbling and sliding windows, joins, Kafka or database out - from a tested project template with config from env, pure business logic, persistence, the stream_pipeline_* OTel metric contract, its timeframes and a Grafana dashboard. Use when starting, changing or reviewing a Pathway streaming job, a realtime aggregate or enrichment over Kafka, or when asked for Pathway, streaming ETL, live windows or incremental recomputation in Python.
-compatibility: Python 3.11+ and the pathway package (Linux or macOS). The template's pure-logic tests run with pytest alone; its Pathway tests need pathway and pandas installed. Not yet run end to end against a live Pathway install by the authors - treat versions as a starting point and run the checks below.
+compatibility: Python 3.11+ and the pathway package (Linux or macOS). The template's pure-logic tests run with pytest alone; its Pathway tests need pathway and pandas installed. All of them pass with pathway 0.35 (2026-12-22); the job was not run against a live Kafka.
 metadata:
   group: data
   summary: "Realtime Pathway pipelines: Kafka in/out, windows, template, OTel metrics, dashboard"
@@ -57,7 +57,7 @@ The template follows the [py-code](../py-code/SKILL.md) rules; do not invent a s
 | Concern | Where | Rule |
 |---|---|---|
 | Settings | `pipeline/settings/` | environment only; one class per infrastructure; `Secret` read from `NAME` or `NAME_FILE`, **no default**; one `SettingsError` that names every bad variable and never a value; `.env.example` lists all of it with secrets blank and a test loads it |
-| Logs | `pipeline/observability/service_logging.py` | jlogger JSON, the `service-logging` format (`SERVICE_NAME`, `DEVELOPMENT_ENVIRONMENT` or `ENV_NAME`, `NODE_NAME`, `LOG_LEVEL`); never `print` or a bare `logging.basicConfig` |
+| Logs | `pipeline/observability/service_logging.py` | jlogger JSON, the `service-logging` format (`SERVICE_NAME`, `ENV_NAME`, `NODE_NAME`, `LOG_LEVEL`); never `print` or a bare `logging.basicConfig` |
 | Traces | `pipeline/observability/service_tracing.py` | OpenTelemetry through `OTEL_*` (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_AUTH_TOKEN(_FILE)`, sampler, `TRACING_DETAIL`); an empty endpoint is a harmless no-op |
 | Errors | `pipeline/observability/errors.py` | Sentry or GlitchTip through `SENTRY_DSN(_FILE)`; every `error` log line becomes one scrubbed event; empty DSN sends nothing |
 
@@ -74,7 +74,7 @@ copy (ruff excludes them). The metrics below use the same endpoint and token as 
 - **Pure functions, thin wiring**: logic outside `pw.apply` closures so it is testable without Pathway.
 - **One status per arrival**: each input row is `received` once and is either `published` or `dropped`.
 - **At-least-once at the edges**: the Kafka writer can repeat rows after a restart; give downstream keys
-  (`order_id`) and make consumers idempotent (the `idempotency` principle).
+  (`order_id`) and make consumers idempotent (the **make-operations-idempotent** principle).
 - **No per-key metric labels**: symbols, users, topics and window lengths never become labels ([metric-contract](references/metric-contract.md)).
 - **No secrets in logs or settings dumps**; Kafka credentials from files on Swarm (`KAFKA_SASL_PASSWORD_FILE`).
 - Versions: pin `pathway` in `pyproject.toml`; the API moves between minor versions, so re-run the tests on every bump.

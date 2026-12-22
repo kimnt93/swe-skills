@@ -17,5 +17,5 @@ assert result.success
 - **Failure paths**: an empty day, a duplicate id, a source error; assert the check fails or the run fails, not that nothing happens.
 - **Sensor**: `build_sensor_context(instance=DagsterInstance.ephemeral(), repository_def=defs.get_repository_def())`, run a
   `materialize(..., instance=instance)`, call the sensor, and read an `InMemoryMetricReader`.
-- **Definitions load**: `dagster definitions validate -m dag.definitions` in CI.
+- **Definitions load**: `make validate` in CI, with `.env` filled (any values; it opens no database).
 - No real database or Docker in unit tests; a live source check is one script run against a staging database.
