@@ -1,6 +1,6 @@
 ---
 name: mock-data
-description: "Mock data for a design or a frontend that has no API yet, or must not call it: the data contract as TypeScript types that match the future API; typed fixtures from a seeded faker with the clock fixed, so every run shows the same data; a mock API behind the contract with latency, failures and cancellation; realtime simulators on timers (a mock socket or event stream that opens, sends, repeats, drops and reconnects); named scenarios; and edge-case sets (long, right-to-left and unbroken text, zero and huge amounts, thousands of rows). Never a real API, never real customer data. Use when a design or a prototype needs data or states such as loading, error, slow, large or realtime, or when a contract for an API still to be built is needed."
+description: "Mock data, fixtures or a mock API for a design, prototype or frontend that has no API yet: loading, error, slow, large and realtime states, and the data contract for an API still to be built. Never real customer data."
 metadata:
   group: language
   summary: "Seeded, typed mock data: the API contract, a mock API, realtime simulators, edge-case sets"
