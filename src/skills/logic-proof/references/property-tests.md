@@ -59,7 +59,7 @@ read each one: is it a rule nobody wrote? These commands were run on the example
 
 | Language | Command | Needs |
 |---|---|---|
-| Go | `go test -coverprofile=cover.out ./payout`, then `grep ' 0$' cover.out` | nothing more |
+| Go | `go test -coverprofile=cover.out ./payout`, then `awk '$NF == 0' cover.out` | nothing more |
 | Python | `python -m coverage run --branch --include='shop/*' -m pytest tests`, then `python -m coverage report -m` | the package `coverage` |
 | Rust | `cargo llvm-cov --test payout_rules --show-missing-lines` | `cargo-llvm-cov`, and `llvm-tools` from rustup |
 | TypeScript | `npx vitest run --coverage --coverage.include=src/payout.ts --coverage.reporter=text` | the package `@vitest/coverage-v8`, in vitest's version |
