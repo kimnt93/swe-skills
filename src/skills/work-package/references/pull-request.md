@@ -36,5 +36,6 @@ Rules:
 
 ## Check
 
-`package_lint.py branch`, `commit`, `pr` before each push and before `gh pr create`; afterwards
-`gh pr view <n> --json title,headRefName,labels,mergeable,url`.
+`@PLUGIN@-work submit <issue> --repo <owner>/<repo> --name "<agent name>" --title "<title>" --body-file <pr.md>` lints all of
+this before it pushes, opens the PR with the issue's labels and lints the live one
+([developer](../../developer/SKILL.md#from-the-issue-to-the-pr)).
