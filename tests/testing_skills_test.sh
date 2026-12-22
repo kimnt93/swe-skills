@@ -137,6 +137,15 @@ module.check_mobile_plan(json.load(open(sys.argv[1])))
 PYEOF
 pass "mobile: the example plan and the mobile-code template's plan are valid; production and a web target are refused"
 
+# every runner's self-test passes on a machine without ffmpeg, and says what it did not check
+mkdir "$tmp/bare"
+for tool in python3 git env sh mkdir sleep; do ln -s "$(command -v "$tool")" "$tmp/bare/$tool"; done
+for script in web-testing/scripts/web_test.py mobile-testing/scripts/mobile_test.py; do
+  PATH="$tmp/bare" python3 "$skills/$script" --self-test >"$tmp/bare.log" 2>&1 || { tail -5 "$tmp/bare.log"; fail "$script --self-test without ffmpeg"; }
+  grep -q "ffmpeg missing" "$tmp/bare.log" || fail "$script --self-test does not say what it left out"
+done
+pass "self-tests: pass without ffmpeg and say what they did not check"
+
 if [ "$browser" = no ]; then
   echo "SKIP web runner in a real browser: run with --browser"
   echo "all passed"

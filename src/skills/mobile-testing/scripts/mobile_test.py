@@ -723,6 +723,9 @@ def self_test() -> int:
         have_ffmpeg = bool(shutil.which("ffmpeg"))
         if have_ffmpeg:
             W.ffmpeg("-f", "lavfi", "-i", "color=c=white:s=320x200:r=25:d=2", "-pix_fmt", "yuv420p", str(home / "v.mp4"))
+        else:  # a stand-in, so that what is refused before any video is made can still be checked
+            (fake.parent / "ffmpeg").write_text("#!/bin/sh\nexit 1\n")
+            (fake.parent / "ffmpeg").chmod(0o755)
         plan = {"environment": "local", "app": {"android": "dev.example.quote"}, "devices": ["phone"], "functions": [
             {"id": "quote", "name": "A shopper gets a price", "steps": [
                 {"action": "launch", "expect": {"text": "Quantity"}},
