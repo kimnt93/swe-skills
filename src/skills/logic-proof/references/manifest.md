@@ -13,7 +13,8 @@ Paths in it are relative to it. `python3 $G check` says everything that is wrong
    adapter in the project's language (`payout_adapter` in the asset of your language). A worker: copy the `tla/` folder of the asset
    that is closest to `logic/tla/`.
 5. Write `logic.json` in the folder where the test command runs. Take the asset's file and replace its rules; its `../../example/`
-   paths become your `logic/` paths.
+   paths become your `logic/` paths, and the generator runs from your own folder, so its command is only
+   `["python3", "-m", "logic.payout_cases", "{count}", "{seed}"]`, without `dir`.
 6. Add `.lake/`, `states/` and `.hypothesis/` to `.gitignore`. Commit `logic.json`, the models and `lake-manifest.json` if `lake` writes one.
 7. `python3 $G check`, then `run`, then plant one fault per rule, then `run --full`.
 
@@ -54,7 +55,7 @@ A rule: `id`, `rule`, `source`, `allowed`, `refused`, `tests` (its property test
 | `run --full` | the same, and the large model, every planted fault, a second check of the proofs by `leanchecker` |
 | `run --rule PAY-R1 --kind property` | one part while you work; both may be repeated. Kinds: `property`, `lean`, `cases`, `tla`, `runs`, `faults` |
 | `run --seed 7` | the shared cases of an earlier report again |
-| `run --base <ref>` | compares the rules with another commit; default: the merge base with `origin/main` |
+| `run --base <ref>` | compares the rules with another commit; default: the merge base with `origin/main`. Nothing to compare with is exit 2: in a repository without that branch name one, such as `--base HEAD` |
 
 It works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
 planted faults leave no trace. The first line on stderr names the folder with the full output of each step. Heavy builds wait
