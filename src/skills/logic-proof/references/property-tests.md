@@ -27,8 +27,18 @@ the same tests with 100,000 cases through one environment variable, `LOGIC_CASES
 3. **Draw what matters.** Amounts drawn freely almost never meet a limit exactly. Draw whole lots, one unit beside them, and
    "the same as the one before"; draw small numbers and a few odd ones; draw zero, negative and very large values.
 4. **Check the answer against the inputs**, not against a second copy of the code.
-5. **Add the rule's own cases as fixed examples**, so they run every time.
-6. **Print the seed**, and let the library shrink. Do not catch the failure yourself.
+5. **Run the rule's own cases first:** its allowed and its refused case from `logic.json`, as fixed examples, every time. The helper
+   `rule` (or `every`) of each example does it.
+6. **Let the library shrink and say what it found.** Do not catch the failure yourself. What each one prints without your help:
+
+   | Library | Prints | The same failure again |
+   |---|---|---|
+   | Hypothesis | the smallest input it found, no seed | add the input as a fixed case |
+   | rapid | the seed, and a file in `testdata/rapid/` | `go test ./payout -run <test> -rapid.seed=<seed>` |
+   | proptest | the smallest input, no seed | add it as a fixed case; `PROPTEST_RNG_SEED=7` makes a whole run repeatable |
+   | fast-check | the seed, the path and the input | `{ seed, path }` in the options of `fc.assert` |
+
+   In TypeScript write `await fc.assert(...)`: without `await` the test passes although the property failed.
 7. The library usually costs more than the code. When 100,000 cases take longer than a minute, draw one number and calculate the
    input from it, and put many cases into one example, as `every.py` and the polars tests do.
 8. **See it fail.** List a planted fault for each rule in `logic.json`. A fault that nothing notices is a hole in the rules or the
@@ -38,6 +48,23 @@ the same tests with 100,000 cases through one environment variable, `LOGIC_CASES
 For a use case behind ports (a worker, a consumer) the input is a **script of moments**: at each call the process lives, dies
 before or after it, gets an error, gets an error although the call worked, or is so slow that its lease ends. The world behind
 the ports plays the script with the real code, then lets healthy workers finish. See `outbox` in every language.
+
+For a state that many calls change (a stock, a balance) the input is a **sequence of calls**; check the promise after each one. Draw
+few IDs, one to three, so that the calls meet; and draw moments exactly at a time limit and one unit beside it.
+
+## Lines no rule test reaches
+
+A branch for one single value passes every check here. List the lines of the covered files that the rule tests never reach, and
+read each one: is it a rule nobody wrote? These commands were run on the examples, with such a branch planted; each named its line.
+
+| Language | Command | Needs |
+|---|---|---|
+| Go | `go test -coverprofile=cover.out ./payout`, then `grep ' 0$' cover.out` | nothing more |
+| Python | `python -m coverage run --branch --include='shop/*' -m pytest tests`, then `python -m coverage report -m` | the package `coverage` |
+| Rust | `cargo llvm-cov --test payout_rules --show-missing-lines` | `cargo-llvm-cov`, and `llvm-tools` from rustup |
+| TypeScript | `npx vitest run --coverage --coverage.include=src/payout.ts --coverage.reporter=text` | the package `@vitest/coverage-v8`, in vitest's version |
+
+A line that is reached is not a line that is checked, so this finds only part of the holes.
 
 ## Rules worth stating, by kind of code
 

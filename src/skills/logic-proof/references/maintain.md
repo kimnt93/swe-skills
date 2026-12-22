@@ -13,7 +13,8 @@ the rule), or **blocked** (say why).
    model no longer describes the code; the promise changed on purpose (name the plan or issue); the promise may be broken.
 4. **Update from the code, not from the result.** The model follows the code again, line by line; the recorder writes the new events; the
    generator reaches the new limits. Change a rule only for a promise that changed on purpose. Keep the size of the model's world
-   unless the change makes it wrong.
+   unless the change makes it wrong. Then `python3 $G save`: the saved answers and runs follow the model, and the diff shows a reviewer
+   which answers changed. A saved test that fails after a refactoring is a bug in the code, not a reason to save again.
 5. **Rerun, and break it.** Holds: plant a fault in the **new** code that breaks the rule and see it noticed; keep it in `faults`.
    Fails: run the counterexample on the real code. A step that cannot happen there: fix the model. Every step can: it is a bug;
    name the commit that brought it in.

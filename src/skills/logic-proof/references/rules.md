@@ -49,8 +49,25 @@ own caught 11.
 ## After the plan is accepted
 
 The rules are frozen. The gate lists every rule, statement, assumption and planted fault that differs from the base, and the
-reviewer compares that list with the plan. A rule turns out to be wrong: say so in the issue, get the plan changed, then change
+reviewer compares that list with the plan or the issue. A rule turns out to be wrong: say so in the issue, get the plan changed, then change
 the rule. Never edit it to make a check pass.
 
-An existing bug you may not fix now: mark the rule `"known_broken": "<link to the open issue>"` in `logic.json`. The gate then
-expects the check to fail, shows the rule as broken with the link, and tells you when to remove the mark.
+Without a plan the rules of the issue count in the same way. Rules that you wrote yourself in `logic.json` are accepted by nobody
+yet: the PR body says so in one line.
+
+## A bug you may not fix now
+
+Mark the rule `"known_broken": "<link to the open issue, or the place where it is written down>"` in `logic.json`. The gate then expects the
+check to fail, shows the rule as broken with the link, exits 0 for it, and tells you when to remove the mark.
+
+Mark its property test too, or `make verify` stays red. An ordinary run then skips the test and prints the link; the gate runs it, because
+the gate sets `LOGIC_CASES`:
+
+| Language | The mark | Comes from |
+|---|---|---|
+| Python | `@known_broken("<link>")` above `@every(...)` | `logic/every.py` |
+| Go | `cases.KnownBroken(t, "<link>")` as the first line of the test | `internal/cases` |
+| Rust | `#[ignore = "known broken: <link>"]` | cargo; the command in `logic.json` ends with `-- --include-ignored` |
+| TypeScript | `"<link>"` as the last argument of `rule(...)` | `context.skip` in the test file |
+
+`pytest -rs`, `go test -v`, `cargo test` and `vitest run --reporter=verbose` print the link. Both marks go away with the fix.

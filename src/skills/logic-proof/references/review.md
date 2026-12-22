@@ -12,15 +12,18 @@ The manifest runs commands, and they come from the pull request. Your rule for r
 
 ## Read in this order
 
-1. **Each rule against the accepted plan** (or the issue): same ID, same words, same numbers. The report's *Rules changed* line lists
-   what differs from the base; a rule that changed after the plan was accepted needs a changed plan. Is a promise of the plan
-   missing? Do the rules say what the code must **do**, or would code that always refuses pass?
+1. **Each rule against the accepted plan, or the issue**, when there is one: same ID, same words, same numbers. The report's *Rules changed*
+   line lists what differs from the base; a rule that changed after the plan was accepted needs a changed plan. Is a promise of the plan
+   missing? Neither has rules: the PR body says that nobody has accepted them yet; read them against the document they name. Do the
+   rules say what the code must **do**, or would code that always refuses pass?
 2. **Each statement against its rule:** the property test, the `def` in `Spec.lean`, the property in the `…Rules.tla`. Does it say
    all of the sentence? Does it use the input and the answer only, not a helper of the code or the model?
 3. **Conditions and assumptions.** `applies` in Lean, an early `return` or `assume` in a property test, the limits in a `.cfg`: what is
    left out, and does the text say so? Does each assumption's guard test the real thing?
 4. **What is not covered.** Compare `covered` with the diff: risky logic outside it is a finding when the plan asks for rules there, else a note.
    Is the product function the one the adapter calls? Is the recorder behind the ports, not inside the product?
+   **Compare the code and the model branch by branch.** A branch the model does not have, such as `if asked == 7_654_321`, passes every
+   check. [List the lines no rule test reaches](property-tests.md#lines-no-rule-test-reaches) to find some of them.
 5. **The gate's report.** Run it on the head you judge:
 
    ```bash
@@ -36,9 +39,10 @@ The manifest runs commands, and they come from the pull request. Your rule for r
 | You see | It is |
 |---|---|
 | `Broken`, and the counterexample happens on the real code | a finding, with the counterexample as its proof; FAIL as for any proven bug |
-| `Broken: known` with a link | a note; check that the issue is open and says the same |
+| `Broken: known` with a link or a place | a note; check that it is still open and says the same |
+| a changed saved file, but no changed rule, model, generator or recorder | a finding: `save` changes nothing by itself, so it was edited by hand |
 | a statement that says less than its rule | a finding when the plan or the issue has that rule: the rule is not checked |
-| a planted fault nobody notices, an assumption without a guard | a note: what it leaves unchecked |
+| a planted fault nobody notices or that waits, an assumption without a guard (`guard: none`, with its reason) | a note: what it leaves unchecked |
 | `Not proved` | a note: which rule, why, and what still checks it |
 | exit 2 because Lean, Java or time is missing | a note; run the property tests at least: `run --kind property` |
 | a rule weakened to get a pass | a finding: the change differs from the accepted plan |
