@@ -8,11 +8,11 @@
 #   make harness | list             list every supported harness, detected ones marked
 #   make skills                     list the skills
 #   make claude REMOVE=1            remove it again (only what this tool installed)
-#   make cli                        link the command <name>-cli (default swe-cli) into BIN_DIR (~/.local/bin)
+#   make cli                        link the command <name>-cli (default swe-cli) into BIN_DIR (~/.local/bin); REMOVE=1 unlinks
 #   make validate | docs | test | package | publish | status | clean
 #
 # Options: SCOPE=user|project  PROJECT_DIR=.  PREFIX=<name>  SKILLS="go-code py-code"  PLUGIN=auto|yes|no  DRY_RUN=1
-#          BIN_DIR=~/.local/bin (where install puts the <name>-build-slot command)
+#          BIN_DIR=~/.local/bin (where install puts the commands <name>-build-slot and <name>-work)
 -include plugin.local.env
 include plugin.env
 export PLUGIN_NAME PLUGIN_TITLE PLUGIN_OWNER PLUGIN_VERSION PLUGIN_HOMEPAGE PLUGIN_DESCRIPTION PLUGIN_DOMAIN
@@ -47,10 +47,18 @@ help:
 build:
 	@$(PY) scripts/build.py
 
-cli: build
-	@mkdir -p $(BIN_DIR)
-	ln -sfn $(CURDIR)/cli/bin/main $(BIN_DIR)/$(PLUGIN_NAME)-cli
-	@echo "$(BIN_DIR)/$(PLUGIN_NAME)-cli -> $(CURDIR)/cli/bin/main (run: $(PLUGIN_NAME)-cli playbooks)"
+CLI_LINK     = $(BIN_DIR)/$(PLUGIN_NAME)-cli
+
+cli: $(if $(REMOVE),,build)
+	@case "$$(readlink "$(CLI_LINK)")" in */cli/bin/main) ;; *) \
+	  if [ -e "$(CLI_LINK)" ] || [ -L "$(CLI_LINK)" ]; then echo "$(CLI_LINK) is not our link: left as it is"; exit 1; fi;; esac
+ifdef REMOVE
+	rm -f "$(CLI_LINK)"
+else
+	@mkdir -p "$(BIN_DIR)"
+	ln -sfn "$(CURDIR)/cli/bin/main" "$(CLI_LINK)"
+	@echo "run: $(PLUGIN_NAME)-cli playbooks"
+endif
 
 validate: build
 	@$(PY) $(DIST)/scripts/validate_skills.py
@@ -66,8 +74,8 @@ test:
 	bash tests/testing_skills_test.sh
 	bash tests/logic_proof_test.sh
 	$(PY) tests/build_slot_test.py
+	$(PY) tests/install_test.py
 	bash cli/tests/selftest.sh
-	bash cli/tests/install_test.sh
 
 package: validate
 	cd dist && rm -f $(PLUGIN_NAME)-$(PLUGIN_VERSION).zip && zip -qr $(PLUGIN_NAME)-$(PLUGIN_VERSION).zip $(PLUGIN_NAME)
