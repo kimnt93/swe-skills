@@ -1,6 +1,6 @@
 ---
 name: architect
-description: "Settle types, signatures and module shape before code, by sketching at least two designs and picking one, then implement against the sketch. Use for code that crosses a function boundary, a new service, endpoint, consumer, model pipeline or frontend feature, or whenever jumping to code would lock in the wrong shape."
+description: "Design before code: the types, signatures and module layout of a new service, endpoint, consumer, pipeline or feature, or when the shape is unclear. Compares two whole designs, records the pick, then builds against it."
 metadata:
   group: process
   summary: "Sketch types and module shape twice, pick one, then implement against it"
@@ -8,7 +8,7 @@ metadata:
 
 # Architect
 
-Sketch first, then code against the sketch.
+A wrong shape is cheap to change in a sketch and dear to change in code. Sketch first, then code against the sketch.
 
 ## 1. Ground
 
