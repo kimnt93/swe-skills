@@ -18,8 +18,8 @@ Red, then green, then clean. The test is the proof the bug existed and is gone.
    |---|---|---|
    | Go | table test in `*_test.go`, `go test ./...` | `go test -tags integration ./internal/e2e/...` |
    | Python | `pytest` (`parametrize` for cases) | `pytest -m integration` against the compose PostgreSQL / Redis / Kafka |
-   | Rust | `#[test]`, `proptest` for properties | `cargo test --features live` (the template's live tests) |
-   | TypeScript | Vitest + Testing Library | Playwright against the dev server |
+   | Rust | `#[test]`, `proptest` for properties | `cargo test -p svc-infra --features kafka -- --ignored --test-threads=1` (the template's live tests) |
+   | TypeScript | Vitest + Testing Library | Playwright against the production build |
 
    Risky logic (amounts, limits, state changes, retries, permissions): the first tests are the rules, as property tests
    ([logic-proof](../logic-proof/SKILL.md)).

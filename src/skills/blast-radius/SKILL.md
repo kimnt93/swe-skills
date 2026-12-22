@@ -25,6 +25,5 @@ Reading the code says what it does; its history says why. Blast radius says what
    Cite `file:line`; a search that finds nothing is still an answer.
 5. **Prove the one fact** with code that runs: a test, a query on staging, a contract check
    (`audit_api.py`, `probe_api.py`), and paste the result.
-6. For a wide change, ask another model family the same question and merge the answers.
 
 **Reply:** the safety fact and its proof, the confirmed risks, the cleared ones.

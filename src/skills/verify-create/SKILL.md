@@ -16,7 +16,7 @@ drive it like a user. Build both, and prove them once end to end.
 - **Surface:** HTTP API (Go/Fiber, Litestar), Kafka consumer, batch or ML job, Rust service or
   library, web frontend. A repo can have several; start with the primary one.
 - **Run:** the infra (`docker compose -f docker-compose.infra.local.yaml up -d --wait`, from
-  `deployment-setup`), then the app: `go run ./cmd/api`, `uv run python -m service`,
+  `deployment-setup`), then the app: `go run ./cmd/api`, `uv run service serve`,
   `cargo run --release`, `pnpm dev` / `npm run dev`.
 - **Doctor:** `GET /healthz` (the `api-contract` skill) for services; the dev server answering for frontends.
 - **Drive:** HTTP against `/v1/...`; produce to and consume from the topics; read rows back; for

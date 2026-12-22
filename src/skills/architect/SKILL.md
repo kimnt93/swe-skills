@@ -18,8 +18,9 @@ with the **why** skill.
 
 ## 2. Sketch at least two shapes
 
-Start two separate subagents on the `planner/architect` row of the [agent table](../bot-orchestration/references/routing.md), each with the grounding
-and [runner-prompt](references/runner-prompt.md). Each returns a sketch in the language of the job:
+Sketch two whole designs yourself, one after the other, each from the grounding and by the
+[runner-prompt](references/runner-prompt.md). A bot may give the second one to another agent on the `planner/architect` row
+of the [agent table](../bot-orchestration/references/routing.md). Each is a sketch in the language of the job:
 
 | Language | The sketch |
 |---|---|
