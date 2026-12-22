@@ -59,6 +59,11 @@ select = [
     "PLR0913",
     "PLR0915",
     "TID251",
+    "T20",  # print left from debugging
+    "ERA",  # commented-out code
+    "PGH003",  # type: ignore names its rule
+    "PGH004",  # noqa names its rule
+    "RUF100",  # noqa that is no longer needed
 ]
 
 # Banned imports: the error names what to use instead (enforced, not just written in the py-code skill).
