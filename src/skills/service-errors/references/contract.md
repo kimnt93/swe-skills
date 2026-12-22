@@ -59,10 +59,11 @@ the metrics, not thousands of events. The local logs keep every occurrence.
   with `SENTRY_DSN_FILE` pointing at it: [assets/compose.sentry.yaml](../assets/compose.sentry.yaml).
   (A service may keep the DSN as plain plane configuration in `deploy/<plane>.env`, because an ingest key can only
   write events; the external secret is the default here.)
-- Local: leave `SENTRY_DSN` empty. To see events, run `scripts/sentry_receiver.py` and point the DSN at it.
+- Local: leave `SENTRY_DSN` empty. To see events, run `<this skill>/scripts/sentry_receiver.py` and point the DSN at it.
 - Every container of the service gets it (api, workers, matchers). Give each process role `component` so events can be
   split (`api`, `worker`, `matcher`). A one-shot child that handles untrusted code (a sandbox) gets **no** DSN.
-- `deployment-setup`'s `check_deploy.py` does not know this secret; the audit does: `scripts/audit_errors.py`.
+- `deployment-setup`'s `check_deploy.py` does not know this secret; the audit does:
+  `<this skill>/scripts/audit_errors.py`.
 
 ## Rules
 

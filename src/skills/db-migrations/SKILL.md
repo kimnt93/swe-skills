@@ -46,10 +46,12 @@ only where the project already uses it.
 
 ## Verify
 
+In commands, `<this skill>` is the folder of this `SKILL.md`.
+
 ```bash
-python3 scripts/check_migrations.py schemas              # naming, Up/Down, concurrent indexes, NOT NULL defaults, layout
+python3 <this skill>/scripts/check_migrations.py schemas              # naming, Up/Down, concurrent indexes, NOT NULL defaults, layout
 goose -dir schemas postgres "$DSN" up && goose -dir schemas postgres "$DSN" down && goose -dir schemas postgres "$DSN" up
-python3 scripts/check_migrations.py --self-test          # prove the checker itself works
+python3 <this skill>/scripts/check_migrations.py --self-test          # prove the checker itself works
 ```
 
 `DSN` points at a disposable database (`docker compose -f docker-compose.infra.local.yaml up -d postgres`). The

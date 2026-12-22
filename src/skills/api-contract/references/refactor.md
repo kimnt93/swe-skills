@@ -6,7 +6,7 @@ the probe. Do not rewrite business logic: this is routing, docs, health, port an
 ## 1. Audit
 
 ```bash
-python3 scripts/audit_api.py path/to/service        # FAIL = contract broken, WARN = look by hand
+python3 <this skill>/scripts/audit_api.py path/to/service        # FAIL = contract broken, WARN = look by hand
 ```
 
 It reports by rule id: `PORT-1/2` (port), `HOST-1/2` (Traefik host and port label), `ENV-1` (env name), `HEALTH-1/2/3`
@@ -51,8 +51,7 @@ non-Compose deploys.
 - `deploy/<plane>.env`: `PUBLIC_DOMAIN=@DOMAIN@` (and the env label comes from `RUN_ENV`).
 - `scripts/health.sh`: take the current template (default path `/healthz`, port 3000).
 - Re-run
-  `python3 <deployment-setup skill>/scripts/check_deploy.py docker-compose.yaml --env-file deploy/stg.env --set RUN_ENV=stg ...`
-  (`<deployment-setup skill>` is the folder of that skill's `SKILL.md`).
+  `python3 <deployment-setup skill>/scripts/check_deploy.py docker-compose.yaml --env-file deploy/stg.env --set RUN_ENV=stg ...`.
 
 ## 5. Callers and rollout
 
@@ -64,7 +63,7 @@ non-Compose deploys.
 - Stage first, with the same image digest that will go to production. The image and the compose file
   ship together, so the container health check path and the route change in one rollout; a mixed
   state (new compose, old image) fails the health check and Swarm rolls back, which is the safe outcome.
-- After the rollout: `python3 scripts/probe_api.py https://{service}.{env}.{domain}` for each env and
+- After the rollout: `python3 <this skill>/scripts/probe_api.py https://{service}.{env}.{domain}` for each env and
   record the result. Do not claim a rollout you did not verify.
 
 ## 6. Done when

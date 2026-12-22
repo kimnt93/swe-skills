@@ -74,4 +74,4 @@ scaffold's integration tests do this) so the unit of truth stays the SQL file.
    `app`, `test` or `e2e`).
 2. `goose up`, then load representative rows if the change touches data, then `goose down`, then `goose up` again.
 3. Run the service's integration tests (they apply the same files).
-4. `python3 scripts/check_migrations.py schemas` for the structural rules.
+4. `python3 <this skill>/scripts/check_migrations.py schemas` for the structural rules.

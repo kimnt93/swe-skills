@@ -69,4 +69,5 @@ uv run pytest                      # the Pathway tests run when pathway is insta
 python3 <this skill>/scripts/otlp_check.py --role transform --wait 60 &   # then start the pipeline
 ```
 
-In commands, `<this skill>` is the folder of this `SKILL.md`.
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.

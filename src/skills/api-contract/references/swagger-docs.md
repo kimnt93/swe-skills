@@ -26,5 +26,5 @@ Rules:
 6. `/docs` is behind the same Traefik router as the API: no strip-prefix middleware, so the UI's
    `url: "/docs/openapi.json"` is correct on `orders-api.stg.@DOMAIN@`.
 
-Check a running service: `python3 scripts/probe_api.py <url>` fetches `/docs` and `/docs/openapi.json`,
+Check a running service: `python3 <this skill>/scripts/probe_api.py <url>` fetches `/docs` and `/docs/openapi.json`,
 requires `/healthz` and `/internal` in the document, and flags any path in it that is neither of those nor versioned.

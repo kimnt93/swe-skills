@@ -5,8 +5,8 @@ not just calls to setup. Isolate context/instrumentation without changing privat
 
 ## Tooling
 
-`scripts/otlp_trace_check.py` is a local OTLP/HTTP receiver (protobuf or JSON, gzip, chunked) that rebuilds the
-service graph from the spans it receives, the same CLIENT→SERVER / PRODUCER→CONSUMER pairs a backend uses:
+`<this skill>/scripts/otlp_trace_check.py` is a local OTLP/HTTP receiver (protobuf or JSON, gzip, chunked) that rebuilds
+the service graph from the spans it receives, the same CLIENT→SERVER / PRODUCER→CONSUMER pairs a backend uses:
 
 ```bash
 python3 <this skill>/scripts/otlp_trace_check.py --map docs/dependency-map.md --wait 90        # rows are the expectations

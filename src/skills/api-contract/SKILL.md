@@ -37,14 +37,17 @@ existing API](references/refactor.md).
 
 ## Workflow
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 1. **New API**: scaffold with the language skill (its template already follows this contract), then
    [deployment-setup](../deployment-setup/SKILL.md) for the files that route it.
 2. **Existing API (refactor)**: follow [refactor](references/refactor.md). Start with the audit:
 
    ```bash
-   python3 scripts/audit_api.py path/to/service            # static: source, Dockerfile, compose, env files
-   python3 scripts/probe_api.py http://127.0.0.1:3000 --service orders-api --env local --token "$INTERNAL_SERVICE_TOKEN"
-   python3 scripts/probe_api.py https://orders-api.stg.@DOMAIN@ --versions v1
+   python3 <this skill>/scripts/audit_api.py path/to/service            # static: source, Dockerfile, compose, env files
+   python3 <this skill>/scripts/probe_api.py http://127.0.0.1:3000 --service orders-api --env local --token "$INTERNAL_SERVICE_TOKEN"
+   python3 <this skill>/scripts/probe_api.py https://orders-api.stg.@DOMAIN@ --versions v1
    ```
 
 3. **Add a version**: copy the `/v1` group to `/v2`, add it to the version list (shown in

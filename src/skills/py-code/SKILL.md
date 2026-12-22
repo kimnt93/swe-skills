@@ -26,7 +26,7 @@ endpoint in process. A measured hot loop moves to Rust through PyO3 (`rust-code`
 | a new service or project, its layout and settings | [scaffold](references/scaffold.md) |
 | which library | [stack](references/stack.md) |
 | ML: features, splits, training, evaluation, serving | [ml](references/ml.md) |
-| JSON, timestamps, dataframes, speed | [data](references/data.md), measured with `scripts/bench.py` |
+| JSON, timestamps, dataframes, speed | [data](references/data.md), measured with `<this skill>/scripts/bench.py` |
 | a Litestar route, schema or error handler | [litestar-api](references/litestar-api.md); the contract behind it (`/v1`, `/docs`, `/healthz`, `/internal`, port 3000): the `api-contract` skill |
 | PostgreSQL | [postgres](references/postgres.md); a schema change: `db-migrations`; an ORM, only when asked: `db-orm` |
 | Redis, Kafka, S3 or RustFS | [redis](references/redis.md), [kafka](references/kafka.md), [s3](references/s3.md) |
@@ -58,6 +58,8 @@ endpoint in process. A measured hot loop moves to Rust through PyO3 (`rust-code`
 - **SQL is a module-level triple-quoted constant**, one clause and one column per line, values as `%s` parameters.
 
 ## Verify
+
+In commands, `<this skill>` is the folder of this `SKILL.md`.
 
 ```bash
 uv run ruff format --check src tests && uv run ruff check src tests && uv run pytest

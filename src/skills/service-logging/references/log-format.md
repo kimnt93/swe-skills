@@ -1,7 +1,7 @@
 # Unified log format
 
 One JSON object per line. Every service, in every language, writes the same
-shape, so one Loki pipeline and one set of queries read all of them. `scripts/logcheck.py`
+shape, so one Loki pipeline and one set of queries read all of them. `<this skill>/scripts/logcheck.py`
 and `assets/log-line.schema.json` encode exactly this file.
 
 ```json

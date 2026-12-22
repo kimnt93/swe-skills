@@ -2,8 +2,8 @@
 
 The metric set every Dagster code location exports, so one dashboard (`assets/grafana-dashboard.json`, uid
 `dagster-orchestration`) covers all of them. `assets/template/src/dag/metrics.py` implements it and
-`assets/template/tests/test_metrics.py` asserts it; `scripts/check_dashboard.py` proves the dashboard queries only
-metrics the code emits. Keep the four in step.
+`assets/template/tests/test_metrics.py` asserts it; `<this skill>/scripts/check_dashboard.py` proves the dashboard
+queries only metrics the code emits. Keep the four in step.
 
 Dagster has no metrics endpoint. The daemon runs `metrics_sensor` (every 30 s); it reads the instance event log after a
 stored cursor and exports over OTLP/HTTP like every other service.
@@ -66,5 +66,5 @@ Optional bearer token from `OTEL_AUTH_TOKEN(_FILE)`; never logged.
 ## Extending the contract
 
 Add a metric only when it is an aggregate over jobs or assets. In one change: this file, `metrics.py`,
-`test_metrics.py`, the dashboard, and run `scripts/check_dashboard.py`. Per-partition and per-run detail belongs in
-Dagster's UI and in logs.
+`test_metrics.py`, the dashboard, and run `<this skill>/scripts/check_dashboard.py`. Per-partition and per-run detail
+belongs in Dagster's UI and in logs.

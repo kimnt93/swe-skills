@@ -24,10 +24,10 @@ replaces it); it filters on the `service_name` label.
 ## Verify the contract
 
 ```bash
-python3 scripts/otlp_check.py --role transform --wait 60 &
+python3 <this skill>/scripts/otlp_check.py --role transform --wait 60 &
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 python -m pipeline     # feed it a few messages
 ```
 
 Dashboard check:
-`python3 ../data-dagster/scripts/check_dashboard.py assets/grafana-dashboard.json assets/template/src/pipeline/pipeline_metrics.py`
+`python3 <data-dagster skill>/scripts/check_dashboard.py <this skill>/assets/grafana-dashboard.json src/pipeline/pipeline_metrics.py`
 confirms every metric the dashboard queries is emitted by the template.

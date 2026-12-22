@@ -81,4 +81,4 @@ There is nothing else at the root: unversioned business routes, `/v1/healthz`, `
    `health::API_VERSIONS` in Rust).
 3. Annotate the new handlers so the spec lists them (Go: `@Router /v2/... ` lines, then `make swagger`; Rust: add to
    `ApiDoc` paths).
-4. `python3 scripts/probe_api.py <url> --versions v1,v2`.
+4. `python3 <this skill>/scripts/probe_api.py <url> --versions v1,v2`.
