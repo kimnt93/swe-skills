@@ -5,6 +5,7 @@
     pr_loop.py decide --pr 54 --repo owner/repo --body-file decision.md    (before posting a decision or verdict)
     pr_loop.py can-merge --pr 54 --repo owner/repo                        (before merging on someone's judgment)
     pr_loop.py can-merge --pr 54 --repo owner/repo --unreviewed --head <sha>   (playbook-quick only: no judgment)
+    pr_loop.py can-merge --pr 54 --repo owner/repo --self --author "<name>" --head <sha>   (playbook-solo only)
     pr_loop.py can-remove --worktree <path> [--pr 54 --repo owner/repo] [--handover]
     pr_loop.py --self-test
 
@@ -33,17 +34,26 @@ before each return the CTO/CEO posts 'Returned by CTO (...). PR #n at <head>. Re
 PR for a resumed run, and decide refuses a fourth (then 'Stopped by CTO'). 'Rebase after #m.' instead of the count is
 free once per other merged quick PR #m that merged after this PR's latest report or return (the newest of its last
 return, its creation and its head commit); an older merge or a time that cannot be read counts. A return judges nothing.
-A linked issue counts only from this repository: a closing reference to another one is refused in both can-merge forms,
+`can-merge --self --author <name> --head <sha>` is for playbook-solo, where one agent merges its own work: it refuses a PR
+that is not open, whose head is not <sha>, whose text or any commit (author and committer) is not by <name>, that anyone
+judged, stopped, returned, approved or asked changes on, that links no issue or a playbook-quick issue, and a
+risk:money-path label on the PR or a linked issue. It cannot know that the request named playbook-solo, nor read a "hold"
+in plain words: the agent does.
+A linked issue counts only from this repository: a closing reference to another one is refused in every can-merge form,
 and the quick line counts only in a header GitHub shows as written (every line before the first '## ' heading
 blank or a plain template header line: package_lint.header_problem). `can-remove` allows removal only when nothing would be lost: a clean tree,
 every local commit on GitHub, and the PR merged or stopped (--handover: still open and fully pushed, another agent
-takes the branch; without --pr: the current branch is pushed). Nothing here merges or removes anything.
-Exit 0 = allowed, 1 = refused (reasons printed), 2 = usage. Standard library only.
+takes the branch; without --pr: the current branch is pushed, or its head is already on origin's main, which is asked
+fresh). Nothing here merges or removes anything; work.py merges.
+Exit 0 = allowed, 1 = refused (reasons printed), 2 = a wrong call or a tool that failed (one line with the cause: what gh
+or git said). Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -53,6 +63,8 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
+
+import calls
 
 # the round limit lives with the one linter; an installed copy may prefix every skill directory
 _OWN = Path(__file__).resolve().parents[1]
@@ -329,6 +341,50 @@ def unreviewed_problems(seen: list[dict], pr: dict, head: str, issues: list[dict
     return problems
 
 
+def self_problems(seen: list[dict], pr: dict, head: str, author: str, commits: list[tuple[str, str, str]],
+                  issues: list[dict], refs: list[str] | tuple = ()) -> list[str]:
+    """Why an agent may not merge its own pull request (playbook-solo only). Empty: it is open at the given head, the
+    text and every commit are the author's own, nobody judged, returned or stopped it, and it is no money path. seen:
+    every judgment on the PR from anyone; commits: (sha, author, committer) as the host stores them; issues and refs as
+    in unreviewed_problems."""
+    if not re.fullmatch(r"[0-9a-f]{40}", head or ""):
+        return [f"--head is the head you checked as a 40-character sha, not {head!r}"]
+    if not author.strip():
+        return ["--author is empty: whose work it is cannot be checked"]
+    if pr["state"] != "OPEN":
+        return [f"the PR is {pr['state']}"]
+    if stopped(seen):
+        return ["this PR is stopped"]
+    problems = list(refs)
+    if pr["headRefOid"] != head:
+        problems.append(f"the head is {pr['headRefOid'][:8]}, not the checked head {head[:8]}: check the new head first")
+    if signer(pr.get("body") or "") != author:
+        problems.append(f"the PR's text is signed by {signer(pr.get('body') or '') or 'nobody'!r}, not {author!r}: "
+                        "somebody else's pull request is never merged here")
+    if pr["headRefOid"] not in [sha for sha, _, _ in commits]:
+        problems.append("the host's list of its commits does not hold the head: who wrote them cannot be checked")
+    foreign = [f"{sha[:7]} ({who if who != author else 'committed by ' + by})" for sha, who, by in commits
+               if who != author or by != author]
+    if foreign:
+        problems.append(f"not every commit is by {author!r}: {', '.join(foreign)}")
+    if seen:
+        problems.append(f"this PR carries a judgment ('{seen[0]['verb']}' at {seen[0]['sha'][:8]}): a judged PR is merged by "
+                        "the role its playbook names, never by its author")
+    for review in pr.get("reviews", []):
+        if review.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
+            who = (review.get("author") or {}).get("login") or "somebody"
+            problems.append(f"{who} reviewed it on the host ({review['state']}): a judged PR is not merged by its author")
+    if not issues:
+        problems.append("it links no issue of this repository")
+    for issue in issues:
+        if quick_marked(issue.get("body") or ""):
+            problems.append(f"#{issue.get('number')} says '{QUICK_MARK}': the CTO/CEO merges a quick PR, not its builder")
+    labels = pr.get("labels", []) + [x for issue in issues for x in issue.get("labels", [])]
+    if any(x["name"] == "risk:money-path" for x in labels):
+        problems.append("the PR or a linked issue is labelled risk:money-path: never auto-merged, a person merges it")
+    return problems
+
+
 def describe(past: list[dict], head: str, pr_state: str = "OPEN") -> str:
     used = len(rounds_used(past))
     lines = [f"rounds used: {used} of {MAX_ROUNDS}", f"returns used: {returns_used(past)} of {MAX_RETURNS} (quick)"]
@@ -354,17 +410,19 @@ def describe(past: list[dict], head: str, pr_state: str = "OPEN") -> str:
 
 
 def removal_problems(dirty: str, local_head: str, pr: dict | None, was_stopped: bool, remote_sha: str,
-                     handover: bool = False) -> list[str]:
-    """Why removing the worktree could lose work or end it too early. Empty: safe to remove."""
+                     handover: bool = False, on_main: bool = False) -> list[str]:
+    """Why removing the worktree could lose work or end it too early. Empty: safe to remove. on_main: the local head is
+    a commit of origin's main and nothing is half done, so every commit is there already, pushed branch or not."""
     problems = []
     if dirty.strip():
         problems.append("the worktree has uncommitted or untracked files: commit and push them (or delete what is "
                         "really junk):\n" + dirty.rstrip())
     if pr is None:
-        if remote_sha != local_head:
-            problems.append("the branch is not fully pushed: origin does not have the local head")
+        if remote_sha != local_head and not on_main:
+            problems.append("the branch is not fully pushed: origin does not have the local head, and it is not on "
+                            "origin's main")
         return problems
-    if pr["headRefOid"] != local_head:
+    if pr["headRefOid"] != local_head and not (on_main and pr["state"] == "MERGED"):
         problems.append(f"the local head {local_head[:8]} is not the PR's head {pr['headRefOid'][:8]}: push (or fetch)")
     if handover:
         if pr["state"] != "OPEN":
@@ -380,8 +438,7 @@ def removal_problems(dirty: str, local_head: str, pr: dict | None, was_stopped: 
     return problems
 
 
-def run(*args: str, cwd: str | None = None) -> str:
-    return subprocess.run(list(args), capture_output=True, text=True, check=True, cwd=cwd).stdout
+run = calls.run  # raises calls.ToolFailed with what gh or git said
 
 
 def writer_check(repo: str) -> Callable[[str], bool]:
@@ -408,8 +465,7 @@ def asked_check(repo: str, pr: dict) -> Asked:
             try:
                 allowed, text = asked_text(number, pr, repo, owner_check(repo), rules())
                 seen[number] = (text, "") if allowed else (None, text)
-            except (SystemExit, OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError,
-                    AttributeError) as error:
+            except (calls.CallError, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
                 seen[number] = (None, f"#{number} could not be read ({error})")
         return seen[number]
 
@@ -455,7 +511,7 @@ def merged_quick(repo: str) -> Callable[[int], datetime | None]:
             other = json.loads(run("gh", "pr", "view", str(number), "--repo", repo, "--json",
                                    "state,mergedAt,body,closingIssuesReferences"))
             issues, problems = linked_issues(other, repo)
-        except (subprocess.CalledProcessError, ValueError, KeyError, TypeError, AttributeError):
+        except (calls.CallError, ValueError, KeyError, TypeError, AttributeError):
             return None
         if other.get("state") != "MERGED" or problems or not issues or not all(quick_marked(x["body"]) for x in issues):
             return None
@@ -471,6 +527,44 @@ def worktree_facts(path: str, branch: str | None) -> tuple[str, str, str]:
     branch = branch or run("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=path).strip()
     remote = run("git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}", cwd=path).split()
     return dirty, head, remote[0] if remote else ""
+
+
+def head_on_main(path: str, head: str) -> bool:
+    """Whether the worktree's head is a commit of origin's main, asked fresh. False when that cannot be told, and
+    while a rebase, merge, cherry-pick, revert or bisect is half done: its commits hang on no head yet."""
+    for name in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"):
+        if Path(path, run("git", "rev-parse", "--git-path", name, cwd=path).strip()).exists():
+            return False
+    if calls.tool("git", "fetch", "--quiet", "origin", "refs/heads/main", cwd=path).returncode:
+        return False
+    return calls.tool("git", "merge-base", "--is-ancestor", head, "FETCH_HEAD", cwd=path).returncode == 0
+
+
+def host_commits(number: int, repo: str) -> list[tuple[str, str, str]]:
+    """(sha, author, committer) of each commit of the pull request, as the host stores them."""
+    pages = calls.gh_json("api", f"repos/{repo}/pulls/{number}/commits?per_page=100", "--paginate", "--slurp")
+    return [(c["sha"], c["commit"]["author"]["name"], c["commit"]["committer"]["name"]) for page in pages for c in page]
+
+
+def merge_answer(number: int, repo: str, form: str = "reviewed", head: str = "", author: str = "") -> tuple[list[str], str, dict]:
+    """can-merge: (why not, what allows it, the pull request as read). form: reviewed, unreviewed or self."""
+    pr, past = read_pr(number, repo)
+    issues, refs = linked_issues(pr, repo)
+    if form == "unreviewed":
+        return (unreviewed_problems(anyone(entries_of(pr), number), pr, head, issues, refs),
+                "the unreviewed merge is allowed (playbook-quick): nobody judged this head", pr)
+    if form == "self":
+        return (self_problems(anyone(entries_of(pr), number), pr, head, author, host_commits(number, repo), issues, refs),
+                f"the self-merge is allowed (playbook-solo): every commit is by {author}, nobody judged this head", pr)
+    labels = [x for issue in issues for x in issue["labels"]]
+    pr = {**pr, "labels": pr.get("labels", []) + labels}
+    problems = refs + merge_problems(past, pr, asked_check(repo, pr))
+    ok = "the review allows the merge"
+    if not problems:
+        own = [sha[:7] for sha, who in authors(pr) if who.lower() == signer(past[-1]["body"]).lower()]
+        if own:
+            ok += f"; pushed by the approver and checked by nobody else: {', '.join(own)}"
+    return problems, ok, pr
 
 
 def self_test() -> int:
@@ -708,6 +802,38 @@ def self_test() -> int:
     assert "stopped" in unreviewed_problems(anyone([{"body": back(1), "at": "0"}, {"body": text("Stopped", a), "at": "1"}],
                                                    54), pull(a), a, quick)[0]
 
+    # can-merge --self (solo): only the author's own, unjudged work, at the head it checked, never a money path
+    me = "Solo (Agent)"
+    mine = {**pull(a), "body": f"Closes #7\n\nCreated: {me}\n", "reviews": []}
+    wrote = [(b, me, me), (a, me, me)]
+    solo = [{"number": 7, "labels": [], "body": "Lane: backend\nPriority: low\n\n## Goal\nx\n"}]
+
+    def alone(pr: dict = mine, judged_by: tuple = (), head: str = a, who: str = me, commits: list = wrote,
+              issues: list = solo, refs: tuple = ()) -> str:
+        return " | ".join(self_problems(seen(*judged_by), pr, head, who, commits, issues, refs))
+
+    assert alone() == "", alone()
+    assert "is stopped" in alone(judged_by=(say("Stopped", b),))
+    for verb, number in (("FAIL", 1), ("Changes required", 1), ("FAIL", None), ("PASS", None), ("Accepted", None)):
+        assert "carries a judgment" in alone(judged_by=(say(verb, b, number, who="NONE", login="stranger"),)), verb
+    sent_back = {"body": f"Returned by CTO (X). PR #54 at {b}. Return 1 of 3.", "at": "0"}
+    assert "carries a judgment" in alone(judged_by=(sent_back,)), "a returned PR belongs to quick"
+    for state in ("APPROVED", "CHANGES_REQUESTED"):
+        assert "reviewed it on the host" in alone({**mine, "reviews": [{"state": state, "author": {"login": "x"}}]}), state
+    assert alone({**mine, "reviews": [{"state": "COMMENTED", "author": {"login": "x"}}]}) == ""
+    for commits in ([(b, "Other", me), (a, me, me)], [(b, me, "Human"), (a, me, me)]):
+        assert "not every commit is by" in alone(commits=commits), commits
+    assert "does not hold the head" in alone(commits=[(b, me, me)]) and "does not hold the head" in alone(commits=[])
+    assert "is signed by 'Builder (Developer)'" in alone({**mine, "body": pull(a)["body"]})
+    assert "signed by 'nobody'" in alone({**mine, "body": "Closes #7"})
+    assert "money-path" in alone({**mine, "labels": [{"name": "risk:money-path"}]})
+    assert "money-path" in alone(issues=[{**solo[0], "labels": [{"name": "risk:money-path"}]}])
+    assert "not the checked head" in alone(head=b) and "40-character" in alone(head="abc") and "empty" in alone(who=" ")
+    for state in ("MERGED", "CLOSED"):
+        assert state in alone({**mine, "state": state})
+    assert "links no issue" in alone(issues=[]) and away in alone(refs=(away,))
+    assert "merges a quick PR" in alone(issues=quick)
+
     merged, opened = {"state": "MERGED", "headRefOid": a}, {"state": "OPEN", "headRefOid": a}
     assert removal_problems("", a, merged, False, "") == [], "merged, remote branch already deleted"
     assert removal_problems("", a, opened, True, a) == [], "stopped, branch on origin"
@@ -721,6 +847,11 @@ def self_test() -> int:
     assert "not the PR's head" in removal_problems("", b, opened, False, a, handover=True)[0]
     assert "uncommitted" in removal_problems("?? x\n", a, opened, False, a, handover=True)[0]
     assert "open PR" in removal_problems("", a, merged, False, a, handover=True)[0]
+    assert removal_problems("", a, None, False, "", on_main=True) == [], "on origin's main: nothing to lose"
+    assert removal_problems("", b, merged, False, "", on_main=True) == [], "moved to the new main after the merge"
+    assert "uncommitted" in removal_problems("?? x\n", a, None, False, "", on_main=True)[0]
+    assert "neither merged nor stopped" in " ".join(removal_problems("", a, opened, False, a, on_main=True))
+    assert "push before handing over" in " ".join(removal_problems("", a, opened, False, b, handover=True, on_main=True))
 
     with tempfile.TemporaryDirectory() as tmp:
         origin, work = f"{tmp}/origin.git", f"{tmp}/work"
@@ -738,11 +869,41 @@ def self_test() -> int:
         assert "uncommitted" in removal_problems(*_facts_for_no_pr(work))[0], "untracked file"
         git("add", "."); git("commit", "-qm", "two")
         assert "not fully pushed" in removal_problems(*_facts_for_no_pr(work))[0], "unpushed commit"
+        # a branch that was never pushed: its commits may be on origin's main already
+        remove = lambda: main(["can-remove", "--worktree", work])  # noqa: E731
+        with contextlib.redirect_stdout(io.StringIO()) as heard:
+            git("switch", "-qc", "ord-03/y")
+            assert remove() == 1, "origin has no main to look at"
+            git("push", "-q", "origin", "HEAD:refs/heads/main")
+            assert remove() == 0, heard.getvalue()
+            git("commit", "--allow-empty", "-qm", "three")
+            assert remove() == 1, "one commit beyond main"
+            git("push", "-q", "origin", "HEAD:refs/heads/main"); git("update-ref", "-d", "refs/remotes/origin/main")
+            assert remove() == 0, "main is asked fresh, not read from an old ref"
+            Path(work, "new").write_text("changed\n")
+            assert remove() == 1, "not clean"
+            git("checkout", "-q", "new")
+            # a rebase that is half done stands on main, clean, with a commit that is nowhere else yet
+            git("switch", "-qc", "ord-04/z", "HEAD~1"); git("commit", "--allow-empty", "-qm", "four")
+            subprocess.run(["git", "rebase", "-q", "--keep-empty", "--exec", "false", "ord-03/y"], cwd=work, env=env, capture_output=True)
+            git("reset", "-q", "--hard", "ord-03/y")
+            assert remove() == 1, "a rebase is half done"
+        # a tool that fails and a wrong call: one line with the cause, exit 2
+        for argv, word in ((["can-remove", "--worktree", f"{tmp}/gone"], "no such folder"),
+                           (["can-remove", "--worktree", tmp], "not a git repository"),
+                           (["can-merge", "--pr", "1"], "Right: pr_loop.py can-merge"),
+                           (["can-merge", "--pr", "1", "--repo", "o"], "is not <owner>/<name>"),
+                           (["can-merge", "--pr", "1", "--repo", "o/r", "--self", "--head", a], "--author"),
+                           (["can-merge", "--pr", "1", "--repo", "o/r", "--self", "--unreviewed", "--head", a], "not both"),
+                           (["can-merge", "--pr", "1", "--repo", "o/r", "--head", a], "go together")):
+            done = subprocess.run([sys.executable, __file__, *argv], capture_output=True, text=True)
+            assert done.returncode == 2 and word in done.stderr and done.stderr.count("\n") == 1, (argv, done)
     print("self-test passed: three rounds then pass or stop; only another agent that can push grants a PASS, only with "
           "a security section that passes and outbound paths its issue names, an old "
           "'Accepted by' approves nothing, a failed lookup never hides a refusal; at most 3 counted returns of a quick "
           "PR, a rebase free only after a later merge; an unreviewed merge only of an unjudged PR whose issues, all of "
-          "this repository, say 'Pipeline: quick' in their header, at the given head, never a money path; removal "
+          "this repository, say 'Pipeline: quick' in their header, at the given head, never a money path; a self-merge only of "
+          "the author's own unjudged work; removal "
           "loses nothing")
     return 0
 
@@ -752,58 +913,61 @@ def _facts_for_no_pr(path: str):
     return dirty, head, None, False, remote
 
 
+RIGHT = {"state": "pr_loop.py state --pr <n> --repo <owner>/<repo>",
+         "decide": "pr_loop.py decide --pr <n> --repo <owner>/<repo> --body-file verdict.md",
+         "can-merge": "pr_loop.py can-merge --pr <n> --repo <owner>/<repo> [--unreviewed --head <sha> | --self --author "
+                      "\"<name>\" --head <sha>]",
+         "can-remove": "pr_loop.py can-remove --worktree <path> [--pr <n> --repo <owner>/<repo>] [--handover]"}
+
+
 def main(argv: list[str]) -> int:
     if "--self-test" in argv[:1]:
         return self_test()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = calls.Parser(prog="pr_loop.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="mode", required=True)
-    for mode in ("state", "decide", "can-merge", "can-remove"):
-        p = sub.add_parser(mode)
+    for mode in RIGHT:
+        p = sub.add_parser(mode, call=RIGHT[mode])
         p.add_argument("--pr", type=int, required=mode != "can-remove")
-        p.add_argument("--repo", required=mode != "can-remove")
+        p.add_argument("--repo", type=calls.repo_name, required=mode != "can-remove")
         if mode == "decide":
             p.add_argument("--body-file", required=True)
         if mode == "can-merge":
             p.add_argument("--unreviewed", action="store_true", help="playbook-quick: merge with no judgment")
-            p.add_argument("--head", help="with --unreviewed: the head sha the builder reported")
+            p.add_argument("--self", dest="own", action="store_true", help="playbook-solo: the one agent merges its own work")
+            p.add_argument("--author", help="with --self: your agent name")
+            p.add_argument("--head", help="with --unreviewed: the head sha the builder reported; with --self: the head you checked")
         if mode == "can-remove":
             p.add_argument("--worktree", required=True)
             p.add_argument("--handover", action="store_true", help="the PR stays open; another agent takes the branch")
     args = parser.parse_args(argv)
+    wrong = sub.choices[args.mode].error
     if args.mode == "can-remove":
         if args.pr is not None and not args.repo:
-            parser.error("--pr needs --repo")
+            wrong("--pr needs --repo")
         if args.handover and args.pr is None:
-            parser.error("--handover needs --pr")
+            wrong("--handover needs --pr")
         pr, past = read_pr(args.pr, args.repo) if args.pr is not None else (None, [])
         dirty, head, remote = worktree_facts(args.worktree, pr["headRefName"] if pr else None)
-        problems = removal_problems(dirty, head, pr, stopped(past), remote, args.handover)
+        already = remote != head and (pr is None or pr["state"] == "MERGED") and head_on_main(args.worktree, head)
+        problems = removal_problems(dirty, head, pr, stopped(past), remote, args.handover, already)
         ok = "safe to remove"
+    elif args.mode == "can-merge":
+        if args.unreviewed and args.own:
+            wrong("--unreviewed is playbook-quick's and --self is playbook-solo's, not both")
+        if bool(args.unreviewed or args.own) != bool(args.head):
+            wrong("--unreviewed and --head go together, and so do --self and --head")
+        if args.own != bool(args.author):
+            wrong("--self and --author go together")
+        form = "self" if args.own else "unreviewed" if args.unreviewed else "reviewed"
+        problems, ok, _ = merge_answer(args.pr, args.repo, form, args.head or "", args.author or "")
     else:
-        if args.mode == "can-merge" and bool(args.unreviewed) != bool(args.head):
-            parser.error("--unreviewed and --head go together")
+        body = calls.read_text(args.body_file) if args.mode == "decide" else ""
         pr, past = read_pr(args.pr, args.repo)
         if args.mode == "state":
             print(describe(past, pr["headRefOid"], pr["state"]))
             return 0
-        if args.mode == "decide":
-            body = Path(args.body_file).read_text(encoding="utf-8")
-            problems = check_decision(past, body, args.pr, pr, merged_quick(args.repo), asked_check(args.repo, pr))
-            ok = "decision allowed"
-        elif args.unreviewed:
-            issues, refs = linked_issues(pr, args.repo)
-            problems = unreviewed_problems(anyone(entries_of(pr), args.pr), pr, args.head, issues, refs)
-            ok = "the unreviewed merge is allowed (playbook-quick): nobody judged this head"
-        else:
-            issues, refs = linked_issues(pr, args.repo)
-            labels = [x for issue in issues for x in issue["labels"]]
-            pr = {**pr, "labels": pr.get("labels", []) + labels}
-            problems = refs + merge_problems(past, pr, asked_check(args.repo, pr))
-            ok = "the review allows the merge"
-            if not problems:
-                own = [sha[:7] for sha, who in authors(pr) if who.lower() == signer(past[-1]["body"]).lower()]
-                if own:
-                    ok += f"; pushed by the approver and checked by nobody else: {', '.join(own)}"
+        problems = check_decision(past, body, args.pr, pr, merged_quick(args.repo), asked_check(args.repo, pr))
+        ok = "decision allowed"
     for problem in problems:
         print("REFUSED", problem)
     if not problems:
@@ -812,4 +976,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(calls.finish("pr_loop.py", main, sys.argv[1:]))
