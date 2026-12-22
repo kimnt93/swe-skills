@@ -259,8 +259,8 @@ checks = {
                        "`scripts/design_check.py`", "`scripts/browse_states.py`"],
     "ui-design": ["**One design per request.**", "**Mock data only.**", "**Never merge,**", "agent-browser",
                   "**Every state of every screen,**"],
-    # the tester drives agent-browser by default; production stays with the runner that holds a step for its approval
-    "web-testing": ["**agent-browser is the default:**", "`scripts/record_step.py`", "**`scripts/web_test.py`**",
+    # the runner is the default for a plan and the only way on production: it holds a step for its approval
+    "web-testing": ["**`scripts/web_test.py` is the default:**", "On production it is the only way:", "`scripts/record_step.py`",
                     "holds each step that may change something until the owner approves it"],
     # a phone app: one device per run by its own id, only git's files go to the Mac, no generic remote shell
     "mobile-build": ["**One device per run, by its own id.**", "**Only git's files travel to the Mac:**", "**No generic remote shell.**",
