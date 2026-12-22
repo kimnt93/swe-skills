@@ -6,30 +6,31 @@ Template: `assets/templates/python/errors.py` with `test_errors.py`, copied to `
 ```text
 observability/errors.py               ErrorOptions, setup_errors, otel_trace_ids
 observability/service_logging.py      set_error_hook(hook)  (in the py-code and service-logging templates)
-settings/__init__.py                  sentry_dsn: Secret | None   (SENTRY_DSN or SENTRY_DSN_FILE)
+settings/__init__.py                  sentry_dsn: Secret   (SENTRY_DSN or SENTRY_DSN_FILE; blank = off)
 cli.py                                setup_errors(...) after slog.configure_from_env(); stop() in finally
 ```
 
 ## Wiring
 
-1. Dependency: `"sentry-sdk>=2.20"` in `pyproject.toml` (nothing is sent without a DSN).
+1. Dependency: `"sentry-sdk>=2.20,<3"` in `pyproject.toml` (nothing is sent without a DSN). Release 3 removed options this
+   template sets, so it does not start with it.
 2. Settings:
 
    ```python
    # Sentry/GlitchTip ingest URL: SENTRY_DSN or SENTRY_DSN_FILE; unset turns error reporting off.
-   sentry_dsn: Secret | None = Field(None, validation_alias="SENTRY_DSN")
+   sentry_dsn: Secret = setting("SENTRY_DSN", default=Secret(""))
    ```
 
-   `EnvSettings` already maps `SENTRY_DSN_FILE` to a `SecretStr` field.
+   Keep the type exactly `Secret`: `EnvSettings` reads `SENTRY_DSN_FILE` only for that type. With `Secret | None` a DSN
+   from a mounted secret is ignored without an error.
 3. In the entrypoint, after logging is configured:
 
    ```python
    from .observability.errors import ErrorOptions, setup_errors
 
-   dsn = settings.sentry_dsn.get_secret_value() if settings.sentry_dsn else None
    stop_errors = setup_errors(
        ErrorOptions(
-           dsn=dsn,
+           dsn=settings.sentry_dsn.get_secret_value(),   # blank: reporting is off
            service_name=settings.service_name,
            environment=settings.env_name,
            release=f"{settings.service_name}@{settings.service_version}",

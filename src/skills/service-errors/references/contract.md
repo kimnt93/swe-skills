@@ -20,7 +20,7 @@ text is a conscious per-service choice (`include_exception_text=True` in Python)
 |---|---|---|
 | `SENTRY_DSN` | project DSN `http://<key>@glitchtip.common.@DOMAIN@/<project id>`; blank = off | unset |
 | `SENTRY_DSN_FILE` | file holding the DSN (Swarm secret); read when `SENTRY_DSN` is unset | unset |
-| `ENV_NAME` | the event `environment` (`stg`, `prod`, `local`); same resolution order as the log format | `local` |
+| `ENV_NAME` | the event `environment` (`stg`, `prod`, `local`); read in the [one order](../../api-contract/references/contract.md#env-name) | `local` |
 | `SERVICE_NAME` | tag `service_name` and the release prefix | required by the service |
 | `SERVICE_VERSION` | release suffix: the image tag or digest | `""` |
 | `NODE_NAME` | the event server name | hostname |
