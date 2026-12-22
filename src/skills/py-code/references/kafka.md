@@ -6,8 +6,7 @@ name, and `kafka_client_config()` builds the librdkafka dict.
 
 ## Producer
 
-- `Producer({**settings.kafka_client_config(), "enable.idempotence": True, "acks": "all", "linger.ms": 5,
-  "compression.type": "lz4"})`.
+- `Producer({**settings.kafka_client_config(), "enable.idempotence": True, "acks": "all", "linger.ms": 5, "compression.type": "lz4"})`.
 - confluent-kafka is **synchronous**: poll on a background thread and resolve an `asyncio.Future` from the delivery
   callback (`call_soon_threadsafe`), so that `await publish(...)` returns only when the broker acknowledged. Never
   call `produce` and ignore delivery.
