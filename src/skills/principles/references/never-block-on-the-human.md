@@ -10,7 +10,7 @@ review gate or playbook stop point gets weaker.
   still ends where it ends: a plan builds nothing, an audit files nothing. A staging deploy through the project's normal
   pipeline needs no question, within the project's own deploy rules.
 - **Look it up first.** Search the code, docs, issues and past decisions for a missing detail. What a command can
-  answer, run (the router's prototype playbook).
+  answer, run.
 - **A reversible choice takes the recommended option.** Record it as decided, with its reason, where the work is
   recorded (plan, issue comment, pull request body or report), and continue. It widens no issue, owned-file list or
   accepted plan.
