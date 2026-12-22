@@ -445,7 +445,7 @@ def merge(args: argparse.Namespace) -> int:
 
 
 def delegate(args: argparse.Namespace) -> int:
-    lint, worker, gates = sibling("bot-orchestration", "message_lint"), sibling("delegate", "delegate"), Gates()
+    lint, worker, gates = sibling("bot-orchestration", "message_lint"), sibling("bot-orchestration", "delegate"), Gates()
     brief = calls.read_text(args.brief, "--brief")
     if args.repo:
         say("NOTE --repo picks no worktree here: --repo-selector does")

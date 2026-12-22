@@ -1177,7 +1177,7 @@ if bad:
 PY
 pass "the stack as written: only Orca starts agents, no model named, real commands, docs links resolve, three layers described"
 rule=principles/references/never-block-on-the-human.md
-for skill in router architect delegate bot-orchestration developer reviewer write-issue src/skills/playbook-*; do
+for skill in router architect bot-orchestration developer reviewer write-issue src/skills/playbook-*; do
   skill=${skill##*/}
   grep -qF "](../$rule)" "src/skills/$skill/SKILL.md" || fail "$skill does not link the rule for asking ($rule)"
 done
@@ -1192,7 +1192,7 @@ python3 - "$skills" <<'PY' || fail "process texts"
 import re, sys
 from pathlib import Path
 skills = Path(sys.argv[1]); bad = []
-names = """router bot-orchestration developer reviewer verifier docs-sync project delegate write-issue write-comment
+names = """router bot-orchestration developer reviewer verifier docs-sync project write-issue write-comment
            work-package github changelog build-slot web-testing api-cli-testing mobile-testing mobile-build mobile-code
            ui-design mock-data design-handoff""".split()
 names += sorted(p.name for p in skills.glob("playbook-*"))
@@ -1232,12 +1232,15 @@ if not lacks_folder("# Skill", "python3 <github skill>/scripts/pr_lint.py") or l
     bad.append("the check of the sentences about <name skill> folders and the work command does not work")
 # a skill that was merged into another, or a page of the router that went, is named nowhere any more, and its folder is gone (`ORCA skills get orca-cli` is Orca's)
 gone = "manager planner intake integrator ci-fixer documenter orca-cli".split()
+# `delegate` is a job of the work command and a kind of message too, so only the ways to reach a skill of that name count
+moved = r"[/:]delegate/(?:SKILL\.md|scripts|references|examples)|<delegate skill>|(?:/swe|@PLUGIN@):delegate\b|(?:run_skill_script|sibling)\(\"delegate\""
 methods = "autonomous-run babysit figure-it-out hillclimb multi-phase opening-a-pr pause-safely perf-issue session-pickup".split()
-named = re.compile(r"`(?:@PLUGIN@:)?(?:%s)`|<(?:%s) skill>|/(?:%s)/(?:SKILL\.md|scripts|references)|\b(?:%s)\b"
-                   % (("|".join(gone),) * 3 + ("|".join(methods),)))
-if not all(named.search(x) for x in ("the `ci-fixer` skill", "python3 <planner skill>/x.py", "[x](../integrator/SKILL.md)", "`pr_lint.py`, babysit")):
+named = re.compile(r"`(?:@PLUGIN@:)?(?:%s)`|<(?:%s) skill>|/(?:%s)/(?:SKILL\.md|scripts|references)|\b(?:%s)\b|%s"
+                   % (("|".join(gone),) * 3 + ("|".join(methods), moved)))
+if not all(named.search(x) for x in ("the `ci-fixer` skill", "python3 <planner skill>/x.py", "[x](../integrator/SKILL.md)", "`pr_lint.py`, babysit",
+                                      "[x](../delegate/SKILL.md)", "/swe:delegate fix it", 'sibling("delegate", "delegate")')):
     bad.append("the check of removed skills does not work")
-bad += [f"src/skills/{x}: removed, still there" for x in gone if (skills / x).exists()]
+bad += [f"src/skills/{x}: removed, still there" for x in [*gone, "delegate"] if (skills / x / "SKILL.md").exists()]
 root = skills.parents[1]
 for doc in sorted([*(root / "src").rglob("*"), *(root / "docs").rglob("*.md"), *(root / "cli").rglob("*"), root / "README.md", root / "AGENTS.md", root / "STACK.md"]):
     if doc.is_file() and doc.suffix in ("", ".md", ".py", ".sh", ".json"):
