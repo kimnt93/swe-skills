@@ -2,12 +2,13 @@
 
 ## Review a PR
 
-1. Check out the head and record its SHA: `gh pr checkout <n> && git rev-parse HEAD`.
-2. Run `make verify` yourself, then the **interrogate** skill on `git diff origin/main...HEAD`. Every review also gets
-   the [security and outbound-data check](../../reviewer/SKILL.md#security-and-outbound-data).
-3. Check the submit rules (`pr_lint.py pr <n>`) and the architecture (`make verify` runs `archcheck` /
+1. Follow the [reviewer](../../reviewer/SKILL.md) skill: first check that the PR's code
+   [is safe to run](../../reviewer/SKILL.md#before-you-run-anything-from-it), then work in a clean checkout of the head
+   SHA. The depth follows the work; the
+   [security and outbound-data check](../../reviewer/SKILL.md#security-and-outbound-data) is part of every review.
+2. Check the submit rules (`pr_lint.py pr <n>`) and the architecture (`make verify` runs `archcheck` /
    `lint-imports`).
-4. Verdict, in a body file in the format of the `write-comment` skill: the first line `Verdict: PASS at <sha>` or
+3. Verdict, in a body file in the format of the `write-comment` skill: the first line `Verdict: PASS at <sha>` or
    `Verdict: FAIL at <sha>`, the findings (command, output, expected) or what was verified, and the `## Security`
    section, without which no verdict passes the linter. The body ends with `Created: <agent name>`.
 

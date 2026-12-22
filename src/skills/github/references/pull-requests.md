@@ -3,8 +3,8 @@
 ## Open
 
 Every pull request has **one** body format, whatever its branch:
-[pr.template.md](../../work-package/assets/pr.template.md). Copy it to a file (`pr.md`), replace every `<...>` and sign
-it `Created: <author>`. No "Generated with" or other tool footer: remove it if your harness adds one. To change the
+[pr.template.md](../../work-package/assets/pr.template.md). Copy it to a file outside the worktree (`pr.md` below; an untracked
+file there makes `can-remove` refuse), replace every `<...>` and sign it `Created: <author>`. No "Generated with" or other tool footer: remove it if your harness adds one. To change the
 style, edit the template ([templates](../../write-issue/references/templates.md)); the linters read it.
 
 ```bash

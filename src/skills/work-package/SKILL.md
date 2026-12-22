@@ -24,6 +24,9 @@ package issue "API-03: title" ─► branch api-03/<slug> ─► commits "feat(a
 | branch, commits, PR title and body, the evidence block | [pull-request](references/pull-request.md) |
 | copy-ready PR body; the machine catalog | [PR template](assets/pr.template.md), [catalog.json](assets/catalog.json) |
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## Rules that always apply
 
 1. **One ID per package**: `<AREA>-<NN>`, with one optional letter for a planned child (`API-04a`). The ID appears in the

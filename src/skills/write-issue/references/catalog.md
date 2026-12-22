@@ -95,7 +95,7 @@ The part of the product (`bots`, `mobile`, `ci`, ...). Each project has its own;
 | `status` | whoever holds the work | `Status: started\|blocked\|done` |
 | `verdict` | reviewer, on the PR, with its `## Security` section | `Verdict: PASS\|FAIL at <40-character sha>`; a FAIL in a fix loop adds `. Round K of 3.` |
 | `fix` | author, on the PR | `Fixed in <sha>:` |
-| `merge` | whoever the playbook names to merge, on the PR | `Merged by <who> at <sha> after PASS.`, `after checks.` (quick) or `after acceptance.` |
+| `merge` | whoever the playbook names to merge, on the PR | `Merged by <who> at <sha> after PASS.`, `after checks.` (quick); `after acceptance.` is from an older run |
 | `close` | the owner of the issue | `Closed: <outcome>` or `Replaced by #N` |
 | `reply` | anyone answering a question | the answer |
 
