@@ -8,7 +8,8 @@
 It runs `orca orchestration worker-start` and nothing else. There is no option to pick a harness, a model or an
 effort: they come from the table (bot-orchestration/scripts/agent_table.py), and a missing table or row stops. The
 row is --row or the brief's 'Row:' line; when the brief names both, or has a 'Run on:' line, they must agree with
-the table. Exit 0 = started (or the dry run), 1 = stopped, 2 = usage.
+the table. A playbook's agent brief is linted first by `work.py delegate` (the github skill), which then calls this
+script. Exit 0 = started (or the dry run), 1 = stopped, 2 = usage, or a brief that cannot be read.
 """
 
 from __future__ import annotations
@@ -101,7 +102,7 @@ def command(orca: str, spec: str, found: dict[str, str], args: argparse.Namespac
 
 def parser() -> argparse.ArgumentParser:
     out = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    out.add_argument("--brief", help="the brief file Orca gives the worker")
+    out.add_argument("--brief", "--body-file", help="the brief file Orca gives the worker")
     out.add_argument("--row", help=" | ".join(TABLE.ROWS) + " (default: the brief's 'Row:' line)")
     out.add_argument("--table", help="the team's agent table (default: see agent_table.py)")
     out.add_argument("--worktree", default="new-child", help="current, new-child, new-top-level or a selector")
@@ -118,11 +119,17 @@ def run(argv: list[str], resolve=orca_command, call=subprocess.run) -> int:
     if not args.brief:
         print("usage: delegate.py --brief FILE [--row ROW] (see --help)", file=sys.stderr)
         return 2
+    brief = Path(args.brief)
     try:
-        brief = Path(args.brief)
-        if not brief.is_file() or not brief.read_text(encoding="utf-8").strip():
-            raise TABLE.Stop(f"no brief at {brief}: write the brief to a file first")
-        found = pick(brief.read_text(encoding="utf-8"), args.row, args.table)
+        text = brief.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        why = error.strerror if isinstance(error, OSError) else "it is not UTF-8 text"
+        print(f"delegate.py: --brief {brief}: {why}. Nothing was started.", file=sys.stderr)
+        return 2
+    try:
+        if not text.strip():
+            raise TABLE.Stop(f"the brief {brief} is empty: write it first")
+        found = pick(text, args.row, args.table)
         cmd = command(resolve(), str(brief), found, args)
     except TABLE.Stop as stop:
         print(f"STOP: {stop}. Nothing was started.", file=sys.stderr)
@@ -193,6 +200,7 @@ def self_test() -> int:
         table.unlink()
         assert go("Row: medium\nbuild it\n") == 1 and len(started) == count, "no table, no worker"
         assert run([], shim, call) == 2
+        assert run(["--brief", str(Path(folder, "gone.md"))], shim, call) == 2 and len(started) == count, "no brief"
         for flag in ("--model", "--agent", "--effort"):
             try:
                 parser().parse_args([flag, "x"])
