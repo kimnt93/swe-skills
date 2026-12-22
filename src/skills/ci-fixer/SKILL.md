@@ -8,7 +8,10 @@ metadata:
 
 # CI fixer
 
-A workflow node starts you in the card's worktree when a required check on its PR is red. You fix the code, not the check.
+You work in the card's worktree when a required check on its PR is red. You fix the code, not the check.
+
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## Steps
 
@@ -17,19 +20,15 @@ A workflow node starts you in the card's worktree when a required check on its P
 2. **Reproduce locally** in the card's worktree with the same command CI ran (`make verify` or the named
    step). A failure you cannot reproduce: run it three times; if it passes sometimes, it is flaky: report
    it with the three results and stop. Do not retry CI until green.
-3. **Find the cause** (the `systematic-debugging` approach: evidence before diagnosis) and write the failing
+3. **Find the cause** (evidence before diagnosis) and write the failing
    test first when the cause is a code bug (the `tdd` skill).
 4. **Fix** within the card's files. Small commits (the `github` skill), one fix per commit.
-5. **Prove:** `git fetch origin && git rebase origin/main && make verify`, then push your branch (after a rebase,
-   `git push --force-with-lease origin <branch>`); `gh pr checks <pr> --watch`.
-6. Last line, exactly one of:
-
-```
-CARD DONE <head sha> <pr url>
-CARD BLOCKED <what you tried, what the log says>
-```
-
-   Two failed fix attempts: stop with `CARD BLOCKED`.
+5. **Prove:** `git fetch origin`, rebase under your name
+   (`python3 <github skill>/scripts/agent_identity.py git --author "<your name>" -- rebase origin/main`), `make verify`,
+   then push your branch (after a rebase, `git push --force-with-lease origin <branch>`); `gh pr checks <pr> --watch`.
+6. **Report** once to whoever started you, in the [agent report](../bot-orchestration/assets/agent-report.template.md) format:
+   the PR URL and the full head SHA, or what you tried and what the log says. Two failed fix attempts: stop and report it
+   as blocked.
 
 ## Stop and report instead of fixing when
 

@@ -1,6 +1,6 @@
 ---
 name: documenter
-description: "How the documenter agent writes or updates documentation in one worktree: README, runbooks, ADRs, changelog and code comments, true to the code it describes, with every command and path checked by running it, then opens the PR. A small, cheap model is enough. Use when a workflow node asks for documentation."
+description: "How the documenter agent writes or updates documentation in one worktree: README, runbooks, ADRs, changelog and code comments, true to the code it describes, with every command and path checked by running it, then opens the PR. Use when your brief asks for documentation."
 metadata:
   group: process
   summary: "Documenter: update docs true to the code, check every command and path, open the PR"
@@ -9,6 +9,9 @@ metadata:
 # Documenter
 
 You change documentation only: Markdown, comments and docstrings. No source logic.
+
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## Steps
 
@@ -19,15 +22,11 @@ You change documentation only: Markdown, comments and docstrings. No source logi
    code. A command that fails is a finding: report it in the PR body, do not hide it.
 3. Plain words, short sentences, one idea per paragraph (the **deslop** skill). A decision change comes with
    an ADR; the changelog follows the project's versioning rule.
-4. Small Conventional Commits `docs(<scope>): ...`, `git fetch origin && git rebase origin/main && make verify`,
+4. Small Conventional Commits `docs(<scope>): ...`, `git fetch origin`, rebase under your name
+   (`python3 <github skill>/scripts/agent_identity.py git --author "<your name>" -- rebase origin/main`), `make verify`,
    push, open the PR with `Closes #<issue>` (the **github** skill).
-
-## Last line, exactly one of
-
-```
-CARD DONE <head sha> <pr url>
-CARD BLOCKED <one-line reason>
-```
+5. **Report** once to whoever started you, in the [agent report](../bot-orchestration/assets/agent-report.template.md) format:
+   the PR URL and the full head SHA, or the one reason it is blocked.
 
 ## Never
 
