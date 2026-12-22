@@ -12,7 +12,7 @@ them. `make publish` refuses a version without an entry.
 - Harness, model and reasoning effort come only from your team's **agent table**. There is no default: fill it with
   `swe-cli agents init` before an agent starts.
 - `formal-verify` is replaced by `logic-proof`.
-- **56 skills instead of 68.** Twelve are part of a neighbour now. Where your own instructions name one, name the other:
+- **57 skills instead of 68.** Eleven are part of a neighbour now. Where your own instructions name one, name the other:
 
   | Gone | Its job is in |
   |---|---|
@@ -20,12 +20,12 @@ them. `make publish` refuses a version without an entry.
   | `integrator`, `ci-fixer` | `developer` |
   | `documenter` | `docs-sync` |
   | `manager` | `swe`, the entry point |
-  | `delegate` | `bot-orchestration`; the command is `swe-work delegate` |
   | `verifier`, `verify-maintain` | `verify-create` |
   | `why` | `how` |
   | `reflect` | `correct` |
   | `orca-cli` | Orca's own guide: `ORCA skills get orca-cli` |
 
+- A service that sets only `DEPLOYMENT_ENVIRONMENT` must set `ENV_NAME`. Its logs now honour `RUN_ENV`.
 - `install.sh` is gone: an agent installs, updates and removes the skills from [INSTALL.md](INSTALL.md).
 - A developer delivers the whole issue in one pull request, with unit **and** functional tests. A tester works only when
   a request asks for testing.
@@ -60,7 +60,8 @@ them. `make publish` refuses a version without an entry.
 Finding and reading a skill:
 
 - A description begins with the words of a request and is at most 220 characters, so that a harness which cuts it still
-  shows when to open the skill.
+  shows when to open the skill. `api-cli-testing` and `delegate` keep their longer one: measured, agents find them more
+  often with it.
 - The skills say each rule once, and leave out what their template, a linter or a tool's own guide says. `principles` is one
   page with three house rules of their own, and 17 general pages of the entry skill are gone.
 - A command in a skill says which folder `<name skill>` is.
@@ -77,6 +78,18 @@ Working with issues and pull requests:
 - `pr_loop.py can-remove` lets go of a clean worktree whose commits are on `main`, though its branch was never pushed.
 - The role skills no longer ask for report lines, plan files or a project change log that nothing reads, and the playbooks
   name only Orca commands and guides that exist.
+
+Services, data and frontends:
+
+- The frontend templates use Vite 8.3.8 and Next.js 16.4.5.
+- The templates with a Rust core for Python use pyo3 0.29, numpy 0.29, pyo3-polars 0.28 and polars 0.55.2. The GORM,
+  SQLAlchemy and Expo templates pass their checks at today's versions.
+- Python error reporting stays below version 3 of `sentry-sdk` and reads a DSN that is mounted as a file. The logging
+  library is pinned to a commit, and `pycodestyle` is gone.
+- The Dagster template has a `make validate` that works.
+- Vite, Dagster and Pathway images run also when they were built on a machine with a strict umask.
+- The security scan finds a rate limiter that a change removes.
+- The method skills (`how`, `interrogate` and the like) do the work themselves and start agents only when you ask for it.
 
 Testing, mobile and design:
 
