@@ -61,8 +61,3 @@ the operation. High-throughput feeds: do not span every message; propagate heade
 - `WithEndpointURL` uses the URL as given: the template appends `/v1/traces` to the base endpoint.
 
 Source: [Go instrumentation](https://opentelemetry.io/docs/languages/go/instrumentation/).
-
-## Example usage
-
-- “Add tracing to this Fiber service so it shows in the service graph.”
-- “Propagate trace context through this confluent-kafka producer and consumer.”

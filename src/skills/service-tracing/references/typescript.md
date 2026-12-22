@@ -1,7 +1,7 @@
 # TypeScript / JavaScript (Node)
 
-Template: `assets/templates/typescript/serviceTracing.ts`. Tests and demo: `smoke.ts` (`npx tsx smoke.ts`).
-Tested on 2026-12-22 with Node 26, `@opentelemetry/sdk-trace-node` / `sdk-trace-base` 2.12, `exporter-trace-otlp-proto` 0.223
+Template: `assets/templates/typescript/serviceTracing.ts`. Tests and demo: `smoke.ts` (`npx tsx smoke.ts`). Tested on
+2026-12-22 with Node 26, `@opentelemetry/sdk-trace-node` / `sdk-trace-base` 2.12, `exporter-trace-otlp-proto` 0.223
 (`tsc --noEmit` clean). Browser tracing has different transport/CORS needs and must never receive the collector token.
 
 Copy the seven `@opentelemetry/*` lines of `dependencies` in `assets/templates/typescript/package.json`, with their
@@ -41,7 +41,3 @@ and Kafka modules, so monkey-patching attaches: `node --import ./dist/tracing-st
 - The OTLP/HTTP proto exporter streams the body (`Transfer-Encoding: chunked`): a test receiver must read chunked bodies.
 
 Source: [JavaScript instrumentation](https://opentelemetry.io/docs/languages/js/instrumentation/).
-
-## Example usage
-
-- “Trace this Fastify service so its outgoing calls and Kafka messages show in the graph.”

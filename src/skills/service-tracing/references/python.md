@@ -51,8 +51,3 @@ and never touch private SDK state. Prefork servers (gunicorn/uvicorn workers, Ce
 - Unsampled parents are honoured (parent-based): no span is exported but IDs stay valid.
 
 Source: [Python instrumentation](https://opentelemetry.io/docs/languages/python/instrumentation/).
-
-## Example usage
-
-- “Trace this Litestar service and its Celery workers into the service graph.”
-- “Add peer spans for the ClickHouse and Postgres calls in this pipeline.”

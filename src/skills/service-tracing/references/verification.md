@@ -9,8 +9,8 @@ not just calls to setup. Isolate context/instrumentation without changing privat
 service graph from the spans it receives, the same CLIENT→SERVER / PRODUCER→CONSUMER pairs a backend uses:
 
 ```bash
-python3 scripts/otlp_trace_check.py --map docs/dependency-map.md --wait 90        # rows are the expectations
-python3 scripts/otlp_trace_check.py --expect web>api --expect api>postgres --service web --wait 60
+python3 <this skill>/scripts/otlp_trace_check.py --map docs/dependency-map.md --wait 90        # rows are the expectations
+python3 <this skill>/scripts/otlp_trace_check.py --expect web>api --expect api>postgres --service web --wait 60
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 <start the services>, then send one request
 ```
 
@@ -65,10 +65,3 @@ service spans and compare logs. Account for sampling, retention and ingestion de
 
 Report changed boundaries, edges verified and missing, checks passed and any untested collector/backend
 path. Do not claim end-to-end tracing from successful SDK initialization or metrics export.
-
-## Example usage
-
-- “Verify every service edge appears in one trace and in the service graph.”
-- “Verify an outgoing call is a child of the incoming server span.”
-- “Test task cleanup and log correlation during concurrent processing.”
-- “Diagnose why local spans exist but the collector receives no traces.”
