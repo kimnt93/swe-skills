@@ -1209,17 +1209,19 @@ said = "`<github skill>` is the folder `github` beside this one, or `<prefix>-gi
 if not lacks_folder("# Skill", "python3 <github skill>/scripts/pr_lint.py") or lacks_folder(said, "<github skill>/x") \
         or not lacks_fallback("# Skill", "@PLUGIN@-work merge <pr>") or lacks_fallback("`@PLUGIN@-work` not found?", "@PLUGIN@-work merge <pr>"):
     bad.append("the check of the sentences about <name skill> folders and the work command does not work")
-# a skill that was merged into another is named nowhere any more, and its folder is gone (`ORCA skills get orca-cli` is Orca's)
+# a skill that was merged into another, or a page of the router that went, is named nowhere any more, and its folder is gone (`ORCA skills get orca-cli` is Orca's)
 gone = "manager planner intake integrator ci-fixer documenter orca-cli".split()
-named = re.compile(r"`(?:@PLUGIN@:)?(?:%s)`|<(?:%s) skill>|/(?:%s)/(?:SKILL\.md|scripts|references)" % (("|".join(gone),) * 3))
-if not all(named.search(x) for x in ("the `ci-fixer` skill", "python3 <planner skill>/x.py", "[x](../integrator/SKILL.md)")):
+methods = "autonomous-run babysit figure-it-out hillclimb multi-phase opening-a-pr pause-safely perf-issue session-pickup".split()
+named = re.compile(r"`(?:@PLUGIN@:)?(?:%s)`|<(?:%s) skill>|/(?:%s)/(?:SKILL\.md|scripts|references)|\b(?:%s)\b"
+                   % (("|".join(gone),) * 3 + ("|".join(methods),)))
+if not all(named.search(x) for x in ("the `ci-fixer` skill", "python3 <planner skill>/x.py", "[x](../integrator/SKILL.md)", "`pr_lint.py`, babysit")):
     bad.append("the check of removed skills does not work")
 bad += [f"src/skills/{x}: removed, still there" for x in gone if (skills / x).exists()]
 root = skills.parents[1]
 for doc in sorted([*(root / "src").rglob("*"), *(root / "docs").rglob("*.md"), *(root / "cli").rglob("*"), root / "README.md", root / "AGENTS.md", root / "STACK.md"]):
     if doc.is_file() and doc.suffix in ("", ".md", ".py", ".sh", ".json"):
         hits = sorted({x.group(0) for x in named.finditer(doc.read_text(encoding="utf-8", errors="ignore"))})
-        bad += [f"{doc.relative_to(root)}: names {x}, a skill that is gone" for x in hits]
+        bad += [f"{doc.relative_to(root)}: names {x}, a skill or page that is gone" for x in hits]
 for name in names:
     pages = {p: p.read_text(encoding="utf-8") for p in sorted((skills / name).rglob("*.md"))}
     if lacks_folder(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
