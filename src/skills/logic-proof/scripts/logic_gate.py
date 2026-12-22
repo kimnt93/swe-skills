@@ -551,7 +551,10 @@ class Done:
         return self.code is None
 
     def tail(self) -> str:
+        """The line that says why it failed: the last one, but cargo ends with its own command line, so there the first error."""
         lines = [x.strip() for x in self.out.splitlines() if x.strip()]
+        if any(x.startswith("error: could not compile") for x in lines):
+            lines = [x for x in lines if re.match(r"(\S+: )?error(\[E\d+\])?: (?!could not compile)", x)][:1] or lines
         return short(lines[-1]) if lines else "it printed nothing"
 
 
@@ -1900,6 +1903,12 @@ def self_test() -> int:
             ("pytest", "PASSED tests/t.py::pay_r1", "FAILED tests/t.py::pay_r1 - x", "SKIPPED [1] tests/t.py:3: pay_r1")):
         if [test_state(x, style, "pay_r1") for x in (good, bad, f"{good}\n{bad}", other)] != [HOLDS, BROKEN, BROKEN, UNFINISHED]:
             failures.append(f"results of {style} are misread")
+    cargo = "\n\nCaused by:\n  process didn't exit successfully: `wrapper rustc --crate-name x`"
+    for text, reason in (("error[E0425]: no `x`\n --> a.rs:1\nerror: could not compile `x` (lib)", "error[E0425]: no `x`"),
+                         (f"wrapper: error: no socket\nerror: could not compile `x` (lib){cargo}", "wrapper: error: no socket"),
+                         ("Traceback\n  File x\nNameError: mim", "NameError: mim")):
+        if Done(1, text).tail() != reason:
+            failures.append(f"the reason of a failure is misread: {Done(1, text).tail()}, wanted {reason}")
     if failures:
         print("\n".join(failures))
         return 1
