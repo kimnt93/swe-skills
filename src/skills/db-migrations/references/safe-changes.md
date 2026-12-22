@@ -49,7 +49,8 @@ DROP INDEX CONCURRENTLY IF EXISTS orders_status_idx;
 ```
 
 A failed `CONCURRENTLY` build leaves an `INVALID` index: drop it and re-run (`IF NOT EXISTS` alone would keep the
-invalid one). `scripts/check_migrations.py` rejects a plain `CREATE INDEX` on a table the file did not create.
+invalid one). `<this skill>/scripts/check_migrations.py` rejects a plain `CREATE INDEX` on a table the file did not
+create.
 
 ## Backfill in batches
 
@@ -84,4 +85,5 @@ SELECT 1;
 - [ ] No long lock: indexes concurrent, constraints `NOT VALID` then validated, backfill batched.
 - [ ] Down works, or the step says `-- irreversible: reason`; a drop says `-- destructive: reason`.
 - [ ] The model, SQL constants, port and tests changed in the same pull request.
-- [ ] `python3 scripts/check_migrations.py schemas` is clean, and `up`, `down`, `up` ran on a disposable PostgreSQL.
+- [ ] `python3 <this skill>/scripts/check_migrations.py schemas` is clean, and `up`, `down`, `up` ran on a disposable
+  PostgreSQL.

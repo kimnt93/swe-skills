@@ -1309,9 +1309,23 @@ for name in names:
         for number, line in enumerate(text.splitlines(), 1):
             bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line, name)]
 # the stack and method skills that use such a folder say the same sentence; the two adversarial skills leave the model to the table
-for home in [skills / x for x in "go-code logic-proof replay-test security-review service-logging".split()]:
-    if lacks_folder((home / "SKILL.md").read_text(encoding="utf-8"), "\n".join(p.read_text(encoding="utf-8") for p in home.rglob("*.md"))):
+stack = """go-code py-code rust-code ts-code api-contract db-migrations db-orm data-dagster data-pathway deployment-setup service-logging
+           service-tracing service-errors principles architect tdd deslop how blast-radius interrogate correct ketchup verify-create
+           security-review replay-test logic-proof""".split()
+def bare_script(line, own):  # an agent stands in the project: a plain scripts/ path is the project's folder there, not the skill's
+    return any(name in own for name in re.findall(r"(?<![\w>/.])(?:\.\./)*scripts/([\w-]+\.py)", line))
+if not bare_script("python3 scripts/a.py x", {"a.py"}) or not bare_script("`../scripts/a.py`", {"a.py"}) or bare_script("python3 <this skill>/scripts/a.py", {"a.py"}):
+    bad.append("the check of plain scripts/ paths does not work")
+for home in [skills / x for x in stack]:
+    pages = {p: p.read_text(encoding="utf-8") for p in sorted(home.rglob("*.md"))}
+    if re.search(r"<(this|[a-z-]+) skill>", "\n".join(pages.values())) and "`<this skill>` is the folder of this `SKILL.md`" not in pages[home / "SKILL.md"]:
+        bad.append(f"{home.name}: uses <this skill> but SKILL.md does not say which folder it is")
+    others = set(re.findall(r"<([a-z-]+) skill>", "\n".join(pages.values()))) - {"this"}
+    if others and lacks_folder(pages[home / "SKILL.md"], "\n".join(pages.values())):
         bad.append(f"{home.name}: uses a <name skill> folder but SKILL.md does not say which folder it is")
+    own = {p.name for p in (home / "scripts").glob("*.py")}
+    bad += [f"{p.relative_to(skills)}:{n}: a script of the skill by a plain path: write <this skill>/scripts/"
+            for p, text in pages.items() for n, line in enumerate(text.splitlines(), 1) if bare_script(line, own)]
 for name in ("interrogate", "blast-radius"):
     if "model family" in (skills / name / "SKILL.md").read_text(encoding="utf-8"):
         bad.append(f"{name}: only the agent table picks the model")

@@ -28,7 +28,7 @@ healthy, and how it is configured.
 }
 ```
 
-`scripts/probe_api.py` checks it against [assets/healthz.schema.json](../assets/healthz.schema.json).
+`<this skill>/scripts/probe_api.py` checks it against [assets/healthz.schema.json](../assets/healthz.schema.json).
 
 ## Fields
 

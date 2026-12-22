@@ -51,7 +51,7 @@ Calling it:
 curl -s https://orders-api.stg.@DOMAIN@/internal \
   -H "x-internal-service-token: $INTERNAL_SERVICE_TOKEN" \
   -H "x-user-id: u-7" -H "x-username: linh"
-python3 scripts/probe_api.py https://orders-api.stg.@DOMAIN@ --token "$INTERNAL_SERVICE_TOKEN"
+python3 <this skill>/scripts/probe_api.py https://orders-api.stg.@DOMAIN@ --token "$INTERNAL_SERVICE_TOKEN"
 ```
 
 ## Implementations

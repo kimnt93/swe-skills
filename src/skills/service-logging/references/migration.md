@@ -35,7 +35,7 @@ that break one shared query or parser. Typical differences to look for:
 
 1. `SERVICE_NAME`, `DEVELOPMENT_ENVIRONMENT`/`ENV_NAME`/`RUN_ENV` and `NODE_NAME` come from the
    environment (Swarm: `NODE_NAME: "{{.Node.Hostname}}"`); `SERVICE_NAME` equals the metrics `service.name`.
-2. Run the service and pipe its output through `scripts/logcheck.py --service ... --env ... --node ...`.
+2. Run the service and pipe its output through `<this skill>/scripts/logcheck.py --service ... --env ... --node ...`.
 3. Update the Loki queries that used `level="warning"`, `exception`, or `error.type`.
 4. Add a unit test that captures a line and asserts the required fields (the smoke test of the
    template is a starting point).

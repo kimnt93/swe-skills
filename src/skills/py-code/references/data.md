@@ -1,7 +1,7 @@
 # Python data and speed
 
-Choose the library from the job, then **measure on the target machine** (`python3 scripts/bench.py`). Measured on
-Python 3.12 with one tick of about 250 bytes, median:
+Choose the library from the job, then **measure on the target machine** (`python3 <this skill>/scripts/bench.py`).
+Measured on Python 3.12 with one tick of about 250 bytes, median:
 
 | Job | Result (x = slower than the fastest) |
 |---|---|

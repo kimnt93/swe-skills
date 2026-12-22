@@ -1,8 +1,8 @@
 # Metric contract (Pathway pipelines)
 
 The metric set every Pathway pipeline exports, so one dashboard (`assets/grafana-dashboard.json`) covers all of them.
-`scripts/otlp_check.py` encodes exactly this file; `assets/template/src/pipeline/pipeline_metrics.py` implements it.
-Keep the three in step.
+`<this skill>/scripts/otlp_check.py` encodes exactly this file; `assets/template/src/pipeline/pipeline_metrics.py`
+implements it. Keep the three in step.
 
 A Pathway job has one of two roles:
 
@@ -105,6 +105,6 @@ real export means `/v1/metrics` was not appended.
 ## Extending the contract
 
 Add a metric only when it is a service-wide aggregate for a whole role. In one change: this file,
-`scripts/otlp_check.py` (`KINDS` and the role sets), `pipeline_metrics.py`, `assets/grafana-dashboard.json`, and
-`python3 ../data-dagster/scripts/check_dashboard.py` to prove the dashboard only queries emitted metrics. Per-symbol or
-per-window detail goes to logs.
+`<this skill>/scripts/otlp_check.py` (`KINDS` and the role sets), `pipeline_metrics.py`,
+`assets/grafana-dashboard.json`, and `python3 ../data-dagster/scripts/check_dashboard.py` to prove the dashboard only
+queries emitted metrics. Per-symbol or per-window detail goes to logs.
