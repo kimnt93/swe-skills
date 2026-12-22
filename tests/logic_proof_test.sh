@@ -7,7 +7,7 @@
 #
 #   tests/logic_proof_test.sh                            part of make test; one SKIP line when the tools are missing
 #   LOGIC_TOOLS_REQUIRED=1 tests/logic_proof_test.sh     missing tools are a failure
-#   LOGIC_TOOLS=<dir> tests/logic_proof_test.sh          the cache to use
+#   LOGIC_TOOLS=<dir> tests/logic_proof_test.sh          the cache to use; without it the one of the installed skill
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,6 +22,11 @@ trap 'rm -rf "$tmp"' EXIT
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; exit 1; }
 export PYTHONDONTWRITEBYTECODE=1
+# the source copy of the gate still has the placeholder of the plugin's name in its cache folder: use the folder of the built one
+if [ -z "${LOGIC_TOOLS:-}" ]; then
+  LOGIC_TOOLS="$base/$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import build; print(build.settings()["PLUGIN_NAME"])' "$root/scripts")-logic"
+fi
+export LOGIC_TOOLS
 unset AGENT_NAME AGENT_TEMPLATES
 
 # in the background from the start, because it needs nothing of what follows: see 4
@@ -170,7 +175,7 @@ rm -rf "$tmp/ordinary"
 # 5. the real tools
 if ! python3 "$gate" setup --check >"$tmp/tools.txt" 2>&1 || ! command -v uv >/dev/null; then
   [ "${LOGIC_TOOLS_REQUIRED:-}" != 1 ] || { cat "$tmp/tools.txt"; fail "LOGIC_TOOLS_REQUIRED=1, but Lean, everystate, TLC, Java or uv is missing"; }
-  echo "SKIP the logic-proof examples with real Lean, everystate and TLC: a tool is missing; needs uv, Java 11+ and, once: python3 src/skills/logic-proof/scripts/logic_gate.py setup"
+  echo "SKIP the logic-proof examples with real Lean, everystate and TLC: a tool is missing; needs uv, Java 11+ and, once: LOGIC_TOOLS=$LOGIC_TOOLS python3 src/skills/logic-proof/scripts/logic_gate.py setup"
   exit 0
 fi
 # a normal run and `save` start no Java: there it is one that fails and leaves a trace

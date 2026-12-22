@@ -59,7 +59,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | `make publish` | release `dist/<name>/` into a publish repo, commit and tag (`PUSH=1` pushes) |
 
 `tests/logic_proof_test.sh` runs the `logic-proof` examples end to end when Lean, everystate and TLC are in the cache
-(`python3 src/skills/logic-proof/scripts/logic_gate.py setup`), and says SKIP with that command when they are not. Without them it
+of the installed skill (`~/.cache/<name>-logic`), and says SKIP with the command that puts them there when they are not. Without them it
 still runs `tests/logic_proof_examples.py`: each example as an ordinary project, under the linters of its language's template;
 `LOGIC_TOOLS_REQUIRED=1` makes missing tools a failure.
 
