@@ -27,7 +27,7 @@ no pipes, no variables. `timeout` is in seconds.
 | Field | What it says |
 |---|---|
 | `covered` | globs of the product files the rules are about (`*` one folder, `**` any depth). A diff that touches none needs no gate |
-| `prepare` | commands to run once per copy, again only when an input changes: `{"command": ["npm", "ci"], "inputs": ["package-lock.json"]}` |
+| `prepare` | commands to run once per copy, again only when an input changes: `{"command": ["npm", "ci", "--ignore-scripts"], "inputs": ["package-lock.json"]}` |
 | `compile` | commands that fail when the code does not compile. Needed for planted faults in product code |
 | `tests` | the property test suites: `command`; `results` (`pytest`, `cargo`, `go`, `tap`, or `{"pass": "...", "fail": "..."}`, two regular expressions with `{test}`); `files` (the test files, which are statement files); `only` (words to add to run a single test, with `{test}`: makes planted faults faster); `timeout` |
 | `lean` | `dir`, `modules` (all that must be audited), `statements` (`Rule.lean` and `Spec.lean`), `timeout` |
