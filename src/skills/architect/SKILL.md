@@ -28,6 +28,9 @@ and [runner-prompt](references/runner-prompt.md). Each returns a sketch in the l
 | Rust | the types and enums, the public functions and traits, the crate or module map; bodies are `todo!()` |
 | TypeScript | the API types (from OpenAPI), the hooks and component props, the route or page tree |
 
+Risky logic (amounts, limits, rounding, state changes, retries, leases, permissions): write its rules before the sketch
+([logic-proof](../logic-proof/references/rules.md)), and give it a place in the domain, without I/O or a clock, or behind ports.
+
 **Design it twice:** two whole-shape alternatives, not two variants of one. Screen each against
 [design-red-flags](references/design-red-flags.md). Prefer the one that hides more behind a smaller
 public surface.

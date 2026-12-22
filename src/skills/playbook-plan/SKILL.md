@@ -93,7 +93,8 @@ Never guess a requirement, and never stay silent.
 
 Read the **comment on the issue**, not only the report. Check it against the card: the `Goal` is met, every scope line
 is covered or explicitly dropped, the rejected approach is a real one, every choice is decided with its reason or open
-as the asking rule allows, and each gate is a command. Post **one** `decision` comment
+as the asking rule allows, and each gate is a command. Risky logic has its `Logic rules`, each with a source and cases with
+numbers ([logic-proof](../logic-proof/references/rules.md)): accepting the plan freezes them. Post **one** `decision` comment
 ([format](../write-comment/references/other-comments.md#decision-ctoceo)):
 
 - **`Accepted by CTO (<name>).`** the plan version, your answer to each open question the asking rule lets you answer,

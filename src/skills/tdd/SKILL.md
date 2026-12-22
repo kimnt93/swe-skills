@@ -21,6 +21,8 @@ Red, then green, then clean. The test is the proof the bug existed and is gone.
    | Rust | `#[test]`, `proptest` for properties | `cargo test --features live` (the template's live tests) |
    | TypeScript | Vitest + Testing Library | Playwright against the dev server |
 
+   Risky logic (amounts, limits, state changes, retries, permissions): the first tests are the rules, as property tests
+   ([logic-proof](../logic-proof/SKILL.md)).
 2. **Write the test from the caller's view** (the **test-behavior-not-implementation** principle):
    the HTTP response, the use case's result, the row written, the rendered text. No mocks of your own
    adapters.

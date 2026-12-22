@@ -43,6 +43,7 @@ Attacks worth trying in this stack:
 | Rust | overflow, an empty input, a panic path (`unwrap`, indexing), a PyO3 call with the GIL held |
 | Frontend | an API error envelope, a slow or empty response, a refresh mid-flow, keyboard-only use |
 | security | each topic of [security-review](../security-review/SKILL.md#topics) the diff touches: another user's id, hostile input, a local fake receiver to see what leaves |
+| amounts, limits, retries, permissions | each rule of `logic.json` at its edge and one unit beside it; what no rule says ([logic-proof](../logic-proof/references/rules.md)) |
 | everything | a missing or blank env variable; `audit_api.py` and `probe_api.py` for services |
 
 ## Verify and report
