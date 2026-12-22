@@ -13,6 +13,9 @@ tablet app is [mobile-testing](../mobile-testing/SKILL.md): the same plan, verdi
 
 **First read [safety](references/safety.md).** It limits what you may test and do; the scripts enforce most of it.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## Two tools
 
 - **`scripts/web_test.py` is the default:** it runs a whole plan with one command, with real clicks and keystrokes: for
