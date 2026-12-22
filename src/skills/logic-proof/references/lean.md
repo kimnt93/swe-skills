@@ -61,6 +61,8 @@ about nothing would pass.
    - A type that can overflow: make "it fits" a rule and check it in the code, or list it as an assumption.
 3. Write the two adapters and the generator (`assets/example/logic/payout_cases.py`, `payout_adapter.py`). The generator must
    meet each limit exactly and one unit beside it, and reach every outcome; state the least number of each in `outcomes`.
+   It must also reach the largest amounts the code may meet: the example stops at 10^12, so a `float` in the middle of the
+   calculation passes everything there, because it is exact up to 2^53, about 9 * 10^15.
 4. Run `python3 $G run --kind cases` before you prove anything. A difference means the model is wrong, or the code is. They
    agree: `python3 $G save` writes 500 of the cases with the model's answers into the project, and an ordinary test compares the
    code with them, without Lean ([saved answers](manifest.md#saved-answers-and-runs)).
