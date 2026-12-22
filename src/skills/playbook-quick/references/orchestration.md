@@ -1,9 +1,9 @@
 # Orchestration
 
-How the messages of `playbook-quick` travel in Orca. Load the Orca `/orchestration` skill first. Resolving `ORCA`, the
+How the messages of `playbook-quick` travel in Orca. Read the guide `ORCA skills get orchestration` prints first. Resolving `ORCA`, the
 message types (`question`, `handoff`, `status`) and the commands for looking at a worker are the same as in
 [the plan orchestration](../../playbook-plan/references/orchestration.md); the installed guide and
-`ORCA <command> --help` win over both pages. Write each body to a file and pass `--body-file` or `--spec-file`.
+`ORCA <command> --help` win over both pages. Write each body to a file outside the worktree and pass `--body-file` or `--spec-file`.
 
 ## 1. Look before you send
 
@@ -45,7 +45,7 @@ ORCA orchestration worker-start --spec-file agent-brief-<id>.md --agent <harness
     --worktree new-child --repo <repo> --name <id-lowercase>
 ```
 
-Start the issues of one wave together, up to about 4 at once (the `/orchestration` skill's parallel-start reference).
+Start the issues of one wave together, up to about 4 at once (`ORCA skills get orchestration --reference references/parallel-start.md`).
 `<harness>`, `<model>` and `<effort>` are the cells of the brief's row, the issue's difficulty, in the team's
 [agent table](../../bot-orchestration/references/routing.md) (drop `--effort` only when the cell says `none`); a missing row means stop
 and ask.
@@ -94,8 +94,8 @@ ORCA orchestration send --to dispatch:<dispatch_id> --subject "<ID>: PR #<n> beh
 
 The first is for the developer's bot, in the child chat you recorded (the `From:` line of its report shows it): a
 [follow-up](../../bot-orchestration/assets/follow-up.template.md) ([example](../assets/example/rebase.md)). The second is
-for your own agent; a finished one takes it as a follow-up task. If an agent is lost, its bot follows the
-`/orchestration` recovery reference before starting another on the same branch.
+for your own agent; a finished one takes it as a follow-up task. If an agent is lost, its bot follows
+`ORCA skills get orchestration --reference references/recovery-and-cleanup.md` before starting another on the same branch.
 
 ## 5. Clean up
 

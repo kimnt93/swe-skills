@@ -1,7 +1,8 @@
 # Commands
 
-Load the Orca `/orchestration` skill first; `ORCA` is the executable it resolves to. `ORCA <command> --help` and the
-installed guide win over this page. Write each body to a file.
+Read the guide `ORCA skills get orchestration` prints first; `ORCA` is the executable the
+[orca-cli](../../orca-cli/SKILL.md) skill resolves. `ORCA <command> --help` and that guide win over this page. Write each
+body to a file outside the worktree.
 
 ## Your return address
 

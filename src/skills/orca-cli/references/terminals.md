@@ -11,21 +11,23 @@ ORCA terminal create --worktree active --command "<cmd>" --json
 ```
 
 ### 2. Send Input
-Injects text into the active agent terminal:
+Injects text into a shell, dev server or REPL. The handle comes from `terminal create` or `ORCA terminal list --json`. To
+message an agent, use `ORCA orchestration send`:
 ```bash
-ORCA terminal send --worktree active --text "<text>" [--enter] [--interrupt] --json
+ORCA terminal send --terminal <handle> --text "<text>" [--enter] [--interrupt] --json
 ```
 - `--enter`: Submits the input with a carriage return.
-- `--interrupt`: Sends SIGINT (`Ctrl+C`) prior to input.
+- `--interrupt`: Sends it as an interrupt.
 
 ### 3. Wait for Idle (`--for tui-idle`)
 Blocks until the terminal completes executing turns and returns to idle input:
 ```bash
-ORCA terminal wait --for tui-idle --timeout-ms <milliseconds> --json
+ORCA terminal wait --terminal <handle> --for tui-idle --timeout-ms <milliseconds> --json
 ```
+For a command that ends, use `--for exit`.
 
 ### 4. Read Terminal Scrollback
 Fetches the last N lines of output from the terminal buffer:
 ```bash
-ORCA terminal read --worktree active --lines 200 --json
+ORCA terminal read --terminal <handle> --limit 200 --json
 ```

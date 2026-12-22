@@ -1,11 +1,11 @@
 # Orchestration
 
-How the messages of `playbook-plan` travel in Orca. Load the Orca `/orchestration` skill first, and read the guide the
-installed build prints (`ORCA skills get orchestration`): it wins over this page, and `ORCA <command> --help` wins over
+How the messages of `playbook-plan` travel in Orca. First read the guide the
+installed Orca prints (`ORCA skills get orchestration`): it wins over this page, and `ORCA <command> --help` wins over
 both for flags.
 
 `ORCA` is the executable you resolved with the `orca-cli` skill (`ORCA_CLI_COMMAND` when set; on Linux outside an Orca
-terminal it is `orca-ide`, never bare `orca`). Write every message body to a file with your file tool and pass
+terminal it is `orca-ide`, never bare `orca`). Write every message body to a file outside the worktree with your file tool and pass
 `--body-file` or `--spec-file`.
 
 ## 1. Look before you send

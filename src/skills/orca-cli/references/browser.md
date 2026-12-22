@@ -6,12 +6,12 @@ Orca contains an integrated Chromium browser for previewing local development se
 
 ### 1. Open URL in Orca Tab
 ```bash
-ORCA open-url --url http://localhost:3000
+ORCA tab create --url http://localhost:3000 --json     # a new tab in the current worktree
+ORCA goto --url http://localhost:3000 --json           # the active tab goes to another URL
 ```
-Focuses or opens a dedicated browser tab inside the Orca workspace.
 
-### 2. Capture Headless Screenshot
+### 2. Capture a Screenshot
 ```bash
-ORCA browser screenshot --url http://localhost:3000 --path /tmp/preview.png
+ORCA screenshot --json
 ```
-Takes a high-resolution screenshot of the rendered web page for visual verification.
+Saves the viewport of the active tab and prints the path of the image. It takes no URL and no path.
