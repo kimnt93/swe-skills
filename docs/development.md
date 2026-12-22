@@ -86,6 +86,10 @@ once `uv run --with playwright==1.65.0 playwright install chromium`; `--keep <em
 bash tests/testing_skills_test.sh --browser --keep ~/test-evidence/fixture-run
 ```
 
+**Why the phone tests use agent-device.** One small tool drives Android and iOS headless, every plan step is one command and
+every failure has a code. Maestro was tried on an emulator: a second plan language with one verdict per flow and no time per step,
+a 350 MB archive on a JVM, and analytics libraries that one variable has to switch off.
+
 ## Layout
 
 ```
