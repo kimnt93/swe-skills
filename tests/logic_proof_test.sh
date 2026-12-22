@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # logic_proof_test: the logic-proof skill. Always: the gate's own self-test, every manifest, the text of its report in a
-# pull request and a verdict, the pages that lead to the skill, the merge rules left alone. With Lean and TLC in the cache
+# pull request and a verdict, the pages that lead to the skill, the merge rules left alone, and per language that has its tool
+# chain (logic_proof_examples.py) the linters of its template, the saved answers and a known broken rule. With Lean and TLC in the cache
 # (logic_gate.py setup) also the real thing: the example holds with every planted fault noticed, broken copies are refused.
 #
 #   tests/logic_proof_test.sh                            part of make test; one SKIP line when the tools are missing
@@ -21,6 +22,10 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; exit 1; }
 export PYTHONDONTWRITEBYTECODE=1
 unset AGENT_NAME AGENT_TEMPLATES
+
+# in the background from the start, because it needs nothing of what follows: see 4
+python3 "$root/tests/logic_proof_examples.py" "$tmp/ordinary" >"$tmp/ordinary.txt" 2>&1 &
+ordinary=$!
 
 # 1. every safeguard refuses what it must (stand-ins for Lean and TLC), and every shipped manifest is sound
 python3 "$gate" --self-test >"$tmp/self.txt" 2>&1 || { cat "$tmp/self.txt"; fail "the gate's self-test"; }
@@ -145,7 +150,13 @@ sed -E "s/ at [0-9a-f]{40}/ at $sha/" "$tmp/section.md" >"$tmp/on-head.md"
 lints "the section the gate printed" "$tmp/on-head.md"
 pass "the gate's section lints clean in a pull request body and in a verdict; so do both without it"
 
-# 4. the real tools
+# 4. the examples as ordinary projects, Lean and Java out of reach: the linters of each language's template, a fault that only
+# the saved answers see, a rule that is known to be broken
+wait "$ordinary" || { cat "$tmp/ordinary.txt"; fail "an example as an ordinary project"; }
+cat "$tmp/ordinary.txt"
+rm -rf "$tmp/ordinary"
+
+# 5. the real tools
 if ! python3 "$gate" setup --check >"$tmp/tools.txt" 2>&1 || ! command -v uv >/dev/null; then
   [ "${LOGIC_TOOLS_REQUIRED:-}" != 1 ] || { cat "$tmp/tools.txt"; fail "LOGIC_TOOLS_REQUIRED=1, but Lean, TLC, Java or uv is missing"; }
   echo "SKIP the logic-proof examples with real Lean and TLC: a tool is missing; needs uv, Java 11+ and, once: python3 src/skills/logic-proof/scripts/logic_gate.py setup"
@@ -177,6 +188,27 @@ says example '^- \*\*Broken:\*\* none$'
 says example '^- \*\*Not proved:\*\* none$'
 says example '^- \*\*Planted faults:\*\* 10 of 10 noticed$'
 pass "the example with real Lean and TLC: every rule holds, every planted fault is noticed"
+
+# the two pieces of Lean on the page for Lean compile, and rest on nothing invented
+python3 - "$skill/references/lean.md" "$tmp" <<'PY'
+import re, sys
+from pathlib import Path
+blocks = re.findall(r"^```lean\n(.*?)^```$", Path(sys.argv[1]).read_text(encoding="utf-8"), re.M | re.S)
+assert len(blocks) == 2, f"{len(blocks)} blocks"
+for n, (block, most) in enumerate(zip(blocks, (20, 40)), 1):
+    assert len(block.splitlines()) <= most, f"block {n} has more than {most} lines"
+    names = re.findall(r"^theorem (\w+)", block, re.M)
+    Path(sys.argv[2], f"Block{n}.lean").write_text(block + "".join(f"#print axioms {name}\n" for name in names), encoding="utf-8")
+PY
+lean="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import logic_gate; print(logic_gate.cache())' "$skill/scripts")"
+lean="$(ls -d "$lean"/elan/toolchains/*/bin/lean | head -1)"
+for block in 1 2; do
+  "$lean" "$tmp/Block$block.lean" >"$tmp/block.txt" 2>&1 || { cat "$tmp/block.txt"; fail "block $block of references/lean.md does not compile"; }
+  if grep -E 'warning|sorry|depends on' "$tmp/block.txt" | grep -vqE '\[(propext|Classical\.choice|Quot\.sound|, )+\]'; then
+    cat "$tmp/block.txt"; fail "block $block of references/lean.md rests on something else"
+  fi
+done
+pass "real Lean: both pieces of the page compile"
 
 # what `lake build` accepts and the gate must not: one build each
 proof='s[:s.index("theorem pay_r5 :")] + "theorem pay_r5 : PAY_R5.Always := by\n  %s\n\n" + s[s.index("theorem pay_r1_reached"):]'
