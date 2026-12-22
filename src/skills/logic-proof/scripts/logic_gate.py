@@ -731,7 +731,7 @@ class Runner:
             parts = [part.replace("{" + key + "}", str(value)) for part in parts]
         with self.lock:
             self.count += 1
-            log = self.copy.logs / f"{self.count:03}-{re.sub(r'[^A-Za-z0-9_.-]+', '-', name)}.log"
+            log = self.copy.logs / f"{self.count:03}-{re.sub(r'[^A-Za-z0-9_.-]+', '-', name)[:100]}.log"  # the number tells them apart
         began = self.copy.base / "tmp" / f"began-{log.stem}"
         began.unlink(missing_ok=True)
         if heavy and self.slot:  # the limit counts from the moment the build has its slot
@@ -1620,7 +1620,7 @@ class Gate:
         whole = not final or rules == everyone  # else TLC is asked only about the rules that hold so far
         done = self.checker(name, model, model["module"], model[size], limit, workers=workers, final=final,
                             more=("-coverage", "1") if size == "small" and not final else ()) if whole \
-            else only(rules, "-".join(r["id"] for r in rules))
+            else only(rules, "some-rules")
         found = result(done)
         if found.state == BROKEN:
             each = self.each(lambda rule: result(only([rule], rule["id"])), rules)
@@ -2348,6 +2348,9 @@ def the_cases() -> list[Case]:
         manifest["tla"].append({**box, "name": "tray", "module": "Tray", "small": "tray-small.cfg", "full": "tray-full.cfg", "runs": runs})
         for model, name in (("box", "OUT-R2"), ("tray", "TRAY-R1"), ("tray", "TRAY-R2")):
             manifest["rules"].append({**second, "id": name, "tla": {**second["tla"], "model": model}})
+    def long_names(manifest: dict) -> None:
+        manifest["rules"] += [{**second, "id": f"{long}-R{n}"} for n in range(1, 5)]
+    long = "-".join(["LONG"] * 20)
     both_worlds = {f"tla/{name}": FAKE_TOOLS[f"tla/{name}"].replace(" ONCE", " ONCE TWICE") for name in worlds}
     legal = {"record.py": FAKE_TOOLS["record.py"].replace("{'t': 1}", "{'t': 1, 'by': 'w1'}"), "tla/mode.txt": "lax"}
     blind = FAKE_TESTS.replace('return all(code_.pay(c["asked"], c["limit"]) == a["n"] for c, a in pairs)', "return True")
@@ -2393,6 +2396,8 @@ def the_cases() -> list[Case]:
              change=two_models, files={**both_worlds, "tla/mode.txt": "tlc-late", "tla/Tray.tla": FAKE_TOOLS["tla/Rules.tla"], **{
                  f"tla/tray-{name}": both_worlds[f"tla/{name}"].replace("Fence", "Jobs = 1\n  Fence") for name in worlds}},
              args="--full --kind tla --rule OUT-R1 --rule TRAY-R1", tlc=None, resave=True),
+        Case("final: many rules with long names, a part of all", 0, f"`{long}-R3` (TLA+)", change=long_names, files=both_worlds,
+             args=f"--full --kind tla --rule {long}-R1 --rule {long}-R2 --rule {long}-R3", tlc=("gate-small-final.cfg", "gate-full-final.cfg")),
         Case("everystate cannot check it", 1, out + f"{FAST} could not check it: Error: Parsing failed", args="--full --kind tla",
              files={"tla/mode.txt": "fails"}, tlc=()),
         Case("everystate cannot check it, the small world ends last", 1, out + f"{FAST} could not check it: Error: Parsing failed",
