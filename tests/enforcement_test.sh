@@ -1236,12 +1236,12 @@ if not lacks_folder("# Skill", "python3 <github skill>/scripts/pr_lint.py") or l
 # a skill that was merged into another, or a page of the router that went, is named nowhere any more, and its folder is gone (`ORCA skills get orca-cli` is Orca's)
 gone = "manager planner intake integrator ci-fixer documenter orca-cli".split()
 # `delegate` is a job of the work command and a kind of message too, so only the ways to reach a skill of that name count
-moved = r"[/:]delegate/(?:SKILL\.md|scripts|references|examples)|<delegate skill>|(?:/swe|@PLUGIN@):delegate\b|(?:run_skill_script|sibling)\(\"delegate\""
+moved = r"[/:]delegate/(?:SKILL\.md|scripts|references|examples)|<delegate skill>|`delegate`\s+skill|(?:/swe|@PLUGIN@):delegate\b|(?:run_skill_script|sibling)\(\"delegate\""
 methods = "autonomous-run babysit figure-it-out hillclimb multi-phase opening-a-pr pause-safely perf-issue session-pickup".split()
 named = re.compile(r"`(?:@PLUGIN@:)?(?:%s)`|<(?:%s) skill>|/(?:%s)/(?:SKILL\.md|scripts|references)|\b(?:%s)\b|%s"
                    % (("|".join(gone),) * 3 + ("|".join(methods), moved)))
 if not all(named.search(x) for x in ("the `ci-fixer` skill", "python3 <planner skill>/x.py", "[x](../integrator/SKILL.md)", "`pr_lint.py`, babysit",
-                                      "[x](../delegate/SKILL.md)", "/swe:delegate fix it", 'sibling("delegate", "delegate")')):
+                                      "[x](../delegate/SKILL.md)", "/swe:delegate fix it", "(the `delegate`\n  skill)", 'sibling("delegate", "delegate")')):
     bad.append("the check of removed skills does not work")
 bad += [f"src/skills/{x}: removed, still there" for x in [*gone, "delegate"] if (skills / x / "SKILL.md").exists()]
 root = skills.parents[1]
