@@ -1,6 +1,6 @@
 ---
 name: ui-design
-description: "Design product screens by writing them: a running React + TypeScript + CSS app (Vite) on mock data, with no design tool. Brief, then flow, then screens as components on one shared design system (tokens, and primitives with no DOM-only logic so React Native can port them); every state of every screen (loading, empty, error, slow, large, realtime) in a gallery and a clickable prototype, at desktop, tablet and mobile widths, accessible to WCAG 2.2 AA, looked at in a real browser with agent-browser. One design per request, iterated with the owner. Use when asked to design a screen, a flow, a feature's UI or a design system, or to change a design. The data behind it is mock-data, the PR and the screenshots design-handoff, the whole run playbook-design."
+description: "Design a screen, a flow, a feature's UI or a design system, or change a design: a running React app on mock data, every state at desktop, tablet and mobile width. Its PR: design-handoff; the whole run: playbook-design."
 metadata:
   group: language
   summary: "Design by writing it: a Vite + React app on mock data, tokens first, every state at every width"
@@ -15,8 +15,8 @@ No design tool, no real API, no second variant.
 **Start from the template**, `assets/design-app`: tokens, primitives, two example screens with every state, mock data,
 the gallery, the prototype, the screenshots and the handoff check, all passing `make verify`
 ([its README](assets/design-app/README.md)). A new design repository starts as a copy of it with the check scripts of
-the `design-handoff` skill in `tools/skills/`; a repository that has a design extends it. The example screens (orders)
-show the shape: replace them with yours and keep the structure.
+the `design-handoff` skill in `tools/skills/`; a repository that has a design extends it. Keep the structure. The
+example screens (orders) and their look (system font, grey page, white cards, one blue) are placeholders: replace both.
 
 In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
 `github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
@@ -25,29 +25,23 @@ In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill
 
 1. **Brief.** Restate the request in a few lines: who uses it, the task they finish, the data they see and change,
    what success looks like and what is out ([workflow](references/workflow.md)).
-2. **Flow.** The screens, how a user moves between them and back, and what each does when data is slow, missing or
+2. **Look.** Decide it before the first token: what it has to match, then typeface, palette and density with the reason
+   each fits this user, and the one thing people recognise it by ([the look](references/workflow.md#the-look)). A
+   design repository that has its look keeps it.
+3. **Flow.** The screens, how a user moves between them and back, and what each does when data is slow, missing or
    wrong. Write every screen and state into `design.json`, one line each on what it shows.
-3. **Design system first.** Tokens, then the primitives the screens need. A screen never writes a colour, a size or a
-   DOM element ([design system](references/design-system.md)).
-4. **Contract and mock data.** The types the screens need from the API, then seeded data, the mock API and the
+4. **Design system first.** The look as tokens, then the primitives the screens need. A screen never writes a colour, a
+   size or a DOM element ([design system](references/design-system.md)).
+5. **Contract and mock data.** The types the screens need from the API, then seeded data, the mock API and the
    scenarios: the `mock-data` skill.
-5. **Screens.** Each is a pure view of its state and a reducer hook that loads it; every state is in the gallery
-   ([states](references/states.md)).
-6. **Every width, accessible:** desktop, tablet and mobile, WCAG 2.2 AA ([responsive and accessible](references/responsive-a11y.md)).
-7. **Look at it in a real browser** at every width with agent-browser, and fix what you see
+6. **Screens.** Each is a pure view of its state and a reducer hook that loads it; every state is in the gallery:
+   loading, empty, error, slow, large, realtime ([states](references/states.md)).
+7. **Every width, accessible:** desktop, tablet and mobile, overflow, touch, long and right-to-left text, WCAG 2.2 AA
+   ([responsive and accessible](references/responsive-a11y.md)).
+8. **Look at it in a real browser** at every width with agent-browser, and fix what you see
    ([browser check](references/browser-check.md)).
-8. **Hand it over:** `make verify` green, the design PR, the screenshots in CI (the `design-handoff` skill). Then
-   iterate with the owner until they accept one version.
-
-## Which reference to read
-
-| Need | Read |
-|---|---|
-| the brief, the flow, one design per request, rounds with the owner | [workflow](references/workflow.md) |
-| tokens, primitives, screens, the gallery; what ports to React Native | [design system](references/design-system.md) |
-| loading, empty, error, slow, large, realtime and the rest: what each shows, how it is built | [states](references/states.md) |
-| widths, breakpoints, overflow, touch, long and right-to-left text, accessibility | [responsive and accessible](references/responsive-a11y.md) |
-| a real browser: every state at every width, clicking through the prototype, diffs | [browser check](references/browser-check.md) |
+9. **Hand it over:** `make verify` green, the design PR, the screenshots in CI (the `design-handoff` skill). Then
+   iterate with the owner until they accept one version ([rounds](references/workflow.md#rounds-with-the-owner)).
 
 ## Rules that always apply
 
