@@ -2345,8 +2345,8 @@ def the_cases() -> list[Case]:
              files={"tla/mode.txt": "tlc-fails"}, args="--full --kind tla", tlc=worlds),
         Case("final: TLC needs more memory", 2, final + f"{FINAL} needs more memory than {MEMORY}", args="--full --kind tla",
              files={"tla/mode.txt": "tlc-large"}),
-        Case("final: TLC is late", 2, final + "time limit after 1 s", args="--full --kind tla", files={"tla/mode.txt": "tlc-slow"},
-             change=lambda manifest: manifest["tla"][0].update(timeout=1, full_timeout=1)),
+        Case("final: TLC is late", 2, final + "time limit after 6 s", args="--full --kind tla", files={"tla/mode.txt": "tlc-slow"},
+             change=lambda manifest: manifest["tla"][0].update(timeout=6, full_timeout=6)),
         Case("final: no Java", 2, out + "the final check needs Java", "; property tests pass", "3 of 3 noticed", args="--full", without="java"),
         Case("final: no Java, only the runs", 2, out + "the final check needs Java", args="--full --kind runs", without="java"),
         Case("final: TLC refuses a run that everystate accepts", 1, out + "the recorded run `calm` of the real code is no behaviour of "
@@ -2479,7 +2479,7 @@ def the_cases() -> list[Case]:
         # time
         Case("time: tests", 2, "`PAY-R1`, `OUT-R1` property: time limit after 1 s", "**Holds:** none", change=edit(*quick, to=1),
              files=code("SLOW = False", "SLOW = True")),
-        Case("time: a model", 2, out + "time limit after 1 s; property tests pass", change=edit("tla", 0, "timeout", to=1),
+        Case("time: a model", 2, out + "time limit after 6 s; property tests pass", change=edit("tla", 0, "timeout", to=6),
              files={"tla/mode.txt": "slow"}),
         # the rest of the report
         Case("a broken rule", 1, "**Broken:** `PAY-R1`: asked 9, limit 5, expected 5, got 9", files=code("min(asked, limit)", "asked")),
