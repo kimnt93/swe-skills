@@ -27,18 +27,17 @@ The full stack is in [STACK.md](STACK.md).
 
 ## Quick Install
 
-Install across all detected AI agent harnesses with one command:
+Paste this line into your agent. It installs the skills into the harness it runs in, and updates or removes them when you
+say so ([INSTALL.md](INSTALL.md)):
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/kimnt93/swe-skills/main/install.sh | bash
+```text
+Run `curl -fsSL https://raw.githubusercontent.com/kimnt93/swe-skills/main/INSTALL.md`, read all of it, and follow it to install these skills into the harness you run in.
 ```
 
 Or install from local source:
 
 ```bash
 git clone https://github.com/kimnt93/swe-skills.git && cd swe-skills
-./install.sh
-# or via Makefile
 make install
 make cli
 ```
@@ -178,7 +177,7 @@ and runs the check before anything lands ([delegate](src/skills/delegate/SKILL.m
 ### 3. CLI (`swe-cli`)
 
 ```bash
-swe-cli update        # pull the latest code, rebuild the plugin, reinstall it into harnesses
+swe-cli update        # pull, rebuild, refresh the harnesses that have the plugin
 swe-cli playbooks     # list the ten playbooks and their slash commands
 swe-cli agents        # check the team's agent table (also: path, row <row>, init)
 swe-cli delegate      # start one Orca worker for a brief, on a row of the agent table
