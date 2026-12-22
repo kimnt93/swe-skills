@@ -1,6 +1,6 @@
 ---
 name: interrogate
-description: "Adversarial review of a diff or a design: adversaries try to break it, and only findings proven by a run survive. Use before shipping a contested or risky change, for 'challenge this', 'find blind spots', 'review this branch', and as the brief of the reviewer."
+description: "Try to break a diff or a design before it ships: 'challenge this', 'find blind spots', a second look at a risky or contested change. Attacks for this stack; only findings that a command proves survive."
 metadata:
   group: process
   summary: "Adversarial review where only findings proven by a run survive"
@@ -8,7 +8,7 @@ metadata:
 
 # Interrogate
 
-Adversaries try to break the change. **A finding survives only when a command proves it.** Report
+Try to break the change. **A finding survives only when a command proves it.** Report
 findings; don't fix them.
 
 ## Frame
@@ -16,7 +16,7 @@ findings; don't fix them.
 - **Scope:** what the user names, else the branch diff from its merge base with `main`.
 - **Intent:** restate it from the request, the commits, the PR body and the card.
 
-## Fan out
+## Who does it
 
 - **You are an agent:** be the adversary yourself. Apply the attacks below one after another.
 - **You are a bot (preferred for a PR):** you may start an Orca worker on the issue's
