@@ -1,38 +1,24 @@
 # Rust feature
 
-Read the neighbouring module in each crate first; write what reads like it. Work inside-out.
+Read the neighbouring module in each crate first, and write what reads like it.
 
-## Order of work
+1. **Contract:** inputs, outputs, error cases, duplicates, several replicas and tasks at once, money and time units. An
+   external rule is named in a comment.
+2. **Domain** (`svc-core`): the rule as pure code with a typed error variant (stable `code()`) and tests beside it. No
+   I/O crate; the time is a parameter (`OffsetDateTime`).
+3. **Port and use case:** a small `trait` in core (`async fn` in trait; a generic use case `Items<R, E>`, no boxing).
+   Flow and validation here. Tests use hand-written fakes.
+4. **Adapter** (`svc-infra`): the trait with raw SQL or SDK calls. A driver error becomes the core error and its text
+   goes no further. A schema change is a new goose file. Writes are idempotent (`ON CONFLICT`).
+5. **API** (`svc-api`): extract, call one use case, answer through the envelope (`Result<Response, ApiError>`). The new
+   variant gets a status and a stable code in `ApiError::into_response`. Authenticate (constant-time compare) before you
+   trust an identity header.
+6. **Compose** in `main.rs` only. A new setting goes through the `Loader` ([env-config](env-config.md)) and into
+   `.env.example`.
+7. **Tests** ([test](test.md)): `#[ignore]` live tests for SQL, locks and Kafka.
+8. **Logs:** `tracing` fields (`code`, ids), never a secret or payload; a span for a new outbound call
+   (`service-tracing`).
 
-1. **Contract:** inputs, outputs, error cases, idempotency, concurrency (replicas, tasks), money/time units. Cite external rules in a comment.
-2. **Core domain** (`svc-core`): the rule as pure code with a typed error variant (`#[derive(thiserror::Error)]`, stable `code()`), unit tests in a
-   `#[cfg(test)]` module. No I/O crates, no clock (take `OffsetDateTime` as a parameter), no `HashMap` iteration order in output (`BTreeMap`).
-3. **Port and use case:** a small `trait` declared in core (`async fn` in trait; generic use case `Items<R, E>`, no boxing); the use case
-   owns flow and validation. Test with hand-written fakes (`Mutex<HashMap<...>>`).
-4. **Adapter** (`svc-infra`): implement the trait with raw SQL / SDK calls; map driver errors to the core error without leaking text; schema
-   change = a new goose file, never an edit of a released one; idempotent writes (`ON CONFLICT`).
-5. **API** (`svc-api`): extract with axum, call one use case, answer through the envelope (`Result<Response, ApiError>`); map the new error
-   variant to a status and stable code in `ApiError::into_response`; authenticate before trusting identity headers (constant-time compare).
-6. **Compose** in `main.rs` only. **Config:** new settings go through the `Loader` ([env-config](env-config.md)) and `.env.example`.
-7. **Tests** ([test](test.md)): core unit tests, handler tests with `tower::ServiceExt::oneshot`, `#[ignore]` live tests for SQL, locks, Kafka.
-8. **Observability:** `tracing` fields (`code`, ids), never secrets/payloads; spans for outbound calls (`service-tracing`).
-
-## Cross-cutting checks
-
-- No `unwrap()`/`expect()` on external input (clippy warns); errors carry context but no secrets; `?` with `From` conversions at crate edges.
-- `async`: never hold a `std::sync::Mutex`/`parking_lot` guard across `.await`; no blocking calls inside async (use `spawn_blocking` or a dedicated thread);
-  spawned tasks have an owner and a shutdown path.
-- Prefer borrowing (`&str`, slices) in APIs; clone deliberately; `Vec::with_capacity` when the size is known.
-- A new dependency? check [stack](stack.md) first; heavy optional ones go behind a feature.
-
-## Verify
-
-```bash
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace
-set -a; . ./.env; set +a; cargo test -p svc-infra --features kafka -- --ignored --test-threads=1   # when SQL/Redis/Kafka/S3 behaviour changed
-```
-
-## Example usage
-
-- “Add cancel-order: domain rule, use case, Postgres update, endpoint and tests.”
-- “Add a Kafka consumer that is safe to replay.”
+- **Never hold a `std::sync::Mutex` or `parking_lot` guard across `.await`.** No blocking call in async code:
+  `spawn_blocking` or a thread of its own. A spawned task has an owner and a way to stop.
+- APIs borrow (`&str`, slices). Errors cross a crate's edge with `?` and `From`.

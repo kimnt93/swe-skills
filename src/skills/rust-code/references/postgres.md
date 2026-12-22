@@ -1,18 +1,16 @@
 # Rust + PostgreSQL (tokio-postgres, raw SQL)
 
-Adapter: `assets/template/crates/svc-infra/src/postgres.rs`; settings: `assets/template/crates/svc-core/src/config/postgres.rs`; env: `assets/env/postgres.env.example`; load it as described in [env-config](env-config.md). Tested live in the scaffold.
+Adapter: `assets/template/crates/svc-infra/src/postgres.rs`; settings: [env-config](env-config.md).
 
-Raw SQL with `$1` parameters in the infra crate only, as `const` strings written multi-line (one clause and one column per line; layout rules and
-bad/good examples in [readable-code](readable-code.md)); **no conversions in the select list** (`id::text`, `value::float8`, `CAST`): select the raw
-column and convert in Rust (`row.get::<_, Uuid>(0)`, a `From` impl); `deadpool_postgres::Pool` with `RecyclingMethod::Fast`; rows map to domain types at the
-edge (`time::OffsetDateTime` via `with-time-0_3`, UTC); `query_opt` -> `Error::NotFound`; `ON CONFLICT ... DO UPDATE` for idempotent writes;
-one transaction per business operation (`client.transaction()`); never return driver text (`Error::Storage("database operation failed")`,
-log the cause where handled). TLS: swap `NoTls` for `tokio-postgres-rustls` outside local development. `ping()` is the `postgres` check of `/healthz`.
-
-Schema changes are goose SQL files (`schemas/NNNN_name.sql`, applied by a one-shot job): safe patterns and the migration linter are in the
-`db-migrations` skill. Rust services use plain SQL; `db-orm` covers Go and Python only.
-
-## Example usage
-
-- “Add a repository method that lists open orders by customer, bounded, with an index.”
-- “Load Postgres settings from the environment with the password from a file.”
+- **Raw SQL in the infra crate only,** laid out as [readable-code](readable-code.md) says.
+- `deadpool_postgres::Pool` with `RecyclingMethod::Fast`. Outside local development `NoTls` becomes
+  `tokio-postgres-rustls`.
+- **Rows become domain types at the edge** (`time::OffsetDateTime` through `with-time-0_3`, UTC). `query_opt` without a
+  row is `Error::NotFound`.
+- **One transaction per business operation** (`client.transaction()`), idempotent writes (`ON CONFLICT ... DO UPDATE`),
+  a `LIMIT` on every list.
+- **Driver text never leaves:** `Error::Storage("database operation failed")`, and the cause is logged where it is
+  handled.
+- `ping()` is the `postgres` check of `/healthz`.
+- A schema change is a goose file in `schemas/`, applied by a one-shot job: the `db-migrations` skill. There is no ORM
+  for Rust here.
