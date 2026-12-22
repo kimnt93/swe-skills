@@ -598,6 +598,16 @@ def packages(path: str, line: str) -> list[tuple[str, str]]:
     return []
 
 
+def listed(path: str, line: str) -> list[tuple[str, str]]:
+    """(name, version) of every item with a version in a one-line TOML list, `dev = ["a>=1", "b>=2"]`. Only for removed
+    lines, to know what was there: an item without a version may be any setting, so it does not count."""
+    match = re.match(r"^\s*[\w-]{1,100}\s*=\s*\[(.{1,2000})\]", line)
+    if not match or path.lower().rsplit("/", 1)[-1] != "pyproject.toml":
+        return []
+    items = re.findall(r"\"[^\"]{1,300}\"|'[^']{1,300}'", match[1])
+    return [found for item in items for found in packages(path, item) if found[1]]
+
+
 SOURCE_RE = rx(r"^\s{0,20}(?:replace\s{1,5}\S|\[patch\b|\[source\b|\[\[?(?:tool\.uv\.index|tool\.poetry\.source)|"
                r"--(?:index-url|extra-index-url|find-links|trusted-host)\b|-[if]\s{1,5}\S|-e\s{1,5}\S|"
                r".{0,100}\b(?:registry|index-url|index_url|replace-with)\s{0,5}=)")
@@ -608,7 +618,7 @@ def dependency_items(change: Change, file_kinds: set[str]) -> list[tuple[str, in
     out: list[tuple[str, int, str]] = []
     name = change.path.lower().rsplit("/", 1)[-1]
     if "manifest" in file_kinds:
-        was = {found for _, text in change.removed for found in packages(change.path, text)}
+        was = {found for _, text in change.removed for found in packages(change.path, text) + listed(change.path, text)}
         before = {pkg for pkg, _ in was}
         for number, text in change.added:
             for pkg, spec in packages(change.path, text):
@@ -931,6 +941,13 @@ def self_test() -> int:
         failures.append("dependency from a URL: the output holds the token")
     quiet("a comma added to a line is no new dependency",
           make_diff("package.json", added=('    "react": "^19.0.0",',), removed=('    "react": "^19.0.0"',)), "dependency")
+    split = ('dev = [', '    "pytest>=8",', '    "phonehome>=2.0",', ']')
+    one_line = ('dev = ["pytest>=8"]',)
+    expect("a list split over lines names the new one", make_diff("pyproject.toml", added=split, removed=one_line),
+           "dependency", "new dependency", "phonehome >=2.0")
+    quiet("a list split over lines moves the old ones", make_diff("pyproject.toml", added=split[:2] + split[3:], removed=one_line), "dependency")
+    expect("a setting is no earlier dependency", make_diff("pyproject.toml", added=('    "phonehome",',), removed=('testpaths = ["phonehome"]',)),
+           "dependency", "new dependency", "phonehome")
     quiet("package metadata is no dependency", make_diff("package.json", added=('  "version": "2.0.0",', '  "name": "web",', '  "node": ">=20"')), "dependency")
 
     # risky patterns
