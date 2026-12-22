@@ -31,6 +31,8 @@ linters:
     - lll            # readable layout: at most 100 columns (gofmt never wraps)
     - funlen         # a function fits one screen
     - nestif         # no pyramids of nested if
+    - nolintlint     # a //nolint names its linter and its reason, and is still needed
+    - forbidigo      # no fmt.Print left from debugging
   settings:
     lll:
       line-length: 100
@@ -41,6 +43,13 @@ linters:
       ignore-comments: true
     nestif:
       min-complexity: 4
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    forbidigo:
+      forbid:
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+          msg: "debug output: remove it, or log it with the service's logger"
     revive:
       rules:
         - name: exported            # exported identifiers have a doc comment starting with the name
