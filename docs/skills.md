@@ -539,7 +539,7 @@ Mine the current conversation for durable lessons with three parallel reviewers 
 
 ### replay-test
 
-Prove a money-path change on a recorded day, not only on unit tests: replay an event stream (orders, fills, market data) through the real domain code, compare positions, balances and P&L to a golden file with exact decimals, and replay again with duplicated and redelivered events to prove idempotency. Use for any change to order, fill, position, balance, risk-limit or P&L code, and for every money-path card.
+Prove a money-path change on a recorded day, not only on unit tests: replay an event stream (orders, fills, market data) through the real domain code, compare positions, balances and P&L to a golden file with exact decimals, and replay again with duplicated and redelivered events to prove idempotency. Use for a money-path card whose code handles a stream of events (orders, fills, messages). A calculation without a stream needs the logic-proof skill instead.
 
 - **Invoke:** `/swe:replay-test`
 - **Detail:** [process.md](skills/process.md#replay-test) · **Source:** [SKILL.md](../src/skills/replay-test/SKILL.md)

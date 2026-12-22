@@ -171,8 +171,8 @@ the verify skill's directory and `verify.mk`.
 
 ### replay-test
 
-**What it is.** Prove money-path code on a recorded day. **Use it when** for any change to orders, fills,
-positions, balances, risk limits or P&L. **What happens.** A recorded event stream goes through a replay
+**What it is.** Prove money-path code on a recorded day. **Use it when** money-path code handles a
+stream of events (orders, fills, messages). **What happens.** A recorded event stream goes through a replay
 entrypoint that runs the real domain code; `scripts/replay.py check` compares the end state to a golden file
 with exact decimals, then again with every event duplicated (`--mutate duplicate`) and with recent events
 redelivered (`--mutate redeliver:3`); the end state must not change. `record` refuses to overwrite a golden
