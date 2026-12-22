@@ -1,8 +1,10 @@
 # Safe schema changes
 
-*Verified on 2026-11-02 with: PostgreSQL 17 and goose 3.28: every pattern below was applied, rolled back and re-applied; the backfill ran on 12,000 rows.*
+*Verified on 2026-11-02 with: PostgreSQL 17 and goose 3.28: every pattern below was applied, rolled back and re-applied;
+the backfill ran on 12,000 rows.*
 
-The service keeps serving while a migration runs, and during a rolling deploy the **old and new code both run against the new schema**. So a safe change is one the previous release still works with. Write the SQL in the readable layout (one clause per line, one column per line).
+The service keeps serving while a migration runs, and during a rolling deploy the **old and new code both run against
+the new schema**. So a safe change is one the previous release still works with.
 
 ## Quick table
 
@@ -30,7 +32,8 @@ ALTER TABLE orders
     DROP COLUMN status;
 ```
 
-A default keeps the column never-NULL, so the Go struct, Python dataclass or Rust type needs no pointer or `Option` (`assets/templates/0002_orders_add_status.sql`).
+A default keeps the column never-NULL, so the Go struct, Python dataclass or Rust type needs no pointer or `Option`
+(`assets/templates/0002_orders_add_status.sql`).
 
 ## Index on an existing table
 
@@ -45,17 +48,22 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_status_idx
 DROP INDEX CONCURRENTLY IF EXISTS orders_status_idx;
 ```
 
-A failed `CONCURRENTLY` build leaves an `INVALID` index: drop it and re-run (`IF NOT EXISTS` alone would keep the invalid one). `scripts/check_migrations.py` rejects a plain `CREATE INDEX` on a table the file did not create.
+A failed `CONCURRENTLY` build leaves an `INVALID` index: drop it and re-run (`IF NOT EXISTS` alone would keep the
+invalid one). `scripts/check_migrations.py` rejects a plain `CREATE INDEX` on a table the file did not create.
 
 ## Backfill in batches
 
-`assets/templates/0004_orders_backfill_note.sql` loops `UPDATE ... WHERE id IN (SELECT id ... LIMIT n)` and commits per batch, in a `NO TRANSACTION` file with a `StatementBegin` block. It only touches rows that still need the change, so a re-run (or a crash and restart) continues where it stopped. For very large tables run the backfill as a separate job after the deploy instead of inside the migration.
+`assets/templates/0004_orders_backfill_note.sql` loops `UPDATE ... WHERE id IN (SELECT id ... LIMIT n)` and commits per
+batch, in a `NO TRANSACTION` file with a `StatementBegin` block. It only touches rows that still need the change, so a
+re-run (or a crash and restart) continues where it stopped. For very large tables run the backfill as a separate job
+after the deploy instead of inside the migration.
 
 ## Rename or drop: expand and contract
 
 Three releases (or three files across two releases) instead of one `RENAME`:
 
-1. **Expand**: add the new column (or table) with a default; deploy code that **writes both** and reads the new one, falling back to the old.
+1. **Expand**: add the new column (or table) with a default; deploy code that **writes both** and reads the new one,
+   falling back to the old.
 2. **Backfill**: copy the old values in batches; verify counts match.
 3. **Contract**: after no running release reads the old column, drop it in its own migration:
 
@@ -77,4 +85,3 @@ SELECT 1;
 - [ ] Down works, or the step says `-- irreversible: reason`; a drop says `-- destructive: reason`.
 - [ ] The model, SQL constants, port and tests changed in the same pull request.
 - [ ] `python3 scripts/check_migrations.py schemas` is clean, and `up`, `down`, `up` ran on a disposable PostgreSQL.
-- [ ] The SQL reads like the `readable-code` examples: one clause and one column per line, comments explain why.
