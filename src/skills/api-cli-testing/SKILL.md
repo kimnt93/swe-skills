@@ -1,6 +1,6 @@
 ---
 name: api-cli-testing
-description: "Test, QA or smoke-test an HTTP API, endpoint, service or command-line tool from outside, as its caller: real inputs, pass or fail with evidence. A web app: web-testing; a whole run: playbook-test; unit tests: tdd."
+description: "Test an HTTP API or a command-line tool as its caller does: send real, realistic inputs, and record for every step the input, the expected result and the observed output (status and body, or exit code, stdout and stderr) with the time it took. Fails wrong, slow and missing answers, and writes evidence and bugs ready to file. Use when asked to test, QA or smoke-test an API, an endpoint, a service or a CLI from outside. For a web app in a browser use web-testing; for a whole test run with a report use playbook-test; for unit tests and test-first coding use tdd."
 metadata:
   group: process
   summary: "Test an API or CLI as its caller: real inputs, observed outputs, pass or fail with evidence"
