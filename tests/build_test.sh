@@ -19,11 +19,12 @@ python3 scripts/build.py >/dev/null
 python3 dist/swe/scripts/validate_skills.py >/dev/null || fail "validate swe"
 [ -f dist/swe/skills/swe/SKILL.md ] || fail "router not renamed to swe"
 grep -q '"name": "swe-skills"' dist/swe/.claude-plugin/marketplace.json || fail "swe marketplace"
-PLUGIN_NAME=qa PLUGIN_DOMAIN=acme.test python3 scripts/build.py >/dev/null
+! grep -q 'example\.com' dist/swe/.claude-plugin/plugin.json || fail "the home page is a placeholder address"
+PLUGIN_NAME=qa PLUGIN_DOMAIN=acme.test PLUGIN_HOMEPAGE=https://acme.test/qa python3 scripts/build.py >/dev/null
 python3 dist/qa/scripts/validate_skills.py >/dev/null || fail "validate qa"
 grep -q '^name: qa$' dist/qa/skills/qa/SKILL.md || fail "router name"
 grep -q '"name": "qa"' dist/qa/.claude-plugin/plugin.json || fail "plugin manifest name"
-grep -q '"homepage": "https://acme.test/qa"' dist/qa/.claude-plugin/plugin.json || fail "default homepage from the domain"
+grep -q '"homepage": "https://acme.test/qa"' dist/qa/.claude-plugin/plugin.json || fail "PLUGIN_HOMEPAGE in the manifest"
 grep -q '"name": "qa-skills"' dist/qa/.claude-plugin/marketplace.json || fail "marketplace name"
 grep -q '`/qa:go-code`' dist/qa/skills/qa/SKILL.md || fail "skill index"
 grep -q '^\*\*Start here\*\*$' dist/qa/skills/qa/SKILL.md || fail "grouped index"
