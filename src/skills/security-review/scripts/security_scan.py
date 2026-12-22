@@ -515,7 +515,7 @@ RISK_RULES = (
         r"(?<![\w.])eval\(|(?<![\w.])exec\(|os\.system\(|subprocess\.|child_process|exec\.Command|innerHTML")),
 )
 HIDDEN_RE = rx("[‪-‮⁦-⁩​‎‏⁠]")
-CONTROL_RE = rx(r"require_?auth|authori[sz]|authenticat|permission|\bcsrf|rate_?limit|\blimiter\b|\bverify|validat|saniti[sz]|"
+CONTROL_RE = rx(r"require_?auth|authori[sz]|authenticat|permission|\bcsrf|rate_?limit|(?<!de)limiter|\bverify|validat|saniti[sz]|"
                 r"\bescape|\bhelmet\b|content-security-policy|\bhmac\b|signature|redact|\bmask|same_?site|http_?only|"
                 r"allow_?list|idempoten|internal-service-token|max_?body|body_?limit", re.I)
 
@@ -987,6 +987,8 @@ def self_test() -> int:
             ("a.py", "name = 'a‮b'", "invisible")):
         expect(f"risk in {path}: {rule}", make_diff(path, added=(line,)), "risk", rule)
     expect("removed control", make_diff("routes.go", removed=('api.Use(requireAuth)',), context=("api := app.Group(\"/v1\")",)), "control", "security control")
+    expect("removed limiter with a prefix", make_diff("routes.ts", removed=('router.post("/login", loginLimiter(), login)',)), "control", "security control")
+    quiet("a delimiter is no limiter", make_diff("a.py", removed=("delimiter = ','",)), "control")
     quiet("a moved control is not removed", make_diff("a.py", added=("    verify_signature(body)",), removed=("verify_signature(body)",)), "control")
     expect("binary", "diff --git a/a.bin b/a.bin\nindex 1..2 100644\nBinary files a/a.bin and b/a.bin differ\n", "unread", "binary")
     expect("long line", make_diff("a.js", added=("x" * 3000,)), "unread", "very long line")
