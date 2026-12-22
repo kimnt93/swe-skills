@@ -1,5 +1,5 @@
 //! Answers shared cases with the real code: one JSON object per line in, one per line out.
-use std::io::{BufRead, BufWriter, Write, stdin, stdout};
+use std::io::{stdin, stdout, BufRead, BufWriter, Write};
 
 use logic_example::payout::payout;
 
@@ -17,7 +17,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let case: Case = serde_json::from_str(&line?)?;
         let answer = payout(case.asked, case.balance, case.limit, case.lot);
         let outcome = format!("{:?}", answer.outcome).to_lowercase();
-        writeln!(out, r#"{{"outcome":"{outcome}","amount":{}}}"#, answer.amount)?;
+        writeln!(
+            out,
+            r#"{{"outcome":"{outcome}","amount":{}}}"#,
+            answer.amount
+        )?;
     }
     Ok(())
 }

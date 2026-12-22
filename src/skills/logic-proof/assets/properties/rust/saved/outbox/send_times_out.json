@@ -1,0 +1,1 @@
+[{"event":"claim","worker":"w1","job":1,"token":1},{"event":"send","worker":"w1","job":1,"new":true},{"event":"crash","worker":"w1"},{"event":"expire","job":1},{"event":"claim","worker":"w1","job":1,"token":2},{"event":"send","worker":"w1","job":1,"new":false},{"event":"finish","worker":"w1","job":1,"token":2,"ok":true}]
