@@ -1,136 +1,60 @@
 # Go + PostgreSQL (go-pg v10, raw SQL)
 
-*Verified on 2026-11-02 with: go-pg v10.15 and goose v3 on live PostgreSQL 17, including the zero-value and use_zero behaviour (scaffold e2e tests). go-pg is in maintenance mode; pgx v5 is the alternative where a repository already uses it.*
+Write **raw SQL**, not query-builder chains: it can be reviewed, pasted into `psql` and explained. go-pg only pools
+connections, binds parameters and scans rows. Reference: `assets/template/internal/infrastructure/postgres/store.go`.
+Variables: `assets/env/postgres.env.example`, read by `config.LoadPostgres`, whose `Loader` names every missing variable
+and never a value. Never log the DSN. `sslmode=disable` is for local use; any other mode sets
+`tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}`.
 
-Write **raw SQL**, not query-builder chains. SQL is explicit, reviewable, copy-pasteable into `psql` and `EXPLAIN`, and
-keeps performance in your hands. go-pg is used for connection pooling, parameter binding and struct scanning only.
-
-Reference: `assets/template/internal/infrastructure/postgres/store.go` (rows, queries, transactions), `assets/template/internal/infrastructure/postgres/migrate.go`, `assets/template/internal/config/`
-(env loader), `assets/env/postgres.env.example`. The same files are compiled and tested in the scaffold template.
-
-## Environment (load from env, never hard-code)
-
-```bash
-# assets/env/postgres.env.example
-POSTGRES_HOST=127.0.0.1   POSTGRES_PORT=5432   POSTGRES_DB=example   POSTGRES_USER=example
-POSTGRES_PASSWORD=        # SECRET: required, no default, never committed; Swarm: POSTGRES_PASSWORD_FILE
-POSTGRES_SSLMODE=disable  POSTGRES_POOL_SIZE=20
-```
+## Row structs
 
 ```go
-l := config.NewLoader(nil)            // assets/template/internal/config/loader.go: os.Getenv, collects every problem
-pgCfg := config.LoadPostgres(l)       // assets/template/internal/config/postgres.go
-if err := l.Err(); err != nil { return err }   // lists each missing variable by name, never a value
-store := postgres.Open(pgCfg)
-```
-
-Host, database, user and password are required; the port defaults to 5432; `sslmode=disable` is for local use only.
-
-## Row structs: the house rules
-
-```go
-// itemRow maps the columns of `items`.
+// itemRow maps the columns of items.
 type itemRow struct {
-    ID        string    `pg:"id,use_zero"`
-    Name      string    `pg:"name,use_zero"`
-    CreatedAt time.Time `pg:"created_at,use_zero"`
-    Label     string    `pg:"-"` // ignored: not a column, filled in Go
+	ID        string    `pg:"id,use_zero"`
+	Name      string    `pg:"name,use_zero"`
+	CreatedAt time.Time `pg:"created_at,use_zero"`
+	Label     string    `pg:"-"` // not a column, filled in Go
 }
 ```
 
-1. **One plain struct per query shape**, fields mapped with `pg:"column"`. Name tags explicitly; never rely on the
-   default snake-casing of field names.
-2. **Ignored fields use `pg:"-"`** (computed values, helpers, joined labels). go-pg never reads or writes them.
-3. **No pointers.** Fields are values (`string`, `int64`, `bool`, `time.Time`), never `*string`/`sql.NullString`. Make columns
-   `NOT NULL DEFAULT ...` so a field is its zero value, never nil. For a nullable legacy column, read it with
-   `COALESCE(col, '')` in the SELECT (the one allowed expression) instead of a pointer.
-4. **No `omitempty`**, on `pg` or `json` tags. A zero value is a value: it is written and serialised, not dropped.
-5. **Tag every written column `use_zero`.** Verified against live PostgreSQL: without it go-pg writes Go zero values
-   (`""`, `0`, `false`, zero time) as **NULL** (2 of 2 test columns became NULL), which breaks `NOT NULL` columns or silently
-   changes meaning. With `use_zero` they are stored as real values and read back unchanged.
-6. **Rows are not domain types.** Convert at the edge (`row.toDomain()`); domain code never sees a `pg` tag.
+1. **One plain struct per query shape.** Every field names its column; `pg:"-"` marks what is not one.
+2. **`use_zero` on every written column.** Without it go-pg writes `""`, `0`, `false` and the zero time as **NULL**
+   (seen on a live PostgreSQL), which breaks a `NOT NULL` column or changes the meaning.
+3. **No pointers, no `sql.NullString`, no `omitempty`.** Columns are `NOT NULL DEFAULT ...`. An old nullable column is
+   read with `COALESCE(col, '')`, the one expression allowed in a select list.
+4. **Rows are not domain types:** convert at the edge (`row.toDomain()`).
 
 ## Queries
 
+The layout of a query is in [readable-code](readable-code.md).
+
 ```go
-// One query per constant, written the way psql would run it: one clause per line, one column per line.
-const (
-    sqlInsertItem = `
-INSERT INTO items (id, name, created_at)
-VALUES (?id, ?name, ?created_at)
-`
-
-    sqlGetItem = `
-SELECT
-    id,
-    name,
-    created_at
-FROM items
-WHERE id = ?
-`
-
-    sqlListItems = `
-SELECT
-    id,
-    name,
-    created_at
-FROM items
-WHERE id IN (?)
-ORDER BY created_at DESC
-LIMIT 500
-`
-)
-
-db.ExecContext(ctx, sqlInsertItem, &row)                 // ?id ?name ?created_at read the struct fields
-db.QueryOneContext(ctx, &row, sqlGetItem, id)            // one row; pg.ErrNoRows when absent
-db.QueryContext(ctx, &rows, sqlListItems, pg.In(ids))    // many rows, one query (no N+1)
-db.QueryOneContext(ctx, pg.Scan(&n), `SELECT count(*) FROM items`)   // a scalar
+db.ExecContext(ctx, sqlInsertItem, &row)              // ?id ?name ?created_at read the struct's fields
+db.QueryOneContext(ctx, &row, sqlGetItem, id)         // pg.ErrNoRows when absent
+db.QueryContext(ctx, &rows, sqlListItems, pg.In(ids)) // WHERE id IN (?): many rows, one query
+db.QueryOneContext(ctx, pg.Scan(&n), sqlCountItems)   // a scalar
 ```
 
-- SQL is a named `const` next to the method that runs it. Placeholders are `?` (positional) or `?field` (struct field).
-  **Never concatenate user input**; for a code-chosen identifier use `pg.Ident`, for a code-chosen fragment `pg.Safe`.
-- Select the columns the struct needs, **as they are**: no `::text`, `::float8`, `CAST` or `to_char` in the select list. The `pg`-tagged struct does the
-  conversion (go-pg scans `uuid` into `string` and `timestamptz` into `time.Time`, verified live). `SELECT *` is not allowed in code. Layout rules: [readable-code](readable-code.md).
-- Always the context variants (`ExecContext`, `QueryContext`, `QueryOneContext`); `ctx` is the first parameter.
-- **Bound every list** (`LIMIT`), index filter columns in the migration, no N+1.
-- **Idempotent writes:** `INSERT ... ON CONFLICT (id) DO UPDATE SET ...` so replays converge.
-- **Work queues:** `SELECT ... ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED` inside a transaction (`ClaimOldest`).
-- **Transactions:** `db.RunInTransaction(ctx, func(tx *pg.Tx) error {...})`: one per business operation, rollback on error,
-  no other repository, Redis, Kafka or HTTP call inside. Keep one global lock order when locking several rows.
-- **Errors:** `errors.Is(err, pg.ErrNoRows)` -> the application sentinel (`application.ErrNotFound`); wrap the rest
-  (`fmt.Errorf("list items by id: %w", err)`); never return driver text to a client.
-- **Money/exact numbers:** `numeric` in SQL; convert to a decimal or scaled integer at the edge; never compare floats with `==`.
+- **Never concatenate input into SQL.** A column or table name chosen by code uses `pg.Ident`, a fragment chosen by code
+  `pg.Safe`.
+- **Every list has a `LIMIT`,** its filter columns an index in the migration, and no query runs per row.
+- **Idempotent writes:** `INSERT ... ON CONFLICT (id) DO UPDATE SET ...`.
+- **A work queue** is `SELECT ... ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED` inside a transaction
+  (`ClaimOldest`).
+- **One transaction per business operation:** `db.RunInTransaction(ctx, func(tx *pg.Tx) error {...})`. No other
+  repository, Redis, Kafka or HTTP call inside it. Several rows are locked in one global order.
+- **Errors:** `errors.Is(err, pg.ErrNoRows)` becomes `application.ErrNotFound`; wrap the rest; driver text never reaches
+  a client.
+- **Exact numbers:** `numeric` in SQL, a decimal or a scaled integer in Go. Never floats for money.
 - **Timestamps:** `timestamptz`, UTC in and out (`row.CreatedAt.UTC()`).
+- **Health:** `db.Ping(ctx)` is the `postgres` check of `/healthz`.
+- **Traces:** wrap a repository method in `PeerSpan(ctx, "postgres", "select orders")` (`service-tracing`). Not go-pg's
+  own hook (`extra/pgotel`): it writes the query with its values into the span. No SQL text or argument in a span.
 
-## Pool, TLS, health
+## Migrations
 
-`pg.Options{PoolSize, DialTimeout, ReadTimeout}`; any `sslmode` other than `disable` sets
-`tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}`. `db.Ping(ctx)` is the `postgres` check of `/healthz` (api-contract skill). Never log the DSN
-or password.
-
-## Migrations (goose)
-
-- Files `schemas/NNNN_name.sql` with `-- +goose Up` and a working `-- +goose Down`; **never edit a released file**, add a
-  version. Columns `NOT NULL DEFAULT ...` (see `0002_zero_values.sql`).
-- `postgres.Migrate(ctx, cfg, "schemas")` (goose through `database/sql` with pgx's stdlib driver, migrations only) runs from
-  `cmd/api migrate` as a one-shot job before the service rolls out (`deployment-setup`: `migration_compose_file`).
-- A schema change = migration + row struct + SQL constant + port change + test, in one change. Safe patterns (concurrent indexes, backfills,
-  expand and contract) and the migration linter: the `db-migrations` skill. Prefer an ORM? Only when asked: the `db-orm` skill (GORM).
-
-## Tracing
-
-Do not use go-pg's own OTel hook (`extra/pgotel`): it writes the query with its values into the span. Wrap repository methods with `PeerSpan(ctx, "postgres", "select orders")` from
-`service-tracing`. Never put SQL text or arguments in spans.
-
-## Checks
-
-```bash
-golangci-lint run ./... && go test -race ./...
-docker compose -f docker-compose.infra.local.yaml up -d postgres && scripts/health.sh --wait postgres
-set -a; . ./.env; set +a; go test -tags integration -race ./internal/e2e/...   # migrate, round trip, zero values, upsert, SKIP LOCKED
-```
-
-## Example usage
-
-- “Add a repository method that lists open orders by customer: raw SQL, bounded, with an index.”
-- “Write the migration and the row struct for a new `shipments` table (no pointers, use_zero).”
+A schema change is migration + row struct + SQL constant + port + test in one change. The goose file in `schemas/` runs
+from `cmd/api migrate` as a one-shot job before the service rolls out (`postgres.Migrate`, which uses pgx's
+`database/sql` driver for this only). Safe patterns and the linter: the `db-migrations` skill. An ORM, only when asked:
+`db-orm`.
