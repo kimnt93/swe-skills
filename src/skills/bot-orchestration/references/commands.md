@@ -10,7 +10,7 @@ outside the worktree: an untracked file blocks its removal.
 
 ```bash
 ORCA bot chats                      # the '(this chat)' line: your chat's id, and its title, your chat's name
-ORCA bot list                       # the bot names
+ORCA bot list                       # the bots you can reach, here and on paired computers
 ```
 
 ## bot → bot: delegate
@@ -32,8 +32,7 @@ A handoff returns nothing by itself: the receiving bot **must** send a status to
 The same rules and the same child chat, with `--on`:
 
 ```bash
-ORCA environment list                                    # the paired computers
-ORCA bot list --environment <computer>                   # the bots there
+ORCA bot list                                            # a bot elsewhere has a line 'On: <computer>'
 ORCA orchestration send --on <computer> --to "bot:<name>" --chat new --type handoff --subject "<parent chat name>" --body-file delegate.md
 ORCA bot chats --environment <computer> --bot "<name>"   # the child chat's id, for every later --chat <id>
 ```

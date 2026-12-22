@@ -36,6 +36,9 @@ or `<prefix>-github` in an install whose folders carry a prefix. `@PLUGIN@-work`
 | bot → bot | **status** when done or blocked | `send --to "bot:<name>" --chat <return chat id> --type status` | [bot report](assets/bot-report.template.md) |
 | bot → bot | **follow up** on a delegated job: changes, merged, stopped | `send --to "bot:<name>" --chat <child chat id> --type handoff` | [follow-up](assets/follow-up.template.md) |
 
+**A bot on another computer:** the same messages and the same child chat, sent with `--on <computer>`
+([how](references/commands.md#a-bot-on-another-computer)).
+
 A message to **your own** agent after its brief (`send --to dispatch:<id>`) is free text: it comes from its bot.
 An agent is never given a bot's handoff: it gets an agent brief.
 
@@ -110,7 +113,8 @@ the bot that delegated the job (`question`, or `Needs` in its status), never aro
 own mapping skill, kept outside this repository: the orchestrating bot reads it first, and only without one reads the
 bot list.
 
-**Look first** (the team's mapping skill, else `ORCA bot list`). When a bot has the role, hand it the job. **Do not start that role's agents yourself.**
+**Look first** (the team's mapping skill, else `ORCA bot list`). The bots of paired computers count too: the list shows them
+with an `On:` line. When a bot has the role, hand it the job. **Do not start that role's agents yourself.**
 A bot starts agents for **its own** job only. Only when no bot has the role may the delegating bot start the agent.
 
 | Role bot | Owns | Does not |
