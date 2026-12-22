@@ -8,7 +8,7 @@ The template is the rule. Each line 'Key: <...>' must appear with the placeholde
 placeholder is a fixed rule and must appear exactly, with nothing added to it; a first line '<A | B>: ...' means the message starts with
 one of those words. An angle-bracket list such as '<simple | medium | hard>' limits the value to those words.
 AGENT_TEMPLATES=<dir> overrides the templates.
-Exit 0 = clean, 1 = findings, 2 = usage. Standard library only.
+Exit 0 = clean, 1 = findings, 2 = usage, or a file that cannot be read. Standard library only.
 """
 
 from __future__ import annotations
@@ -102,18 +102,32 @@ def self_test() -> int:
     assert any("Deliver" in x for x in lint("agent-brief", re.sub(r"(?m)^Deliver: .*$", "Deliver: whatever", brief)))
     assert "first line" in lint("bot-report", good["bot-report"].replace("PR READY", "All good", 1))[0]
     assert "secret" in lint("agent-report", good["agent-report"] + "token = abcdefgh12345678\n")[0]
+    assert main(["delegate", "--body-file", str(ASSETS / "gone.md")]) == 2, "a missing file is a wrong call"
     print("self-test passed: five messages, their return addresses and agent limits that cannot be weakened")
     return 0
+
+
+class Parser(argparse.ArgumentParser):
+    """A wrong call is one line: what is wrong, and the right call."""
+
+    def error(self, message: str):
+        self.exit(2, f"message_lint.py: {message}. Right: message_lint.py <{'|'.join(KINDS)}> --body-file msg.md\n")
 
 
 def main(argv: list[str]) -> int:
     if "--self-test" in argv[:1]:
         return self_test()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("kind", choices=KINDS)
     parser.add_argument("--body-file", required=True)
     args = parser.parse_args(argv)
-    problems = lint(args.kind, Path(args.body_file).read_text(encoding="utf-8"))
+    try:
+        body = Path(args.body_file).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        why = error.strerror if isinstance(error, OSError) else "it is not UTF-8 text"
+        print(f"message_lint.py: --body-file {args.body_file}: {why}", file=sys.stderr)
+        return 2
+    problems = lint(args.kind, body)
     for problem in problems:
         print("PROBLEM", problem)
     print(f"{len(problems)} problem(s)")
