@@ -1,7 +1,8 @@
 # Metric contract (Pathway pipelines)
 
 The metric set every Pathway pipeline exports, so one dashboard (`assets/grafana-dashboard.json`) covers all of them.
-`scripts/otlp_check.py` encodes exactly this file; `assets/template/src/pipeline/pipeline_metrics.py` implements it. Keep the three in step.
+`scripts/otlp_check.py` encodes exactly this file; `assets/template/src/pipeline/pipeline_metrics.py` implements it.
+Keep the three in step.
 
 A Pathway job has one of two roles:
 
@@ -19,8 +20,8 @@ A Pathway job has one of two roles:
 | `deployment.environment` | `local`, `stg`, `prod` |
 | `host.name` | the node |
 
-Mimir/Prometheus turns `service.name` into the label `service_name`; the dashboard filters on it. Pipeline, topic, symbol, user and
-window are **never** metric labels.
+Mimir/Prometheus turns `service.name` into the label `service_name`; the dashboard filters on it. Pipeline, topic,
+symbol, user and window are **never** metric labels.
 
 ## Catalog
 
@@ -38,10 +39,12 @@ window are **never** metric labels.
 | `stream_pipeline_latest_event_timestamp_seconds` | gauge | - | unix seconds of the newest live input (event time) |
 | `stream_pipeline_consumer_lag` | gauge | - | Kafka lag of the input topic(s), summed over partitions |
 
-`stream_pipeline_connection_active`, `_reconnects_total` and `_in_flight` belong to feed-ingestion services and are not used by Pathway.
+`stream_pipeline_connection_active`, `_reconnects_total` and `_in_flight` belong to feed-ingestion services and are not
+used by Pathway.
 
-Histogram buckets (ms): `1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000`. Instruments carry no unit. Export
-interval 10 s (`OTEL_METRIC_EXPORT_INTERVAL_MS`); temporality cumulative (the SDK default; never switch to delta).
+Histogram buckets (ms): `1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000`. Instruments carry
+no unit. Export interval 10 s (`OTEL_METRIC_EXPORT_INTERVAL_MS`); temporality cumulative (the SDK default; never switch
+to delta).
 
 ## Statuses
 
@@ -58,41 +61,50 @@ received - dropped - published = work still in the dataflow (>= 0), or rows that
 | sink | rows read from the input topic | rows the store cannot accept (no event time, unknown type) | rows written |
 
 - Dropping is for deliberate discards. A failure is `errors_total`, never a drop.
-- A windowed aggregation folds many inputs into one output row: `published` counts output rows, so `received - dropped - published` is
-  not zero and that is fine. Use the rate of `received` and of `published` separately, not their difference.
-- Count only additions from `pw.io.subscribe(on_change)` (`is_addition`); a retraction is an update of a row already counted.
-- `published` means handed to the Kafka writer, not acknowledged by the broker (Pathway does not surface per-message acks).
+- A windowed aggregation folds many inputs into one output row: `published` counts output rows, so
+  `received - dropped - published` is not zero and that is fine. Use the rate of `received` and of `published`
+  separately, not their difference.
+- Count only additions from `pw.io.subscribe(on_change)` (`is_addition`); a retraction is an update of a row already
+  counted.
+- `published` means handed to the Kafka writer, not acknowledged by the broker: Pathway does not show that, the Kafka
+  client's own metrics do.
 
 ## How to compute each value
 
-- **latency_ms**: once per published row, `max(0, now - event_time_ms)`; use the Kafka record timestamp when the payload has no event
-  time. It includes `autocommit_duration_ms` (the batching delay): a p95 near that value is the buffer, not slowness.
+- **latency_ms**: once per published row, `max(0, now - event_time_ms)`; the Kafka record timestamp when the payload has
+  no event time.
 - **payload_bytes_total**: output size at publish time.
-- **kafka_healthy**: a background probe every 5-15 s that asks the broker for the metadata of the topics the job needs; 1 when they
-  exist with partitions, else 0. Never block or retry rows inside the probe.
-- **consumer_lag**: per partition `high_watermark - 1 - last_processed_offset` (floor 0), summed; probe watermarks every 15 s.
-- **last_message_age_ms / latest_event_timestamp_seconds**: keep one "newest live input" timestamp, compute the age in the gauge
-  callback so it grows between rows. Emit nothing (not 0) until the first live row.
-- **running / start_timestamp / restarts**: set on construction; `running` goes to 0 on the shutdown path before the final flush.
-- **errors_total**: count each failure once, where it is detected and survived. A failure that kills the process is a restart.
+- **kafka_healthy**: a background probe every 5-15 s that asks the broker for the metadata of the topics the job needs;
+  1 when they exist with partitions, else 0. Never block or retry rows inside the probe.
+- **consumer_lag**: per partition `high_watermark - 1 - last_processed_offset` (floor 0), summed; probe watermarks every
+  15 s.
+- **last_message_age_ms / latest_event_timestamp_seconds**: keep one "newest live input" timestamp, compute the age in
+  the gauge callback so it grows between rows. Emit nothing (not 0) until the first live row.
+- **running / start_timestamp / restarts**: set on construction; `running` goes to 0 on the shutdown path before the
+  final flush.
+- **errors_total**: count each failure once, where it is detected and survived. A failure that kills the process is a
+  restart.
 
 ## Always-on versus after-traffic
 
-Exported from the first collection (the checker requires them): `running`, `restarts_total`, `start_timestamp_seconds`. The rest appear
-after traffic (a counter has no series before its first add). Dashboards tolerate absent series.
+Exported from the first collection (the checker requires them): `running`, `restarts_total`, `start_timestamp_seconds`.
+The rest appear after traffic (a counter has no series before its first add). Dashboards tolerate absent series.
 
 ## Prometheus/Mimir naming
 
-`stream_pipeline_messages_total` keeps its name; the histogram becomes `stream_pipeline_latency_ms_bucket|_sum|_count`; set no
-instrument units (they would rename the series). Resource attributes are not labels except `service.name` -> `service_name`.
+`stream_pipeline_messages_total` keeps its name; the histogram becomes `stream_pipeline_latency_ms_bucket|_sum|_count`;
+set no instrument units (they would rename the series). Resource attributes are not labels except `service.name` ->
+`service_name`.
 
 ## Transport and auth
 
-OTLP over HTTP (protobuf) to `{OTEL_EXPORTER_OTLP_ENDPOINT}/v1/metrics`; an empty endpoint turns metrics off. `Authorization: Bearer`
-from `OTEL_AUTH_TOKEN` or the file named by `OTEL_AUTH_TOKEN_FILE`; never logged. A 404 on the real export means `/v1/metrics` was not appended.
+OTLP over HTTP (protobuf) to `{OTEL_EXPORTER_OTLP_ENDPOINT}/v1/metrics`; an empty endpoint turns metrics off.
+`Authorization: Bearer` from `OTEL_AUTH_TOKEN` or the file named by `OTEL_AUTH_TOKEN_FILE`; never logged. A 404 on the
+real export means `/v1/metrics` was not appended.
 
 ## Extending the contract
 
-Add a metric only when it is a service-wide aggregate for a whole role. In one change: this file, `scripts/otlp_check.py` (`KINDS`
-and the role sets), `pipeline_metrics.py`, `assets/grafana-dashboard.json`, and `python3 ../data-dagster/scripts/check_dashboard.py` to
-prove the dashboard only queries emitted metrics. Per-symbol or per-window detail goes to logs.
+Add a metric only when it is a service-wide aggregate for a whole role. In one change: this file,
+`scripts/otlp_check.py` (`KINDS` and the role sets), `pipeline_metrics.py`, `assets/grafana-dashboard.json`, and
+`python3 ../data-dagster/scripts/check_dashboard.py` to prove the dashboard only queries emitted metrics. Per-symbol or
+per-window detail goes to logs.
