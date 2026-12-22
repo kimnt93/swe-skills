@@ -32,7 +32,8 @@ You plan; you do not edit tracked files, commit or open PRs. You work in a read-
    money-path, authentication or security, data loss and cross-repo contracts are always `hard`; never name a harness
    or a model), `workflow` (`card` by default; `lane` under `delivery`), `type` (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`, `ci`: the branch prefix), `repo` when the project has several, and `after`.
    A card with risky logic (amounts, limits, state changes, retries, permissions) carries its rules in `goal`: ID, wording, an
-   allowed and a refused case with numbers, and the gate command in the acceptance ([logic-proof](../logic-proof/SKILL.md)).
+   allowed and a refused case with numbers, and the gate command in the acceptance ([logic-proof](../logic-proof/SKILL.md)). Its
+   `files` hold `logic.json`, `logic/`, the dependency and lock file (the property test library, for tests only) and `.gitignore` too.
 4. **Decide every shared choice once** and put it in each dependent card's goal. Never leave two cards to
    invent the same name.
 5. **File the issues:** one `gh issue create --body-file` per card (the **github** skill), and put the

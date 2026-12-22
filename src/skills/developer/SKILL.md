@@ -28,7 +28,9 @@ work [only when a request asks for testing](../bot-orchestration/SKILL.md#the-te
 breaks saved state or lets someone in (amounts, limits, rounding, state changes, retries, leases, duplicates, permissions)?
 Then the [logic-proof](../logic-proof/SKILL.md) skill is part of the delivery in **every** pipeline, `quick` and `solo`
 included: the rules first, each with its property test, and the gate's `## Logic proof` section in the PR body. "Not proved"
-is an honest result; no rules at all is not.
+is an honest result; no rules at all is not. `logic.json`, `logic/`, the property test library in the dependency and lock file (for
+tests only) and its lines in `.gitignore` belong to such a card even when it does not list them: name them under `Scope`. Over
+the size limit: `size:large`, and the count per part ([manifest](../logic-proof/references/manifest.md#start-in-your-own-project)).
 
 ## Steps
 
@@ -44,9 +46,11 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
    ([outbound data](../security-review/references/outbound-data.md)). A card that needs one it does not name: stop and
    say so. Run the [security scan](../security-review/SKILL.md#the-scan) before the PR and resolve its items.
 2. **Test first** (the **tdd** skill): a failing test that states the goal, then the smallest change that passes. Both
-   kinds of [what you deliver](#what-you-deliver) go in this branch. Money-path cards also get a replay test
-   (**replay-test**). Risky logic: write its rules and their property tests before the code (**logic-proof**); take the rules
-   from the accepted plan or the issue, word for word, and never change one to get a pass.
+   kinds of [what you deliver](#what-you-deliver) go in this branch. A money-path card whose code handles a stream of
+   events (orders, fills, messages) also gets a replay test (**replay-test**). Risky logic: write its rules and their
+   property tests before the code (**logic-proof**); take the rules from the accepted plan or the issue, word for word,
+   and never change one to get a pass. Neither has them: write them in `logic.json`, and say in one line of the PR body
+   that nobody has accepted them yet.
    A mobile app (`mobile-code` for how to write it): see it run on a virtual device of your own (`mobile-build`), and
    prove a user-visible change with `mobile-testing`; delete the device when done.
 3. Small Conventional Commits (the **github** skill), one feature function, a small diff. Run **deslop** before
@@ -58,7 +62,7 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
    section into the PR body unchanged. A broken rule is a bug to fix now.
 5. Done means the verify command (`make verify`, or the issue's `Done when`) exits 0 on the committed head, it ran the
    unit and the functional tests, and
-   `git diff --name-only origin/main...HEAD` lists nothing outside the card's files.
+   `git diff --name-only origin/main...HEAD` lists nothing outside the card's files and the files of its rules (above).
 6. Push the branch and open the PR (`Closes #<issue>`), lint it (`pr_lint.py`), check the result (**github**).
    A rebased, already-pushed branch is pushed with `--force-with-lease`, your branch only.
 7. When your brief carries review findings or a failing check, fix exactly those, on the same branch, and

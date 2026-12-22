@@ -103,7 +103,7 @@ without it, with a proven finding, or with an outbound path its issue does not n
 ## Risky logic
 
 When the change holds risky logic or touches a file that a `logic.json` covers, follow the
-[review page](../logic-proof/references/review.md) of the `logic-proof` skill: compare the rules with the accepted plan, run the gate
+[review page](../logic-proof/references/review.md) of the `logic-proof` skill: compare the rules with the accepted plan or the issue, when there is one, run the gate
 **from the installed skill** on this head (its manifest runs the PR's commands, so only when the code is safe to run), and put
 the section it prints into the verdict as `## Logic proof`. **It adds no merge condition:** a rule the real code breaks is an
 ordinary finding, and so is a rule of the accepted plan or the issue that is missing; "not proved", "rules changed" and risky logic

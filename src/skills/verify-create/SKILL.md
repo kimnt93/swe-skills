@@ -39,8 +39,9 @@ CI runs what agents run. Per surface, `make verify` must include:
 | Frontend | `tsc --noEmit`, `eslint`, `vitest run` | `next build` or `vite build`, then `playwright test` |
 | money-path | — | the `replay-test` checks (clean, duplicate, redelivery) |
 
-Property tests of risky logic are ordinary tests of `make verify`, with a small number of cases. Lean, TLA+ and planted faults run
-through the gate of the [logic-proof](../logic-proof/SKILL.md) skill, by hand or nightly, not as a required check.
+Property tests of risky logic are ordinary tests of `make verify`, with a small number of cases, and so are the tests of its
+[saved answers and runs](../logic-proof/references/manifest.md#saved-answers-and-runs): they compare the code with what the proved model
+answered, without Lean or Java. Lean, TLA+ and planted faults run through the gate of the [logic-proof](../logic-proof/SKILL.md) skill, by hand or nightly, not as a required check.
 
 CI's `verify` job (the `deployment-setup` workflow template) runs the same target; make it a
 required check.
