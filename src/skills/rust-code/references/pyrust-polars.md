@@ -1,6 +1,6 @@
 # pyo3 + polars
 
-*Verified on 2026-11-02 with: pyo3 0.28, pyo3-polars 0.27, polars =0.54.4 (Rust) exchanging frames with Python polars 2.0, built by maturin (8 pytest tests pass). Re-test when any version of the set changes.*
+*Verified on 2026-12-22 with: pyo3 0.29, pyo3-polars 0.28, polars =0.55.2 (Rust) exchanging frames with the newest Python polars, built by maturin (8 pytest tests pass). Re-test when any version of the set changes.*
 
 Reference: `assets/pyrust-polars/lib_with_polars.rs` (the pyo3 crate with `ema_frame`), `assets/pyrust-polars/test_frame.py`, `assets/pyrust-polars/polars.toml.snippet`. Use polars, **not pandas**,
 across the boundary: Arrow memory is shared, so nothing is converted row by row.
@@ -8,8 +8,8 @@ across the boundary: Arrow memory is shared, so nothing is converted row by row.
 ## Dependencies (one version set)
 
 ```toml
-polars = { version = "=0.54.4", default-features = false }                       # exact pin, features only as needed
-pyo3-polars = { version = "0.27", default-features = false, features = ["derive", "lazy"] }
+polars = { version = "=0.55.2", default-features = false }                       # exact pin, features only as needed
+pyo3-polars = { version = "0.28", default-features = false, features = ["derive", "lazy"] }
 ```
 
 `pyo3-polars`, `polars` and `pyo3` are released together; copy the set the repository already pins. `default-features = false` keeps compile
