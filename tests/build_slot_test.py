@@ -613,6 +613,8 @@ class InstallTest(unittest.TestCase):
         self.env.update(PLUGIN_HOME=str(self.home), SWE_BUILD_SLOT_DIR=str(self.tmp / "queue"), GOENV="off")
         self.bin = self.home / ".local" / "bin"
         self.files = [f"{COMMAND}.cmd", f"{COMMAND}.py"] if WINDOWS else [COMMAND]
+        if (DIST / "skills" / "github" / "scripts" / "work.py").exists():  # the installer's second command
+            self.files += [f"{NAME}-work.cmd", f"{NAME}-work.py"] if WINDOWS else [f"{NAME}-work"]
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -644,6 +646,24 @@ class InstallTest(unittest.TestCase):
         self.installer("install", "--bin-only")
         self.assertIn("would remove", self.installer("uninstall", "--bin-only", "--dry-run").stdout)
         self.assertEqual(sorted(p.name for p in self.bin.iterdir()), sorted(self.files))
+
+    def test_the_work_command_starts_the_script_of_the_build(self) -> None:
+        """With a stand-in for the script, in a copy of the build; the launcher has a Windows form too."""
+        build = self.tmp.resolve() / "a build"  # Windows: the long form of a short folder name, as the installer has it
+        shutil.copytree(DIST, build)
+        script = build / "skills" / "github" / "scripts" / "work.py"
+        script.write_text("import os, sys; print('|'.join(sys.argv[1:]), os.path.dirname(__file__)); sys.exit(3)\n")
+        run = subprocess.run([sys.executable, str(build / "scripts" / "install.py"), "install", "--bin-only"], env=self.env,
+                             cwd=self.tmp, capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        command = str(self.bin / (f"{NAME}-work" + (".cmd" if WINDOWS else "")))
+        result = subprocess.run([command, "start", "a b"], cwd=self.home, env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual((result.returncode, result.stdout.strip()), (3, f"start|a b {script.parent}"), result.stderr)
+        script.unlink()
+        result = subprocess.run([command, "start"], cwd=self.home, env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1, result.stderr)
+        self.assertIn("the source folder was moved or deleted; install the skills again", result.stderr)
 
     def test_never_overwrites_a_file_it_did_not_write(self) -> None:
         self.bin.mkdir(parents=True)

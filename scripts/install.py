@@ -6,6 +6,7 @@
     python3 scripts/install.py install   --detected                        # every harness found on this machine
     python3 scripts/install.py install   --all --scope project --project-dir ~/code/app
     python3 scripts/install.py install   --dir ~/some/harness/skills      # any harness that reads a skills directory
+    python3 scripts/install.py install   --installed                       # refresh every harness that has it, no other
     python3 scripts/install.py status | agents | uninstall --agent codex
 
 How the `<name>:` name is produced
@@ -17,13 +18,18 @@ How the `<name>:` name is produced
     `<name>-go-code`), rewriting the `name:` field and the links between skills.
   * The router skill `<name>` keeps its own name everywhere, so the entry command is `/<name>` (Claude Code accepts a
     plugin skill named like its plugin as `/<name>`), `$<name>:<name>` (Codex), `/skill:<name>` (omp) and `<name>` elsewhere.
-Every installed directory carries a `.<name>-install` marker; uninstall and updates touch only directories that have it.
+Every installed directory carries a `.<name>-install` marker that names its skill; uninstall and updates touch only
+directories that have it under the name it was installed as, so a skill the person wrote or copied stays.
+Every install and uninstall ends by asking the harness what it has now, and exits 1 when that is not what was asked for.
 
-The command `<name>-build-slot` (the build-slot skill's script) goes into a bin directory with every user-scope install
-and uninstall: --bin-dir, default ~/.local/bin (on Windows the same path under %USERPROFILE%, with a
-`<name>-build-slot.cmd` launcher). It never overwrites a file it did not write, warns when the directory is not on
-PATH and edits no shell profile. --no-bin skips it; --bin-only does only that (the native way on Windows, where make may be missing):
+Commands on PATH (the table COMMANDS): `<name>-build-slot` (a copy of the build-slot skill's script) and `<name>-work` (a
+launcher that starts the github skill's work.py in this build, which needs the files beside it; left out when the build
+has no such script). A user-scope install writes them into a bin directory: --bin-dir, default ~/.local/bin (on Windows the
+same path under %USERPROFILE%, with a `.cmd` launcher each). Uninstall removes them when no harness has the skills any
+more. The installer never overwrites a file it did not write, warns when the directory is not on PATH and edits no shell
+profile. --no-bin skips them; --bin-only does only that (the native way on Windows, where make may be missing):
     python scripts/build.py && python dist/<name>/scripts/install.py install --bin-only
+PLUGIN_HOME=<dir> uses another home, for the harnesses' own commands too (tests).
 Standard library only.
 """
 
@@ -57,7 +63,9 @@ class Agent:
     label: str
     user: str  # global skills directory ("~" expanded)
     project: str  # project-relative skills directory
-    commands: tuple[str, ...] = ()  # executables whose presence means "installed"
+    # executables whose presence means "installed"; none where another program has the same name (goose and forge are also
+    # a migration tool and a build tool, zed a ZFS daemon, bob an editor's version manager, cmd the Windows shell)
+    commands: tuple[str, ...] = ()
     home_dirs: tuple[str, ...] = ()  # directories whose presence means "installed"
     plugin: str = ""  # "claude" | "codex" | "omp": supports plugin install with a namespace
     subdir: str = ""  # extra category directory inside the skills directory (Hermes)
@@ -78,7 +86,7 @@ AGENTS: dict[str, Agent] = {
     "cursor": Agent("Cursor", "~/.cursor/skills", ".agents/skills", ("cursor-agent", "cursor"), ("~/.cursor",)),
     "github-copilot": Agent("GitHub Copilot", "~/.copilot/skills", ".agents/skills", ("copilot",), ("~/.copilot",)),
     "windsurf": Agent("Windsurf", "~/.codeium/windsurf/skills", ".windsurf/skills", ("windsurf",), ("~/.codeium/windsurf",)),
-    "goose": Agent("Goose", "~/.config/goose/skills", ".goose/skills", ("goose",), ("~/.config/goose",)),
+    "goose": Agent("Goose", "~/.config/goose/skills", ".goose/skills", (), ("~/.config/goose",)),
     "cline": Agent("Cline", "~/.agents/skills", ".agents/skills", ("cline",), ("~/.cline",)),
     "roo": Agent("Roo Code", "~/.roo/skills", ".roo/skills", (), ("~/.roo",)),
     "kilo": Agent("Kilo Code", "~/.kilo/skills", ".agents/skills", ("kilo",), ("~/.kilo",)),
@@ -99,17 +107,17 @@ AGENTS: dict[str, Agent] = {
     "openclaw": Agent("OpenClaw", "~/.openclaw/skills", "skills", ("openclaw",), ("~/.openclaw",)),
     "pi": Agent("Pi", "~/.agents/skills", ".agents/skills", (), ("~/.pi",)),
     "warp": Agent("Warp", "~/.agents/skills", ".agents/skills", (), ("~/.warp",)),
-    "zed": Agent("Zed", "~/.agents/skills", ".agents/skills", ("zed",), ("~/.config/zed",)),
+    "zed": Agent("Zed", "~/.agents/skills", ".agents/skills", (), ("~/.config/zed",)),
     "kimi-code-cli": Agent("Kimi Code CLI", "~/.agents/skills", ".agents/skills", ("kimi",), ("~/.kimi",)),
     "antigravity-cli": Agent("Antigravity CLI", "~/.gemini/antigravity-cli/skills", ".agents/skills", (), ("~/.gemini/antigravity-cli",)),
-    "bob": Agent("IBM Bob", "~/.bob/skills", ".bob/skills", ("bob",), ("~/.bob",)),
+    "bob": Agent("IBM Bob", "~/.bob/skills", ".bob/skills", (), ("~/.bob",)),
     "cortex": Agent("Cortex Code (Snowflake)", "~/.snowflake/cortex/skills", ".cortex/skills", (), ("~/.snowflake/cortex",)),
-    "forgecode": Agent("ForgeCode", "~/.forge/skills", ".forge/skills", ("forge",), ("~/.forge",)),
+    "forgecode": Agent("ForgeCode", "~/.forge/skills", ".forge/skills", (), ("~/.forge",)),
     "grok": Agent("Grok Build", "~/.grok/skills", ".grok/skills", ("grok",), ("~/.grok",)),
     "tabnine-cli": Agent("Tabnine CLI", "~/.tabnine/agent/skills", ".tabnine/agent/skills", ("tabnine",), ("~/.tabnine",)),
     "rovodev": Agent("Rovo Dev (Atlassian)", "~/.rovodev/skills", ".rovodev/skills", (), ("~/.rovodev",)),
     "zencoder": Agent("Zencoder", "~/.zencoder/skills", ".zencoder/skills", (), ("~/.zencoder",)),
-    "command-code": Agent("Command Code", "~/.commandcode/skills", ".commandcode/skills", ("cmd",), ("~/.commandcode",)),
+    "command-code": Agent("Command Code", "~/.commandcode/skills", ".commandcode/skills", (), ("~/.commandcode",)),
     "lingma": Agent("Lingma (Alibaba)", "~/.lingma/skills", ".lingma/skills", (), ("~/.lingma",)),
     "deepagents": Agent("Deep Agents", "~/.deepagents/agent/skills", ".agents/skills", ("deepagents",), ("~/.deepagents",)),
     "neovate": Agent("Neovate", "~/.neovate/skills", ".neovate/skills", ("neovate",), ("~/.neovate",)),
@@ -124,9 +132,36 @@ AGENTS: dict[str, Agent] = {
 }
 
 
-COMMAND = f"{PLUGIN}-build-slot"
-COMMAND_SOURCE = SKILLS / "build-slot" / "scripts" / f"{COMMAND}.py"
-COMMAND_MARK = f"{COMMAND}: installed by the {PLUGIN} installer; uninstall removes it"
+@dataclass(frozen=True)
+class Command:
+    name: str
+    source: Path
+    copied: bool  # True: the script stands alone and is copied. False: a launcher starts it inside this build
+
+    @property
+    def mark(self) -> str:
+        return f"{self.name}: installed by the {PLUGIN} installer; uninstall removes it"
+
+
+COMMANDS = (
+    Command(f"{PLUGIN}-build-slot", SKILLS / "build-slot" / "scripts" / f"{PLUGIN}-build-slot.py", copied=True),
+    Command(f"{PLUGIN}-work", SKILLS / "github" / "scripts" / "work.py", copied=False),
+)
+LAUNCHER = '''#!/usr/bin/env python3
+# {mark}
+import os
+import subprocess
+import sys
+
+SCRIPT = {script!r}
+if not os.path.isfile(SCRIPT):
+    print("{name}: " + SCRIPT + " is gone: the source folder was moved or deleted; install the skills again", file=sys.stderr)
+    sys.exit(2)
+COMMAND = [sys.executable, SCRIPT] + sys.argv[1:]
+if os.name == "nt":
+    sys.exit(subprocess.call(COMMAND))
+os.execv(sys.executable, COMMAND)
+'''
 # Windows: find the py launcher, else python; pass every argument and the exit code through. No ( ) block:
 # an unquoted ) in the arguments would end it.
 CMD_LAUNCHER = """@echo off
@@ -142,17 +177,31 @@ exit /b %ERRORLEVEL%
 """
 
 
-def command_files(windows: bool) -> dict[str, bytes]:
-    shebang, rest = COMMAND_SOURCE.read_text(encoding="utf-8").split("\n", 1)
-    script = f"{shebang}\n# {COMMAND_MARK}\n{rest}".encode("utf-8")
-    if not windows:
-        return {COMMAND: script}
-    launcher = CMD_LAUNCHER.format(mark=COMMAND_MARK, command=COMMAND).replace("\n", "\r\n").encode("ascii")
-    return {f"{COMMAND}.py": script, f"{COMMAND}.cmd": launcher}
+def file_names(command: Command) -> list[str]:
+    return [f"{command.name}.py", f"{command.name}.cmd"] if os.name == "nt" else [command.name]
 
 
-def written_by_us(path: Path) -> bool:
-    return path.is_file() and not path.is_symlink() and COMMAND_MARK.encode() in path.read_bytes()
+def command_files(command: Command) -> dict[str, bytes]:
+    if command.copied:
+        shebang, rest = command.source.read_text(encoding="utf-8").split("\n", 1)
+        script = f"{shebang}\n# {command.mark}\n{rest}"
+    else:
+        script = LAUNCHER.format(mark=command.mark, name=command.name, script=str(command.source))
+    launcher = CMD_LAUNCHER.format(mark=command.mark, command=command.name).replace("\n", "\r\n")
+    return dict(zip(file_names(command), (script.encode("utf-8"), launcher.encode("ascii"))))
+
+
+def written_by_us(path: Path, command: Command) -> bool:
+    return path.is_file() and not path.is_symlink() and command.mark.encode() in path.read_bytes()
+
+
+def command_state(command: Command, bin_dir: Path) -> str:
+    files = [bin_dir / n for n in file_names(command)]
+    if not all(written_by_us(f, command) for f in files):
+        return "not installed"
+    if not command.source.exists() or [f.read_bytes() for f in files] != list(command_files(command).values()):
+        return "installed, but not from this build"
+    return "installed"
 
 
 def on_path(directory: Path) -> bool:
@@ -161,10 +210,11 @@ def on_path(directory: Path) -> bool:
     return any(os.path.normcase(os.path.realpath(os.path.expanduser(e))) == want for e in entries)
 
 
-def path_hint(directory: Path) -> None:
+def path_hint(directory: Path, names: list[str]) -> None:
     if on_path(directory):
         return
-    print(f"  warning: {directory} is not on PATH, so `{COMMAND}` is not found by name. This installer edits no shell "
+    listed = " and ".join(f"`{n}`" for n in names)
+    print(f"  warning: {directory} is not on PATH, so {listed} is not found by name. This installer edits no shell "
           "profile; add it yourself, then open a new shell:")
     if os.name == "nt":
         print(f"    PowerShell: [Environment]::SetEnvironmentVariable('Path', "
@@ -173,47 +223,59 @@ def path_hint(directory: Path) -> None:
         print(f"    bash: echo 'export PATH=\"{directory}:$PATH\"' >> ~/.bashrc")
         print(f"    zsh:  echo 'export PATH=\"{directory}:$PATH\"' >> ~/.zshrc")
         print(f"    fish: fish_add_path {directory}")
-    print(f"  Until then run it by its full path: {directory / (COMMAND + ('.cmd' if os.name == 'nt' else ''))}")
+    print(f"  Until then run it by its full path: {directory / (names[0] + ('.cmd' if os.name == 'nt' else ''))}")
 
 
-def install_command(bin_dir: Path, dry: bool) -> int:
-    files = command_files(os.name == "nt")
-    foreign = [bin_dir / n for n in files if ((bin_dir / n).exists() or (bin_dir / n).is_symlink())
-               and not written_by_us(bin_dir / n)]
-    for path in foreign:
-        print(f"  {COMMAND}: NOT installed: {path} exists and this installer did not write it; "
-              "remove it yourself or pass --bin-dir <another directory>")
-    if foreign:
-        return 1
-    for name, data in files.items():
-        target = bin_dir / name
-        if dry:
-            print(f"  would write {target}")
+def install_commands(bin_dir: Path, dry: bool) -> int:
+    code, written = 0, []
+    for command in COMMANDS:
+        if not command.source.exists():
+            continue  # this build has no such script
+        files = command_files(command)
+        foreign = [bin_dir / n for n in files if ((bin_dir / n).exists() or (bin_dir / n).is_symlink())
+                   and not written_by_us(bin_dir / n, command)]
+        for path in foreign:
+            print(f"  {command.name}: NOT installed: {path} exists and this installer did not write it; "
+                  "remove it yourself or pass --bin-dir <another directory>")
+        if foreign:
+            code = 1
             continue
-        bin_dir.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(f".{name}.tmp")
-        temporary.write_bytes(data)
-        if os.name != "nt":
-            os.chmod(temporary, 0o755)
-        os.replace(temporary, target)
-    print(f"  -> {'would install' if dry else 'installed'} the command {COMMAND} in {bin_dir}")
-    path_hint(bin_dir)
-    return 0
-
-
-def uninstall_command(bin_dir: Path, dry: bool) -> int:
-    removed = 0
-    for name in command_files(os.name == "nt"):
-        target = bin_dir / name
-        if written_by_us(target):
+        for name, data in files.items():
+            target = bin_dir / name
             if dry:
-                print(f"  would remove {target}")
-            else:
-                target.unlink()
-            removed += 1
-        elif target.exists() or target.is_symlink():
-            print(f"  kept {target}: this installer did not write it")
-    print(f"  -> {'would remove' if dry else 'removed'} {removed} file(s) of the command {COMMAND} from {bin_dir}")
+                print(f"  would write {target}")
+                continue
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(f".{name}.tmp")
+            temporary.write_bytes(data)
+            if os.name != "nt":
+                os.chmod(temporary, 0o755)
+            os.replace(temporary, target)
+        written.append(command.name)
+        print(f"  -> {'would install' if dry else 'installed'} the command {command.name} in {bin_dir}")
+    if written:
+        path_hint(bin_dir, written)
+    return code
+
+
+def uninstall_commands(bin_dir: Path, dry: bool) -> int:
+    for command in COMMANDS:
+        removed = 0
+        for name in file_names(command):
+            target = bin_dir / name
+            if written_by_us(target, command):
+                if dry:
+                    print(f"  would remove {target}")
+                else:
+                    target.unlink()
+                removed += 1
+            elif target.exists() or target.is_symlink():
+                print(f"  kept {target}: this installer did not write it")
+        if removed:
+            print(f"  -> {'would remove' if dry else 'removed'} the command {command.name} from {bin_dir}")
+    link = bin_dir / f"{PLUGIN}-cli"  # made by `make cli`, not by this installer
+    if link.is_symlink() and REPO.parents[1] in Path(os.readlink(link)).parents:
+        print(f"  note: {link} points into {REPO.parents[1]}; when you delete that folder, delete this link too")
     return 0
 
 
@@ -260,131 +322,299 @@ def rewrite(skill_dir: Path, name: str, prefix: str, all_names: list[str]) -> No
         md.write_text(text, encoding="utf-8")
 
 
-def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str], prefix: str, mode: str, dry: bool) -> int:
+def owned(entry: Path) -> dict | None:
+    """What this tool recorded about a directory it installed; None for anything else. A person's own link, and a copy of
+    an installed skill under another name (the marker comes along), are theirs."""
+    if entry.is_symlink():
+        target = Path(os.readlink(entry))
+        return {"skill": target.name, "prefix": "", "link": True} if target.parent == SKILLS else None
+    try:
+        meta = json.loads((entry / MARKER).read_text(encoding="utf-8"))
+        name = folder_name(meta["skill"], meta.get("prefix", PLUGIN))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return meta if name == entry.name else None
+
+
+def folder_name(skill: str, prefix: str) -> str:
+    return f"{prefix}-{skill}" if prefix and skill != ROUTER else skill
+
+
+def owned_folders(base: Path) -> dict[Path, dict]:
+    if not base.is_dir():
+        return {}
+    return {entry: meta for entry in sorted(base.iterdir()) if (meta := owned(entry)) is not None}
+
+
+def remove(path: Path) -> None:
+    path.unlink() if path.is_symlink() else shutil.rmtree(path)
+
+
+def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str], prefix: str, mode: str, dry: bool,
+                   chosen: bool) -> tuple[int, list[str]]:
+    """Returns how many skills are installed, and the names that belong to somebody else."""
     base = target_dir(agent, scope, project_dir)
     all_names = skill_names(None)
-    count = 0
+    count, skipped = 0, []
+    if mode == "symlink" and prefix:
+        sys.exit("--mode symlink needs --prefix '' (a prefixed skill must be rewritten, so it is copied)")
     for name in names:
-        dest = base / (f"{prefix}-{name}" if prefix and name != ROUTER else name)
-        if dest.exists() or dest.is_symlink():
-            if not (dest / MARKER).exists() and not dest.is_symlink():
-                print(f"  skip {dest}: exists and was not installed by this tool")
-                continue
-            if not dry:
-                shutil.rmtree(dest) if dest.is_dir() and not dest.is_symlink() else dest.unlink()
+        dest = base / folder_name(name, prefix)
+        exists = dest.exists() or dest.is_symlink()
+        if exists and owned(dest) is None:
+            print(f"  skip {dest}: exists and was not installed by this tool")
+            skipped.append(dest.name)
+            continue
         print(f"  {'would install' if dry else 'install'} {dest.name}")
+        count += 1
         if dry:
-            count += 1
             continue
         base.mkdir(parents=True, exist_ok=True)
         if mode == "symlink":
-            if prefix and name != ROUTER:
-                sys.exit("--mode symlink needs --prefix '' (a prefixed skill must be rewritten, so it is copied)")
+            if exists:
+                remove(dest)
             dest.symlink_to(SKILLS / name, target_is_directory=True)
-        else:
-            shutil.copytree(SKILLS / name, dest, ignore=IGNORED)
-            if prefix:
-                rewrite(dest, name, prefix, all_names)
-            (dest / MARKER).write_text(json.dumps({"source": str(REPO), "skill": name, "prefix": prefix}) + "\n", encoding="utf-8")
-        count += 1
-    return count
+            continue
+        new = base / f".{dest.name}.new"  # complete beside the old one first, so a stop in between loses nothing
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.copytree(SKILLS / name, new, ignore=IGNORED)
+        if prefix:
+            rewrite(new, name, prefix, all_names)
+        meta = {"source": str(REPO), "skill": name, "prefix": prefix, **({"chosen": True} if chosen else {})}
+        (new / MARKER).write_text(json.dumps(meta) + "\n", encoding="utf-8")
+        if exists:
+            remove(dest)
+        new.rename(dest)
+    return count, skipped
 
 
 def prune_stale(agent: Agent, scope: str, project_dir: Path, prefix: str, dry: bool) -> int:
     """Remove directories this tool installed earlier for skills that were renamed or deleted since (or that used another prefix),
     so `make <harness>` after a rename/removal leaves exactly the current set. Foreign directories are never touched."""
-    base = target_dir(agent, scope, project_dir)
-    if not base.is_dir():
-        return 0
     current = set(skill_names(None))
     removed = 0
-    for entry in sorted(base.iterdir()):
-        stale = False
-        if entry.is_symlink():
-            target = Path(os.readlink(entry))  # development symlinks into skills/: stale when the skill directory is gone
-            stale = SKILLS in target.parents and not target.exists()
-        elif (entry / MARKER).exists():
-            try:
-                meta = json.loads((entry / MARKER).read_text(encoding="utf-8"))
-            except ValueError:
-                meta = {}
-            stale = meta.get("skill") not in current or meta.get("prefix", prefix) != prefix
-        if stale:
-            print(f"  {'would remove' if dry else 'remove'} {entry.name} (no longer in this repository)")
-            if not dry:
-                shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
-            removed += 1
+    for entry, meta in owned_folders(target_dir(agent, scope, project_dir)).items():
+        if meta["skill"] in current and (meta.get("link") or meta.get("prefix", prefix) == prefix):
+            continue
+        print(f"  {'would remove' if dry else 'remove'} {entry.name} (no longer in this repository)")
+        if not dry:
+            remove(entry)
+        removed += 1
     return removed
 
 
 def uninstall_skills(agent: Agent, scope: str, project_dir: Path, dry: bool) -> int:
     base = target_dir(agent, scope, project_dir)
-    if not base.is_dir():
-        return 0
-    removed = 0
-    names = skill_names(None)
-    for entry in sorted(base.iterdir()):
-        owned = (entry / MARKER).exists() or (entry.is_symlink() and entry.resolve().parent == SKILLS)
-        if not owned:
-            continue
+    folders = owned_folders(base)
+    for entry in folders:
         print(f"  {'would remove' if dry else 'remove'} {entry}")
         if not dry:
-            shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
-        removed += 1
+            remove(entry)
     if not dry and agent.subdir and base.is_dir() and not any(base.iterdir()):
         base.rmdir()
-    return removed
+    return len(folders)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# plugin install (Claude Code, Codex): the namespace `<name>:<skill>`
+# plugin install (Claude Code, Codex, omp): the namespace `<name>:<skill>`
+
+KEY = f"{PLUGIN}@{MARKETPLACE}"
+# per harness: the variable that moves its settings folder, that folder, and the file in it that names what is installed
+CONFIG = {"claude": ("CLAUDE_CONFIG_DIR", ".claude", "plugins/installed_plugins.json"),
+          "codex": ("CODEX_HOME", ".codex", "config.toml"),
+          "omp": ("", ".omp", "plugins/installed_plugins.json")}
 
 
-def run(cmd: list[str], dry: bool, check: bool = True) -> int:
-    print("  $ " + " ".join(cmd))
+@dataclass(frozen=True)
+class State:
+    kind: str  # absent | ok | off (switched off by the person) | broken
+    detail: str = ""
+    source: Path | None = None  # the folder it was installed from, when the harness says so
+
+    def __str__(self) -> str:
+        text = {"absent": "not installed", "ok": "installed", "off": "installed, but switched off",
+                "broken": f"BROKEN: {self.detail}"}[self.kind]
+        return text + (f", from {self.source}" if self.source and self.source != REPO else "")
+
+
+def config_dir(tool: str) -> Path:
+    variable, folder, _ = CONFIG[tool]
+    moved = os.environ.get(variable) if variable and not os.environ.get("PLUGIN_HOME") else None
+    return Path(moved) if moved else home() / folder
+
+
+def names_it(tool: str) -> bool:
+    """The harness's own file names the plugin, for when the harness cannot answer."""
+    try:
+        return f'"{KEY}"' in (config_dir(tool) / CONFIG[tool][2]).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def harness(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    if env.get("PLUGIN_HOME"):  # another home: the harness must not reach the real one
+        for variable in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR"):
+            env.pop(variable, None)
+        env["HOME"] = env["USERPROFILE"] = str(home())
+    try:
+        return subprocess.run([shutil.which(cmd[0]) or cmd[0], *cmd[1:]], cwd=cwd, env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+    except OSError as error:
+        return subprocess.CompletedProcess(cmd, 127, "", str(error))
+
+
+def run(cmd: list[str], dry: bool, cwd: Path) -> int:
+    print(f"  {'would run: ' if dry else ''}$ " + " ".join(cmd))
     if dry:
         return 0
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = harness(cmd, cwd)
     for line in (result.stdout + result.stderr).strip().splitlines()[-4:]:
         print("    " + line)
-    if check and result.returncode:
+    if result.returncode:
         print(f"  command failed ({result.returncode})")
     return result.returncode
 
 
-def plugin_commands(agent: Agent, scope: str, action: str) -> list[list[str]]:
-    tool = agent.plugin
-    if tool == "claude":
-        if action == "install":
-            return [["claude", "plugin", "marketplace", "add", str(REPO)],
-                    ["claude", "plugin", "install", f"{PLUGIN}@{MARKETPLACE}", "--scope", scope if scope == "user" else "project"]]
-        return [["claude", "plugin", "uninstall", f"{PLUGIN}@{MARKETPLACE}"],
-                ["claude", "plugin", "marketplace", "remove", MARKETPLACE]]
-    if tool == "omp":
-        if action == "install":
-            listed = subprocess.run(["omp", "plugin", "marketplace", "list"], capture_output=True, text=True)
-            known = MARKETPLACE in (listed.stdout + listed.stderr)
-            # `add` fails when the name exists; refresh the catalog instead. `install --force` re-copies the plugin (a rename or
-            # removal shows up without a version bump).
-            first = ["omp", "plugin", "marketplace", "update", MARKETPLACE] if known else ["omp", "plugin", "marketplace", "add", str(REPO)]
-            return [first, ["omp", "plugin", "install", "--force", "--scope", scope, f"{PLUGIN}@{MARKETPLACE}"]]
-        return [["omp", "plugin", "uninstall", "--scope", scope, f"{PLUGIN}@{MARKETPLACE}"],
-                ["omp", "plugin", "marketplace", "remove", MARKETPLACE]]
-    if action == "install":  # codex
-        return [["codex", "plugin", "marketplace", "add", str(REPO)], ["codex", "plugin", "add", f"{PLUGIN}@{MARKETPLACE}"]]
-    return [["codex", "plugin", "remove", f"{PLUGIN}@{MARKETPLACE}"], ["codex", "plugin", "marketplace", "remove", MARKETPLACE]]
+def marketplace_source(tool: str) -> Path | None:
+    """The folder (or repository) the harness knows our marketplace by; None when it does not know it."""
+    try:
+        if tool == "claude":
+            known = json.loads((config_dir(tool) / "plugins" / "known_marketplaces.json").read_text(encoding="utf-8"))
+            source = known[MARKETPLACE]["source"]
+            return Path(source.get("path") or source.get("repo") or source["url"])
+        if tool == "codex":
+            text = (config_dir(tool) / "config.toml").read_text(encoding="utf-8")
+            table = re.search(rf"^\[marketplaces\.\"?{re.escape(MARKETPLACE)}\"?\]\n((?!\[).*\n?)*", text, re.M)
+            value = re.search(r"^source\s*=\s*(\".*\"|'.*')\s*$", table.group(0), re.M).group(1)
+            return Path(json.loads(value) if value[0] == '"' else value[1:-1])
+        listed = harness(["omp", "plugin", "marketplace", "list"], home()).stdout
+        return Path(re.search(rf"^\s*{re.escape(MARKETPLACE)}\s+(\S.*?)\s*$", listed, re.M).group(1))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
-def plugin_state(agent: Agent) -> str:
-    tool = agent.plugin
+def plugin_state(tool: str, scope: str | None, project_dir: Path) -> State:
+    """What the harness itself says about the plugin; scope None means in any scope."""
+    if not config_dir(tool).is_dir() and not (scope != "user" and (project_dir / f".{tool}").is_dir()):
+        return State("absent")  # this harness has never run here
+    if tool == "codex" and scope == "project":
+        return State("absent")
     if not shutil.which(tool):
-        return "cli not found"
-    out = subprocess.run([tool, "plugin", "list"], capture_output=True, text=True)
-    text = out.stdout + out.stderr
-    key = f"{PLUGIN}@{MARKETPLACE}"
-    if key in text and "not installed" not in text.split(key, 1)[1].split("\n", 1)[0]:
-        return "installed"
-    return "not installed"
+        return State("broken", f"the command `{tool}` is not on PATH") if names_it(tool) else State("absent")
+    listed = harness([tool, "plugin", "list", "--json"], project_dir if scope == "project" else home())
+    try:
+        data = json.loads(listed.stdout)
+        if tool == "claude":
+            found = [e for e in data if e["id"] == KEY and scope in (None, e["scope"])
+                     and (scope != "project" or os.path.realpath(e.get("projectPath", "")) == str(project_dir))]
+        elif tool == "codex":
+            found = [e for e in data["installed"] if e["pluginId"] == KEY]
+        else:
+            found = [e for m in data["marketplace"] if m["id"] == KEY for e in m["entries"] if scope in (None, e["scope"])]
+    except (ValueError, KeyError, TypeError):
+        plain = harness([tool, "plugin", "list"], project_dir if scope == "project" else home())  # an older one: no --json
+        line = plain.stdout.partition(KEY)[1:]
+        if not plain.returncode and line[0] and not re.search("not installed|failed to load", line[1][:300]):
+            return State("ok", "", marketplace_source(tool))
+        text = " ".join((listed.stderr or listed.stdout).split()) or f"`{tool} plugin list --json` gave no answer"
+        return State("broken", text[:300], marketplace_source(tool)) if names_it(tool) else State("absent")
+    source = marketplace_source(tool)
+    if not found:
+        lost = tool == "codex" and names_it(tool)  # its marketplace is gone: Codex then lists nothing
+        return State("broken", "its marketplace is gone", source) if lost else State("absent")
+    entry = found[0]
+    if entry.get("errors"):
+        return State("broken", "; ".join(map(str, entry["errors"])), source)
+    if tool == "omp" and not Path(entry.get("installPath", ".")).exists():
+        return State("broken", f"{entry['installPath']} is gone", source)
+    return State("ok" if entry.get("enabled", True) else "off", "", source)
+
+
+def install_plugin(tool: str, scope: str, project_dir: Path, dry: bool) -> int:
+    cwd = project_dir if scope == "project" else home()
+    source, before = marketplace_source(tool), plugin_state(tool, scope, project_dir)
+    add, drop = [tool, "plugin", "marketplace", "add", str(REPO)], [tool, "plugin", "marketplace", "remove", MARKETPLACE]
+    if source and source != REPO:
+        print(f"  it was installed from {source}; from now on it is installed from {REPO}")
+    if tool == "claude":  # `add` moves a marketplace that it knows from another folder
+        commands = [[*add, "--scope", scope], ["claude", "plugin", "install", KEY, "--scope", scope]]
+    elif tool == "omp":
+        # `add` fails when the name exists; refresh the catalog instead. `install --force` re-copies the plugin (a rename or
+        # removal shows up without a version bump) and keeps it switched off when it was.
+        commands = [[*drop[:3], "update", MARKETPLACE]] if source == REPO else [drop, add] if source else [add]
+        commands.append(["omp", "plugin", "install", "--force", "--scope", scope, KEY])
+        if before.kind == "off":
+            commands.append(["omp", "plugin", "enable", KEY])
+    else:  # Codex refuses a second folder under a name it knows
+        commands = ([drop] if source and source != REPO else []) + [add, ["codex", "plugin", "add", KEY]]
+    for cmd in commands:
+        if run(cmd, dry, cwd):
+            print("  -> NOT installed (see the failed command above)")
+            return 1
+    if not dry and (state := plugin_state(tool, scope, project_dir)).kind != "ok":
+        print(f"  -> NOT installed: {tool} says: {state}")
+        return 1
+    entry = f"/{PLUGIN}"
+    own = config_dir(tool) / "skills" / PLUGIN
+    if tool == "claude" and (own / "SKILL.md").exists() and owned(own) is None:
+        entry = f"/{PLUGIN}:{PLUGIN} (/{PLUGIN} is a skill of your own)"
+    hint = {"claude": f"{entry}, every other skill as /{PLUGIN}:<skill>",
+            "codex": f"${PLUGIN}:{PLUGIN}, every other skill as ${PLUGIN}:<skill>",
+            "omp": f"/skill:{PLUGIN}, every other skill as /skill:<skill>"}[tool]
+    print(f"  -> {'would be installed' if dry else f'installed, {len(skill_names(None))} skills'}; in a new session start with {hint}")
+    return 0
+
+
+def elsewhere(source: Path | None) -> bool:
+    """Installed from another folder that is still there, or from a repository: not ours to update."""
+    if not source or source == REPO or (source.is_absolute() and not (source / "build.json").exists()):
+        return False
+    print(f"  -> left as it is: it is installed from {source}, not from {REPO}")
+    return True
+
+
+def refresh_plugin(tool: str, state: State, dry: bool) -> str:
+    """An update: only what the person has and has switched on, and only from this folder. Returns ok, left or failed."""
+    if elsewhere(state.source):
+        return "left"
+    if state.kind in ("ok", "off") and tool == "claude" and state.source == REPO:
+        print(f"  -> {'would read' if dry else 'reads'} the new build where it lies ({REPO}); "
+              + ("start a new session" if state.kind == "ok" else "it is switched off and stays so"))
+        return "ok"
+    if state.kind == "off":
+        print("  -> left as it is: it is switched off")
+        return "left"
+    return "failed" if install_plugin(tool, "user", home(), dry) else "ok"
+
+
+def uninstall_plugin(tool: str, scope: str, project_dir: Path, dry: bool) -> int:
+    cwd = project_dir if scope == "project" else home()
+    state, source = plugin_state(tool, scope, project_dir), marketplace_source(tool)
+    if state.kind == "absent" and (not source or scope == "project"):
+        print("  the plugin is not installed: nothing to remove")
+        return 0
+    scoped = [] if tool == "codex" else ["--scope", scope]
+    if state.kind != "absent":
+        run([tool, "plugin", "remove" if tool == "codex" else "uninstall", *scoped, KEY], dry, cwd)
+        if not dry and (state := plugin_state(tool, scope, project_dir)).kind != "absent":
+            print(f"  -> NOT removed: {tool} says: {state}")
+            return 1
+    if tool == "claude" or dry or plugin_state(tool, None, project_dir).kind == "absent":  # omp: both scopes share it
+        run([tool, "plugin", "marketplace", "remove", MARKETPLACE, *(scoped if tool == "claude" else [])], dry, cwd)
+    print(f"  -> {'would remove' if dry else 'removed'} the plugin")
+    return 0
+
+
+def holders(but: set[str], but_dirs: set[Path]) -> list[str]:
+    """The harnesses of this user that have the skills, as a plugin in any scope or as folders."""
+    left = []
+    for key, agent in AGENTS.items():
+        base = target_dir(agent, "user", home())
+        if (base not in but_dirs and owned_folders(base)) or (
+                agent.plugin and key not in but and plugin_state(agent.plugin, None, home()).kind != "absent"):
+            left.append(key)
+    return left
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -406,7 +636,6 @@ def select_agents(args: argparse.Namespace) -> list[str]:
     for key in chosen:
         if key not in seen:
             seen.append(key)
-    # harnesses that share one directory (.agents/skills) install once
     return seen
 
 
@@ -416,6 +645,8 @@ def main() -> int:
     parser.add_argument("--agent", action="append", help="harness name or comma list (see `make harness`); repeatable")
     parser.add_argument("--all", action="store_true", help="every known harness")
     parser.add_argument("--detected", action="store_true", help="every harness found on this machine (default when no --agent)")
+    parser.add_argument("--installed", action="store_true",
+                        help="with install: refresh the harnesses that have it, the way they have it, and no other")
     parser.add_argument("--scope", choices=["user", "project"], default="user", help="user = global, project = ./<agent>/skills")
     parser.add_argument("--project-dir", default=".", help="project root for --scope project")
     parser.add_argument("--prefix", default=PLUGIN, help="skill name prefix for non-plugin installs ('' keeps the original names)")
@@ -425,9 +656,9 @@ def main() -> int:
                         help="Claude Code / Codex: install as the namespaced plugin (auto: when the CLI exists)")
     parser.add_argument("--dir", help="install into this skills directory (any harness that reads one); skills are copied with --prefix")
     parser.add_argument("--names", action="store_true", help="with `agents`: print only the harness names (used by the Makefile)")
-    parser.add_argument("--bin-dir", help=f"where the {COMMAND} command goes (default: ~/.local/bin)")
-    parser.add_argument("--no-bin", action="store_true", help=f"do not install or remove the {COMMAND} command")
-    parser.add_argument("--bin-only", action="store_true", help=f"install or remove only the {COMMAND} command")
+    parser.add_argument("--bin-dir", help="where the commands go (default: ~/.local/bin)")
+    parser.add_argument("--no-bin", action="store_true", help="do not install or remove the commands")
+    parser.add_argument("--bin-only", action="store_true", help="install or remove only the commands")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if args.dir:
@@ -447,72 +678,158 @@ def main() -> int:
         return 0
 
     bin_dir = Path(args.bin_dir).expanduser() if args.bin_dir else home() / ".local" / "bin"
+    if args.scope == "project" and not project_dir.is_dir():
+        sys.exit(f"no such project folder: {project_dir}")
     if args.command == "status":
-        files = [bin_dir / n for n in command_files(os.name == "nt")]
-        state = "installed" if all(written_by_us(f) for f in files) else "not installed"
-        print(f"{COMMAND:15} {state} in {bin_dir}" + ("" if on_path(bin_dir) else " (not on PATH)"))
-    bin_code = 0
-    if args.command in ("install", "uninstall") and args.scope == "user" and not args.no_bin:
-        print(f"{COMMAND}: command")
-        step = install_command if args.command == "install" else uninstall_command
-        bin_code = step(bin_dir, args.dry_run)
+        for command in COMMANDS:
+            state = command_state(command, bin_dir)
+            if command.source.exists() or state != "not installed":
+                print(f"{command.name:15} {state} in {bin_dir}" + ("" if on_path(bin_dir) else " (not on PATH)"))
+    commands = install_commands if args.command == "install" else uninstall_commands
     if args.bin_only:
-        return bin_code
+        return commands(bin_dir, args.dry_run) if args.command != "status" else 0
 
+    if args.installed:
+        if args.command != "install" or args.scope != "user" or args.all or args.detected:
+            sys.exit("--installed goes with install, the user scope, and at most --agent or --dir")
+        return refresh(args, bin_dir)
     agents = select_agents(args)
     if not agents:
         print("no harness detected: pass --agent <name> (see `make harness`) or --all")
         return 1
-    names = skill_names(only)
-    exit_code = bin_code
-
     if args.command == "status":
-        for key in agents:
-            agent = AGENTS[key]
-            base = target_dir(agent, args.scope, project_dir)
-            owned = [e.name for e in base.iterdir() if (e / MARKER).exists()] if base.is_dir() else []
-            plug = f"  plugin: {plugin_state(agent)}" if agent.plugin else ""
-            print(f"{key:15} {len(owned):2} skill dir(s) in {base}{plug}")
-        return 0
+        return status(agents, args.scope, project_dir)
 
+    names = skill_names(only)
+    failed: list[str] = []
+    plugins: set[str] = set()
     done_dirs: set[Path] = set()
     for key in agents:
         agent = AGENTS[key]
         print(f"{key}: {agent.label}")
-        use_plugin = agent.plugin and args.scope in ("user", "project") and (
-            args.plugin == "yes" or (args.plugin == "auto" and shutil.which(agent.plugin)))
+        use_plugin = agent.plugin and (args.plugin == "yes" or (args.plugin == "auto" and (
+            shutil.which(agent.plugin) or args.command == "uninstall")))
+        if use_plugin and key == "codex" and args.scope == "project":
+            print("  Codex installs a plugin for the user only, not for a project; "
+                  "`--plugin no` copies the skills into the project's .agents/skills")
+            if args.command == "install":
+                print("  -> NOT installed")
+                failed.append(key)
+                continue
+            use_plugin = False
+        target = target_dir(agent, args.scope, project_dir)
         if args.command == "install":
             if use_plugin:
-                failed = False
-                for cmd in plugin_commands(agent, args.scope, "install"):
-                    failed |= bool(run(cmd, args.dry_run))
-                exit_code |= failed
-                if failed:
-                    print(f"  -> {agent.label}: NOT installed (see the failed command above)")
-                    continue
-                hint = {"claude": f"/{PLUGIN} (and /{PLUGIN}:<skill>)", "codex": f"${PLUGIN}:{PLUGIN}", "omp": f"/skill:{PLUGIN} (plugin {PLUGIN})"}[agent.plugin]
-                print(f"  -> enabled as {hint}")
-                continue
-            target = target_dir(agent, args.scope, project_dir)
-            if target in done_dirs:
+                if install_plugin(agent.plugin, args.scope, project_dir, args.dry_run):
+                    failed.append(key)
+            elif target in done_dirs:
                 print(f"  {target} already handled by another selected harness")
-                continue
-            done_dirs.add(target)
-            n = install_skills(agent, args.scope, project_dir, names, args.prefix, args.mode, args.dry_run)
-            gone = prune_stale(agent, args.scope, project_dir, args.prefix, args.dry_run)
-            sep = f"{args.prefix}-" if args.prefix else ""
-            print(f"  -> {n} skill(s) in {target}" + (f", {gone} stale removed" if gone else "") + f"; start with {ROUTER}, others as {sep}<skill>")
-        else:
-            if use_plugin:
-                for cmd in plugin_commands(agent, args.scope, "uninstall"):
-                    run(cmd, args.dry_run, check=False)
-            target = target_dir(agent, args.scope, project_dir)
-            if target in done_dirs:
-                continue
+            else:
+                done_dirs.add(target)
+                install_folders(agent, args.scope, project_dir, names, args.prefix, args.mode, args.dry_run, bool(only))
+            continue
+        if use_plugin:
+            plugins.add(key)
+            if uninstall_plugin(agent.plugin, args.scope, project_dir, args.dry_run):
+                failed.append(key)
+        if target not in done_dirs:
             done_dirs.add(target)
             n = uninstall_skills(agent, args.scope, project_dir, args.dry_run)
-            print(f"  -> removed {n} skill dir(s) from {target}")
-    return exit_code
+            if n or not use_plugin:
+                print(f"  -> {'would remove' if args.dry_run else 'removed'} {n} skill dir(s) from {target}")
+
+    code = 1 if failed else 0
+    if args.scope == "user" and not args.no_bin and len(failed) < len(agents):
+        print("commands:")
+        left = holders(plugins, done_dirs) if args.command == "uninstall" and args.dry_run else \
+            holders(set(), set()) if args.command == "uninstall" else []
+        if left:
+            print(f"  kept: {', '.join(left)} still {'has' if len(left) == 1 else 'have'} the skills")
+        else:
+            code |= commands(bin_dir, args.dry_run)
+    if failed:
+        print(f"FAILED for: {', '.join(failed)}")
+    return code
+
+
+def install_folders(agent: Agent, scope: str, project_dir: Path, names: list[str], prefix: str, mode: str, dry: bool,
+                    chosen: bool) -> None:
+    target = target_dir(agent, scope, project_dir)
+    n, skipped = install_skills(agent, scope, project_dir, names, prefix, mode, dry, chosen)
+    gone = prune_stale(agent, scope, project_dir, prefix, dry)
+    print(f"  -> {'would install ' if dry else ''}{n} skill(s) in {target}"
+          + (f", {len(skipped)} skipped (not ours: {', '.join(skipped)})" if skipped else "")
+          + (f", {gone} stale {'would be ' if dry else ''}removed" if gone else "")
+          + ("; start with " + ROUTER if ROUTER not in skipped else "")
+          + f"; others as {folder_name('<skill>', prefix)}")
+
+
+def refresh(args: argparse.Namespace, bin_dir: Path) -> int:
+    """`install --installed`: bring every harness that has the skills to this build, with the options it has."""
+    asked = select_agents(args) if args.agent else []
+    results: dict[str, set[str]] = {}
+    dirs: dict[Path, str] = {}
+    for key, agent in sorted(AGENTS.items(), key=lambda item: bool(item[1].plugin)):  # a shared folder: not under a plugin's name
+        if asked and key not in asked:
+            continue
+        state = plugin_state(agent.plugin, "user", home()) if agent.plugin else State("absent")
+        base = target_dir(agent, "user", home())
+        folders = list(owned_folders(base).values())
+        if state.kind != "absent":
+            print(f"{key}: {agent.label}")
+            results.setdefault(key, set()).add(refresh_plugin(agent.plugin, state, args.dry_run))
+        if not folders:
+            continue
+        if base in dirs:
+            results.setdefault(key, set()).add(dirs[base])
+            continue
+        print(f"{key}: {agent.label}")
+        other = next((Path(m["source"]) for m in folders if m.get("source", str(REPO)) != str(REPO)), None)
+        dirs[base] = "left" if elsewhere(other) else "ok"
+        results.setdefault(key, set()).add(dirs[base])
+        if dirs[base] == "left":
+            continue
+        link = all(m.get("link") for m in folders)
+        chosen = all(m.get("chosen") for m in folders)
+        names = skill_names(None)
+        if link or chosen:
+            names = [n for n in names if n in {m["skill"] for m in folders}]
+        prefix = "" if link else next(m.get("prefix", PLUGIN) for m in folders if not m.get("link"))
+        install_folders(agent, "user", home(), names, prefix, "symlink" if link else "copy", args.dry_run, chosen)
+    missing = [key for key in asked if key not in results]
+    updated = [key for key, result in results.items() if "ok" in result]
+    code = 0
+    if missing or not results:
+        code = 1
+        print(f"NOT updated: {'the skills are not in ' + ', '.join(missing) if missing else 'no harness has the skills'}; "
+              "to add them: install --agent <name>")
+    for result, text in (("failed", "FAILED for: "), ("left", "NOT updated, see above: ")):
+        keys = [key for key, found in results.items() if result in found]
+        if keys and (result == "failed" or asked or not updated):  # left alone: an error only when nothing else was meant
+            code = 1
+            print(text + ", ".join(keys))
+    if updated and not args.no_bin:
+        if any(command_state(c, bin_dir) != "not installed" for c in COMMANDS):
+            print("commands:")
+            code |= install_commands(bin_dir, args.dry_run)
+    return code
+
+
+def status(agents: list[str], scope: str, project_dir: Path) -> int:
+    code = 0
+    for key in agents:
+        agent = AGENTS[key]
+        base = target_dir(agent, scope, project_dir)
+        folders = owned_folders(base)
+        prefix = next((m.get("prefix", PLUGIN) for m in folders.values() if not m.get("link")), PLUGIN)
+        taken = [d.name for n in skill_names(None) if (d := base / folder_name(n, prefix)).exists() and d not in folders]
+        parts = [f"{len(folders)} skill dir(s) in {base}" + (f", not ours: {', '.join(taken)}" if folders and taken else "")]
+        if agent.plugin:
+            state = plugin_state(agent.plugin, scope, project_dir)
+            code |= state.kind == "broken"
+            parts = (parts if folders else []) + [f"plugin: {state}"]
+        print(f"{key:15} {'; '.join(parts)}")
+    return int(code)
 
 
 if __name__ == "__main__":
