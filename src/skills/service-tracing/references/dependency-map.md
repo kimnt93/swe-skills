@@ -22,8 +22,8 @@ discover the backend rather than assuming it.
 Start with the scanner, then confirm in code:
 
 ```bash
-python3 scripts/find_dependencies.py <repo> [<repo> ...]          # markdown draft, credentials redacted
-python3 scripts/find_dependencies.py <repo> --json                 # for tooling
+python3 <this skill>/scripts/find_dependencies.py <repo> [<repo> ...]          # markdown draft, credentials redacted
+python3 <this skill>/scripts/find_dependencies.py <repo> --json                 # for tooling
 ```
 
 It reads Compose/Swarm files (service names, aliases, `*_HOST`/`*_URL` variables, infrastructure variables,
@@ -65,8 +65,3 @@ Status values: `verified` (seen in a trace/graph), `instrumented` (code done, no
 - High-cardinality peer names (full URLs, IDs) fragmenting the graph into many nodes.
 - Uninstrumented databases or third parties with no peer attributes (edge silently dropped).
 - Services exporting to different collectors/planes, so one trace is split across backends.
-
-## Example usage
-
-- “Map every service this API calls and mark which edges are traced.”
-- “Why is this service missing from the service graph?”

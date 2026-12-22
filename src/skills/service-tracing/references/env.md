@@ -66,8 +66,3 @@ environment:
 ```
 
 Attach the service to the monitoring network that resolves the collector and to every network its peers use.
-
-## Example usage
-
-- “Add the tracing environment to this compose file and `.env.example`.”
-- “Why do two services show up as one node in the service graph?”

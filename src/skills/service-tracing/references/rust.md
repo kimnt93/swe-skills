@@ -41,13 +41,10 @@ Each `*_context` helper starts a span and returns the `Context` holding it; call
 - **Async**: never hold `cx.attach()`'s guard across `.await` (it leaks context into other tasks). Use
   `fut.with_context(cx.clone())` (`opentelemetry::trace::FutureExt`) and call `finish` after the future completes.
 - `finish(&cx, Some(&err))` records the error **type name** only. `detail_context` returns `None` unless
-  `TRACING_DETAIL=true`: `if let Some(cx) = tracing.detail_context(&parent, "compute") { ...; tracing.finish::<String>(&cx, None); }`.
+  `TRACING_DETAIL=true`:
+  `if let Some(cx) = tracing.detail_context(&parent, "compute") { ...; tracing.finish::<String>(&cx, None); }`.
 - Log correlation: `Tracing::ids(&cx)` gives `(trace_id, span_id)` hex or empty strings; log both or neither.
 - Match exporter features and runtime: `reqwest-blocking-client` for a thread-based batch processor; async
   clients need the matching runtime feature on the SDK.
 
 Source: [Rust documentation](https://opentelemetry.io/docs/languages/rust/).
-
-## Example usage
-
-- “Add dependency tracing to this axum service and its Kafka consumer.”
