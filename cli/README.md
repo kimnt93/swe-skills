@@ -1,13 +1,14 @@
 # swe-cli (`<plugin>-cli`)
 
 The plugin's command. It updates the plugin, checks the machine and the team's agent table, and starts one Orca worker
-for a brief. `make cli` links it into `~/.local/bin`.
+for a brief. `make cli` links it into `~/.local/bin`, `make cli REMOVE=1` takes the link away; without it, run
+`python3 cli/bin/main <command>` in the source folder.
 
 ## Commands
 
 ```bash
-swe-cli update [harness...] [--no-pull] [--dry-run]
-                                      # pull the latest code, rebuild the plugin, reinstall it into harnesses
+swe-cli update [harness...] [--dir <skills folder>] [--no-pull] [--dry-run]
+                                      # pull, rebuild, refresh the harnesses that have the plugin
 swe-cli playbooks                     # list the playbooks and their slash commands
 swe-cli agents [check]                # every row of the team's agent table is there and filled
 swe-cli agents path                   # where the team's table is looked for
@@ -17,10 +18,14 @@ swe-cli delegate --brief <file> [--row <row>] [--repo <repo>] [--name <name>] [-
                                       # start one Orca worker for a brief, on a row of the agent table
 swe-cli config [show|path|init]       # show config.json, print its path, or create it (never overwrites)
 swe-cli doctor                        # check git, gh, python3, Orca, the harness CLIs and the agent table
-swe-cli changelog show                # print CHANGELOG.md
-swe-cli changelog check <pr>          # does CHANGELOG.md mention the pull request?
+swe-cli changelog show                # print CHANGELOG.md of the project you are in
+swe-cli changelog check <pr>          # does that file name the pull request?
 swe-cli name                          # print the plugin name (default: swe)
 ```
+
+`update` stops at the first step that fails (pull, build, install), says which one, prints the way back when the code had
+already moved, and exits 1. A build that fails leaves the working one in place. It touches no harness that does not have
+the plugin, leaves one that is switched off or installed from another folder as it is, and never edits a skill of yours.
 
 ## Configuration
 

@@ -3,7 +3,8 @@
 
 Commands:
     swe-cli update [harness...] [--no-pull] [--dry-run]
-                                         Update latest code, rebuild plugin, and reinstall into harnesses
+                                         Pull, rebuild, and refresh the harnesses that have the plugin; stops at
+                                         the first step that fails
     swe-cli agents path|check|row <row>|init [file]
                                          The team's agent table: harness, model and reasoning effort per row
     swe-cli delegate --brief <file> [--row <row>] [--dry-run]
@@ -11,8 +12,8 @@ Commands:
     swe-cli playbooks                    List available playbooks and their slash commands
     swe-cli config [show|path|init]      Inspect or initialize configuration at config.json
     swe-cli doctor                       Health check for git, gh, Orca, harness CLIs and the agent table
-    swe-cli changelog show               Inspect project changelog history
-    swe-cli changelog check <pr>         Verify that a PR includes a changelog entry
+    swe-cli changelog show               Print CHANGELOG.md of the project you are in
+    swe-cli changelog check <pr>         Does that file name the pull request?
     swe-cli name                         Print the plugin name (default: swe)
 
 Configuration:
@@ -36,9 +37,8 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 def get_plugin_name() -> str:
     if os.environ.get("PLUGIN_NAME"):
         return os.environ["PLUGIN_NAME"]
-    env_file = ROOT_DIR / "plugin.env"
-    if env_file.exists():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
+    for env_file in (ROOT_DIR / "plugin.local.env", ROOT_DIR / "plugin.env"):  # the same order as the build
+        for line in env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else ():
             m = re.match(r"^\s*PLUGIN_NAME\s*\??=\s*(\S+)", line)
             if m:
                 return m.group(1)
@@ -78,76 +78,60 @@ def cmd_name() -> int:
     return 0
 
 def cmd_update(argv: List[str]) -> int:
-    parser = argparse.ArgumentParser(description="Update plugin to latest version, rebuild, and reinstall.")
-    parser.add_argument("harnesses", nargs="*", help="Specific harnesses to install into (defaults to detected)")
-    parser.add_argument("--no-pull", action="store_true", help="Skip git pull from remote")
+    name = get_plugin_name()
+    parser = argparse.ArgumentParser(prog=f"{name}-cli update", description="Pull the latest code, rebuild the plugin and "
+                                     "refresh it in the harnesses that have it. Stops at the first step that fails.")
+    parser.add_argument("harnesses", nargs="*", help="only these harnesses (default: every harness that has the plugin)")
+    parser.add_argument("--dir", help="refresh this skills folder, for a harness that the installer does not know")
+    parser.add_argument("--no-pull", action="store_true", help="rebuild and refresh the code that is here")
     parser.add_argument("--branch", default="main", help="Git branch to pull (default: main)")
-    parser.add_argument("--dry-run", action="store_true", help="Preview update steps without executing")
+    parser.add_argument("--dry-run", action="store_true", help="show the steps, change nothing")
     args = parser.parse_args(argv)
 
-    print(f"==> Updating {get_plugin_name()}...")
-
-    # 1. Pull latest code if git repository
-    git_dir = ROOT_DIR / ".git"
-    if git_dir.is_dir() and not args.no_pull:
-        if args.dry_run:
-            print(f"[dry-run] Would execute: git pull origin {args.branch} in {ROOT_DIR}")
-        else:
-            print(f"Pulling latest commits from origin/{args.branch}...")
-            res = subprocess.run(["git", "pull", "origin", args.branch], cwd=str(ROOT_DIR), check=False)
-            if res.returncode != 0:
-                print(f"Warning: git pull exited with code {res.returncode}. Continuing with build...")
-
-    # 2. Build the plugin
-    build_script = ROOT_DIR / "scripts/build.py"
-    if not build_script.exists():
-        print(f"Error: {build_script} not found.", file=sys.stderr)
+    git = ["git", "-C", str(ROOT_DIR)]
+    installer = ROOT_DIR / "dist" / name / "scripts" / "install.py"
+    install = [sys.executable, str(installer), "install", "--installed"]
+    for harness in args.harnesses:
+        install += ["--agent", harness]
+    if args.dir:
+        install += ["--dir", args.dir]
+    steps = [
+        ("pull", [*git, "pull", "--ff-only", "origin", args.branch], "nothing was changed"),
+        ("build", [sys.executable, str(ROOT_DIR / "scripts" / "build.py")], "the build that worked before is still in place"),
+        ("install", install, "read above what was not updated"),
+    ]
+    if args.no_pull:
+        steps = steps[1:]
+    elif not (ROOT_DIR / ".git").exists():
+        print(f"update: STOPPED: {ROOT_DIR} is not a git checkout, so there is nothing to pull; "
+              "--no-pull rebuilds what is there", file=sys.stderr)
         return 1
 
+    before = commit(git)
+    for step, command, after in steps:
+        print(f"{'would run' if args.dry_run else '==>'} {step}: {' '.join(command)}", flush=True)
+        if args.dry_run:
+            if step == "install" and installer.is_file():  # which harnesses that would be
+                subprocess.run([*command, "--dry-run"], cwd=str(ROOT_DIR))
+            continue
+        code = subprocess.run(command, cwd=str(ROOT_DIR)).returncode
+        if code:
+            print(f"update: FAILED at the step {step} (exit {code}): {after}", file=sys.stderr)
+            if before and commit(git) != before:
+                print(f"update: the code was at {before}; to go back: git -C {ROOT_DIR} reset --keep {before} && "
+                      f"python3 {Path(__file__).resolve()} update --no-pull", file=sys.stderr)
+            return 1
     if args.dry_run:
-        print(f"[dry-run] Would execute: python3 {build_script}")
-    else:
-        print("Rebuilding plugin...")
-        res = subprocess.run([sys.executable, str(build_script)], cwd=str(ROOT_DIR), check=False)
-        if res.returncode != 0:
-            print("Error: build failed.", file=sys.stderr)
-            return res.returncode
-
-    # 3. Reinstall into harnesses
-    name = get_plugin_name()
-    installer = ROOT_DIR / f"dist/{name}/scripts/install.py"
-    if not installer.exists():
-        installer = ROOT_DIR / "scripts/install.py"
-
-    install_cmd = [sys.executable, str(installer), "install"]
-    if args.harnesses:
-        for h in args.harnesses:
-            install_cmd.extend(["--agent", h])
-    else:
-        install_cmd.append("--detected")
-
-    if args.dry_run:
-        install_cmd.append("--dry-run")
-        print(f"[dry-run] Would execute: {' '.join(install_cmd)}")
-    else:
-        print("Reinstalling into agent harnesses...")
-        res = subprocess.run(install_cmd, cwd=str(ROOT_DIR), check=False)
-        if res.returncode != 0:
-            print("Warning: installation encountered errors.", file=sys.stderr)
-
-    # 4. Link CLI executable
-    bin_dir = Path.home() / ".local/bin"
-    bin_target = bin_dir / f"{name}-cli"
-    if not args.dry_run:
-        bin_dir.mkdir(parents=True, exist_ok=True)
-        main_script = ROOT_DIR / "cli/bin/main"
-        if bin_target.exists() or bin_target.is_symlink():
-            bin_target.unlink()
-        bin_target.symlink_to(main_script)
-        print(f"✓ Linked {bin_target} -> {main_script}")
-
-    print(f"✓ {name} successfully updated to latest version.")
+        return 0
+    now = commit(git)
+    print(f"{name} is up to date" + (f": {before} -> {now}" if before != now else f" at {now}" if now else ""), flush=True)
+    if before and before != now:
+        subprocess.run([*git, "--no-pager", "log", "--oneline", f"{before}..{now}"])
     return 0
+
+def commit(git: List[str]) -> str:
+    run = subprocess.run([*git, "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+    return run.stdout.strip() if run.returncode == 0 else ""
 
 def run_skill_script(skill: str, script: str, argv: List[str]) -> int:
     path = ROOT_DIR / f"src/skills/{skill}/scripts/{script}"
@@ -235,24 +219,26 @@ def cmd_doctor() -> int:
     return 0
 
 def cmd_changelog(argv: List[str]) -> int:
+    """The change log of the project you stand in, not the plugin's own."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    path = Path(top.stdout.strip() if top.returncode == 0 else ".").resolve() / "CHANGELOG.md"
     sub = argv[0] if argv else "show"
-    ch_path = ROOT_DIR / "CHANGELOG.md"
-    if not ch_path.exists():
-        print("No CHANGELOG.md found in repository root.", file=sys.stderr)
+    if sub not in ("show", "check") or (sub == "check" and not re.fullmatch(r"#?\d+", argv[1] if len(argv) > 1 else "")):
+        print("usage: changelog show | changelog check <pull request number>", file=sys.stderr)
+        return 2
+    if not path.is_file():
+        print(f"no {path}", file=sys.stderr)
         return 1
-
-    if sub == "check":
-        pr = argv[1] if len(argv) > 1 else ""
-        content = ch_path.read_text(encoding="utf-8")
-        if f"#{pr}" in content:
-            print(f"✓ Changelog entry found for PR #{pr}")
-            return 0
-        else:
-            print(f"✗ No changelog entry found for PR #{pr}")
-            return 1
-    else:
-        print(ch_path.read_text(encoding="utf-8"))
+    content = path.read_text(encoding="utf-8")
+    if sub == "show":
+        print(content)
         return 0
+    pr = argv[1].lstrip("#")
+    if re.search(rf"(#|/pull/){pr}\b", content):
+        print(f"✓ {path} names PR #{pr}")
+        return 0
+    print(f"✗ {path} does not name PR #{pr}")
+    return 1
 
 def main() -> int:
     if len(sys.argv) < 2:

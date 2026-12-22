@@ -75,13 +75,25 @@ grep -q "orchestration worker-start .*--agent harness-a --model model-a --effort
   || fail "delegate ran without a table"
 pass "cli: delegate starts one Orca worker from the table's row, and nothing without a table"
 
-# 7. Update command dry-run
-up="$("$cli" update --dry-run)"
-grep -q "Updating" <<<"$up" && grep -q "Would execute" <<<"$up" || fail "update dry-run"
-pass "cli: update --dry-run previews build and install"
+# 7. Update command dry-run (tests/install_test.py runs it for real)
+mkdir -p "$tmp/home"
+up="$(PLUGIN_HOME="$tmp/home" "$cli" update --dry-run)" || fail "update --dry-run"
+for step in pull build install; do
+  grep -q "^would run $step:" <<<"$up" || fail "update --dry-run does not show the step $step"
+done
+pass "cli: update --dry-run shows its three steps"
 
-# 8. Changelog command
-"$cli" changelog show | grep -q "Changelog" || fail "changelog show"
-pass "cli: changelog commands work"
+# 8. The change log is the one of the project you stand in, never the plugin's
+mkdir -p "$tmp/app/deep" "$tmp/bare" && git init -q "$tmp/app"
+printf '# Changelog\n- Cancel an order ([#54](https://example.com/pull/54))\n' >"$tmp/app/CHANGELOG.md"
+cd "$tmp/app/deep"
+[ "$("$cli" changelog show)" = "$(cat ../CHANGELOG.md)" ] || fail "changelog show reads another file"
+"$cli" changelog check 54 >/dev/null || fail "changelog check 54"
+! "$cli" changelog check 5 >/dev/null || fail "changelog check takes #5 for #54"
+code=0; "$cli" changelog check >/dev/null 2>&1 || code=$?
+[ "$code" = 2 ] || fail "changelog check without a number must be a usage error"
+cd "$tmp/bare"
+! "$cli" changelog show >/dev/null 2>&1 || fail "changelog show in a project without the file"
+pass "cli: changelog reads the project it is run in"
 
 echo "all passed"
