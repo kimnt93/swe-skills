@@ -8,7 +8,8 @@ and `assets/log-line.schema.json` encode exactly this file.
 {"level":"info","development_environment":"local","service_name":"feed-ws","node_name":"docker-host-1","logger":"root","messages_received":361234,"messages_enqueued":361234,"messages_published":361233,"kafka_errors":0,"channel_depth":0,"time":"2026-10-07T02:49:55.245633769Z","caller":"feed-data/cmd/feed-data/main.go:171","message":"message statistics"}
 ```
 
-Inside an OpenTelemetry span the same line also carries `"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"`.
+Inside an OpenTelemetry span the same line also carries
+`"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"`.
 
 ## Fields
 
@@ -124,7 +125,7 @@ Starting point for a Grafana Alloy pipeline (not tested here): `loki.process` wi
 ## Verify
 
 ```bash
-<service> 2>&1 | python3 scripts/logcheck.py --service feed-ws --env local --node docker-host-1
+<service> 2>&1 | python3 <this skill>/scripts/logcheck.py --service feed-ws --env local --node docker-host-1
 ```
 
 `--require-trace` additionally demands at least one line with trace ids. The same rules as a

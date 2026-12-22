@@ -60,5 +60,5 @@ which the adapter uses to write the unified values. Disabled levels return befor
 ```bash
 cd assets/templates/python
 SERVICE_NAME=feed-ws ENV_NAME=local NODE_NAME=docker-host-1 LOG_LEVEL=debug python smoke.py \
-  | python3 ../../../scripts/logcheck.py --service feed-ws --env local --node docker-host-1 --require-trace
+  | python3 <this skill>/scripts/logcheck.py --service feed-ws --env local --node docker-host-1 --require-trace
 ```

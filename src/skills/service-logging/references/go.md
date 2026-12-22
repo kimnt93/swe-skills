@@ -49,5 +49,5 @@ Docker: set `NODE_NAME` (Swarm `{{.Node.Hostname}}`); the template falls back to
 
 ```bash
 SERVICE_NAME=feed-ws ENV_NAME=local NODE_NAME=docker-host-1 LOG_LEVEL=debug go test -count=1 -run TestSmoke -v ./internal/logger \
-  | python3 scripts/logcheck.py --service feed-ws --env local --node docker-host-1 --require-trace
+  | python3 <this skill>/scripts/logcheck.py --service feed-ws --env local --node docker-host-1 --require-trace
 ```
