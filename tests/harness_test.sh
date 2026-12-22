@@ -2,7 +2,8 @@
 # harness_test: the plugin installs into every harness the installer knows, in a scratch home.
 #   - copy mode (--plugin no) for every harness, user and project scope: the router and every skill
 #     land, every `name:` equals its directory, every link resolves, uninstall leaves nothing
-#   - plugin mode (dry run) for Claude Code, Codex and oh-my-pi issues the marketplace + install commands
+#   - plugin mode (dry run) for Claude Code, Codex and oh-my-pi issues the marketplace + install commands, also on a
+#     machine that has none of the three (tests/install_test.py installs for real)
 #   - the Makefile's harness targets are exactly the installer's harnesses
 set -euo pipefail
 
@@ -53,7 +54,9 @@ done
 pass "copy mode: $count harnesses install $expected skills at user and project scope, uninstall cleanly"
 
 for tool in claude codex omp; do
-  out="$(python3 "$installer" install --agent "$tool" --plugin yes --dry-run 2>&1)"
+  mkdir -p "$tmp/none"
+  out="$(PLUGIN_HOME="$tmp/none" python3 "$installer" install --agent "$tool" --plugin yes --dry-run 2>&1)" \
+    || { echo "$out"; fail "$tool: plugin dry run"; }
   grep -qE "$tool plugin marketplace (add|update)" <<<"$out" && grep -qE "$tool plugin (install|add) .*$name@$name-skills" <<<"$out" \
     || { echo "$out"; fail "$tool: plugin commands"; }
 done
