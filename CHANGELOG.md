@@ -12,6 +12,21 @@ them. `make publish` refuses a version without an entry.
 - Harness, model and reasoning effort come only from your team's **agent table**. There is no default: fill it with
   `swe-cli agents init` before an agent starts.
 - `formal-verify` is replaced by `logic-proof`.
+- **56 skills instead of 68.** Twelve are part of a neighbour now. Where your own instructions name one, name the other:
+
+  | Gone | Its job is in |
+  |---|---|
+  | `planner`, `intake` | `write-issue` |
+  | `integrator`, `ci-fixer` | `developer` |
+  | `documenter` | `docs-sync` |
+  | `manager` | `swe`, the entry point |
+  | `delegate` | `bot-orchestration`; the command is `swe-work delegate` |
+  | `verifier`, `verify-maintain` | `verify-create` |
+  | `why` | `how` |
+  | `reflect` | `correct` |
+  | `orca-cli` | Orca's own guide: `ORCA skills get orca-cli` |
+
+- `install.sh` is gone: an agent installs, updates and removes the skills from [INSTALL.md](INSTALL.md).
 - A developer delivers the whole issue in one pull request, with unit **and** functional tests. A tester works only when
   a request asks for testing.
 - A `PASS` without a `## Security` section, with a proven finding, or with an outbound path that its issue does not ask
@@ -42,23 +57,42 @@ them. `make publish` refuses a version without an entry.
 
 **Changed since the first builds of 1.1.0**
 
-- `web-testing` runs a plan with its own runner, one command for the whole plan. The browser by hand is for looking at an
-  app first, for going through a failure, and for a step the plan has no action for.
-- The time of a click taken by hand is right on every system; on some it was off by up to a second.
-- A developer resolves merge conflicts in the files that its issue owns.
-- The role skills no longer ask for report lines, plan files or a project change log that nothing reads.
-- `orca-cli` and the playbooks name only Orca commands and guides that exist.
-- Every rebase in the skills keeps the agent's name as committer.
-- The testing, mobile and design skills say which folder `<name skill>` in a command is.
-- `mobile-build` finds the build queue also where the skill folders carry a prefix, and says how a simulator app is
-  signed.
-- `mobile_test.py --self-test` passes on a machine without `ffmpeg` and says what it did not check.
+Finding and reading a skill:
+
+- A description begins with the words of a request and is at most 220 characters, so that a harness which cuts it still
+  shows when to open the skill.
+- The skills say each rule once, and leave out what their template, a linter or a tool's own guide says. `principles` is one
+  page with three house rules of their own, and 17 general pages of the entry skill are gone.
+- A command in a skill says which folder `<name skill>` is.
+
+Working with issues and pull requests:
+
+- The playbooks use `swe-work start`, `submit`, `merge` and `delegate`.
 - One lint checks a pull request in every script, its issue's owned files included (`pr_lint.py --issue <n>`). Both
   branch forms are accepted, and an error is one line with the right call.
+- A developer resolves merge conflicts in the files that its issue owns.
+- The reviewer lists a finding it could not prove as "not proven" instead of dropping it.
+- A bot can delegate to a bot on another computer.
+- Every rebase in the skills keeps the agent's name as committer.
 - `pr_loop.py can-remove` lets go of a clean worktree whose commits are on `main`, though its branch was never pushed.
-- An agent installs, updates and removes the skills from one file, `INSTALL.md`; `install.sh` is gone. A build that fails
-  leaves the old one in place, `swe-cli update` stops at the first step that fails, and removing the skills keeps a skill of
-  your own.
-- The documentation says each thing once:
-  `docs/skills.md` lists every skill in a line; the pages that retold the skills are gone.
-- The plugin's home page is this repository.
+- The role skills no longer ask for report lines, plan files or a project change log that nothing reads, and the playbooks
+  name only Orca commands and guides that exist.
+
+Testing, mobile and design:
+
+- `web-testing` runs a plan with its own runner, one command for the whole plan. The browser by hand is for looking at an
+  app first, for going through a failure, and for a step the plan has no action for.
+- `ui-design` decides a look before the first screen: what the design has to match, typeface, palette and density with a
+  reason each, and the one thing people recognise it by.
+- The time of a click taken by hand is right on every system; on some it was off by up to a second.
+- `mobile-build` finds the build queue also where the skill folders carry a prefix, and says how a simulator app is
+  signed. `mobile_test.py --self-test` passes on a machine without `ffmpeg` and says what it did not check.
+- The design and Expo templates are free of two npm warnings of severity high (`vite`, `parse5`).
+
+Installing:
+
+- A build that fails leaves the installed skills in place, and removing the skills keeps a skill of your own.
+- `swe-cli update` refreshes only the harnesses that have the plugin and stops at the first step that fails.
+  `swe-cli changelog` reads the project you are in.
+- The documentation says each thing once: `docs/skills.md` lists every skill in a line, and the pages that retold the
+  skills are gone. The plugin's home page is this repository.
