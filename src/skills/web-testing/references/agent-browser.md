@@ -1,106 +1,66 @@
 # Driving the browser with agent-browser
 
-You run each step of the [plan](plan.md) yourself in a real browser, keep its evidence and record its verdict. The
-tool is **agent-browser**, a command-line browser for agents. Its own guide, for the installed version, beats any
-copy of it:
+To look at the app before the plan, to go through a failure by hand, and for a function with a step the plan has no
+action for. On production you may only look ([safety](safety.md)). Its own guide, for the installed version, has every
+command; read it before you do more than look:
 
 ```bash
 npm install -g agent-browser && agent-browser install --with-deps   # once per machine: the tool and its browser
-agent-browser skills get core                                        # read it once per task
+agent-browser skills get core                                        # the guide
 ```
 
-`local` and `staging` only: production runs through `web_test.py` ([safety](safety.md)).
-
-## Your session, the plan's hosts only
+## Look
 
 ```bash
 s="$(agent-browser session id --scope worktree --prefix test)"   # your own browser: no other agent drives it
 hosts="shop.stg.example.test,shop-api.stg.example.test"          # the target's host and allow_hosts, without ports
 ab() { agent-browser --session "$s" --allowed-domains "$hosts" "$@"; }
-run=~/test-evidence/shop-stg/web-1                                # a new directory per run, outside any repository
-```
 
-Every command goes through `ab`. `--allowed-domains` blocks the page from loading or sending anything to another
-host, its assets included: a blocked request the app needs is a finding, and a host is added only when the request
-covers it. Each function starts in a fresh browser: `ab close` after it, and the next `open` has no cookies and no
-storage.
-
-## The loop: snapshot, act on a ref, snapshot again
-
-```bash
-ab set viewport 1280 800                       # the size web_test.py uses
+ab set viewport 1280 800                                          # the size web_test.py uses
 ab open https://shop.stg.example.test/products/42
-ab snapshot -i                                 # every control with its ref: button "Get quote" [ref=e14]
+ab snapshot -i                                                    # every control: button "Get quote" [ref=e14]
+ab close                                                          # the next open has no cookies and no storage
 ```
 
-Find the plan's control in the snapshot by its role and name, act on its ref, then snapshot again: **refs change
-after every page load**, and a ref from an old snapshot fails or finds another control. Two controls that match the
-plan's `on` are an `ambiguous` failure of the plan, as in `web_test.py`.
+Every command goes through `ab`. `--allowed-domains` blocks every other host, assets included: a blocked request the app
+needs is a finding, and a host is added only when the request covers it. The roles and names in the snapshot are what the
+plan's `on` takes.
 
-| Plan `action` | Command |
-|---|---|
-| `goto` | `ab open <target + url>` |
-| `type` | `ab fill @e7 ""`, then `ab type @e7 -- "3"`: key by key |
-| `fill` | `ab fill @e7 -- "<text>"`; a variable [on stdin](#credentials) |
-| `click`, `check` | `ab click @e14`, `ab check @e9` |
-| `select` | `ab select @e11 "Express" --by label` |
-| `press` | `ab focus @e7` when the step has `on`, then `ab press Enter` |
-| `expect` | nothing: only the wait |
+## A function by hand, with its evidence
 
-| `expect` key | Wait for it, or read it |
-|---|---|
-| `text` | `ab wait --text "Total: 29.97"` |
-| `gone` | `ab wait --fn "!document.body.innerText.includes('Loading')"` |
-| `url_contains` | `ab wait --url "**/account**"` |
-| `in` | `ab get text "#quote"`: this is the observed output |
-| `value` | `ab get value @e7`, never on a password field |
-| `status` | `ab network requests --filter /quote`: method, address, type, status |
-
-A wait gives up after 25 seconds and exits non-zero: the expected result was not seen.
-
-## A click: its video, its time, its evidence
-
-The steps a user waits on (`click`, `press`, `check`, `select`) each get a video. Name the evidence of step 3 of
-function `quote` `$run/quote/03-click.*`, as `web_test.py` does.
+Write it before you run it, in a plan of its own: `web_test.py` cannot run it. A step the plan has no action for is
+written as the `click` a user makes, with its expected result. Each function starts in a fresh browser: `ab close`, then
+`ab open`. Act on the refs of the snapshot; after a page load the old refs are gone, so take a new one. Every step gets a
+screenshot, `$run/<function>/<NN>-<action>.png`; one a user waits on also gets a video and its time:
 
 ```bash
-mkdir -p "$run/quote"
+run=~/test-evidence/shop-stg/web-2; mkdir -p "$run/quote"         # a new directory, outside any repository
 ab console --clear; ab errors --clear; ab network requests --clear
 ab record start "$run/quote/03-click.webm" --contact-sheet
-t0=$(date +%s%3N); ab click @e14; ab wait --text "Total: 29.97"; echo "$(( $(date +%s%3N) - t0 )) ms"
-ab wait 500                                    # half a second more, so the video holds the answer
-ab record stop                                 # and 03-click.contact-sheet.png: the big changes, each with its time
+now() { python3 -c 'import time; print(time.time_ns() // 1000000)'; }   # `date +%s%3N` is wrong on some systems
+t0=$(now); ab click @e14 && ab wait --text "Total: 29.97" --timeout 10000 && echo "$(( $(now) - t0 )) ms"
+ab wait 500; ab record stop                                       # half a second more, so the video holds the answer
 ab screenshot --full "$run/quote/03-click.png"
 ab console; ab errors; ab network requests --status 400-599
-ab snapshot -i                                 # the new refs
 ```
 
-The time runs from just before the action until the expected result is there. The tool's own overhead is in it, so
-it errs slow, never fast. Every other step gets its screenshot, `$run/<function>/<NN>-<action>.png`.
+- `--timeout` is the step's `timeout_ms`. A wait that ends without the text exits 1 and prints no time.
+- `type` is `ab fill @e7 ""`, then `ab type @e7 -- "3"`, so the app sees each key.
+- An `alert` is accepted by itself. A `confirm` or `prompt` waits for `ab dialog accept` or `ab dialog dismiss`.
+- The time includes the tool's own overhead: it errs slow, never fast.
 
-## Record the verdict
-
-Judge the step as [analysis](analysis.md) says, then record it. A function stops at its first step that does not
-pass.
+Judge the step as [analysis](analysis.md) says and record it. A function stops at its first step that does not pass.
 
 ```bash
 python3 <this skill>/scripts/record_step.py plan.json --out "$run" --step quote/3 --verdict PASS \
-    --observed "Total: 29.97 in the quote box" --ms 729 \
-    --evidence "$run/quote/03-click.png" "$run/quote/03-click.webm" "$run/quote/03-click.contact-sheet.png"
+    --observed "Total: 29.97 in the quote box" --ms 729 --evidence "$run/quote/03-click.png" "$run/quote/03-click.webm"
 python3 <this skill>/scripts/record_step.py plan.json --out "$run" --step coupon/3 --verdict FAIL \
-    --observed "No coupon applied" --reason "failed request: POST /api/coupon -> 500" \
-    --evidence "$run/coupon/03-click.png" "$run/coupon/03-click.webm"
+    --observed "No coupon applied" --reason "failed request: POST /api/coupon -> 500" --evidence "$run/coupon/03-click.png"
 ```
 
-- **PASS** only with the expected result seen, `--ms` within the step's budget, no console or page error and no
-  failed request. It needs its evidence.
-- **FAIL** with the reason in the words of [analysis](analysis.md): `slow: 2310 ms, budget 1500`, `failed request:`,
-  `console error:`, `expected result not seen:`, `no response:` for a click that changed nothing and sent nothing.
-- **NOT-RUN** with why: the step could not run, or the page left the allowed hosts.
-
-After each call the run has `results.json` and `report.md`, the same as a `web_test.py` run: a step not recorded yet
-is `NOT RUN`, and `testkit.py report` merges the runs. It refuses a production plan, a step out of order, a PASS
-without evidence or over budget, and evidence outside `$run/<function>/`.
+`FAIL` and `NOT-RUN` need a `--reason`, in the words of [analysis](analysis.md). It writes `results.json` and
+`report.md` like `web_test.py`: a step not recorded yet is `NOT RUN`. It refuses a production plan, a step out of order, a
+`PASS` without evidence or over its budget, and evidence outside `$run/<function>/`.
 
 ## Credentials
 
@@ -117,7 +77,6 @@ holds headers and cookies.
 
 ## What it does not tell you
 
-- **How long a request took, or which are still open:** it lists requests with their status only. When that decides
-  a verdict, run the function with `web_test.py`.
-- **Every frame that matters:** the contact sheet keeps only frames where much of the picture changed, and can miss
-  one new line of text. The screenshot after the step shows the answer; the video has every moment.
+- **How long a request took, or which are still open.** When that decides a verdict, run the function with
+  `web_test.py`.
+- **Every frame that matters:** the contact sheet can miss one new line of text. The screenshot shows the answer.

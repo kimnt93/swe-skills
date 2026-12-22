@@ -26,7 +26,8 @@ itself if it must. It stops at its first step that does not pass.
 | `select` | `on`, `value`, `expect` | an option is chosen |
 | `expect` | `expect` | nothing is done; something must appear |
 
-`click`, `press`, `check` and `select` each record a video.
+`click`, `press`, `check` and `select` each record a video. A function with a step that is none of these (a file upload, a
+drag, a second tab) goes in a plan of its own and is [run by hand](agent-browser.md#a-function-by-hand-with-its-evidence).
 
 **One input:** `value` (the text itself), `secret` (a variable's name; password fields only) or `env` (a variable's
 name, for an account name). Use realistic values: a plausible name, address and amount, and for a validation function
