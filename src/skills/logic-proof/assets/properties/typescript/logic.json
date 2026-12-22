@@ -1,6 +1,6 @@
 {
   "covered": ["src/payout.ts"],
-  "prepare": [{"command": ["npm", "ci", "--no-audit", "--no-fund"], "inputs": ["package-lock.json"]}],
+  "prepare": [{"command": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], "inputs": ["package-lock.json"]}],
   "compile": [["npx", "tsc", "-p", "tsconfig.json"]],
   "tests": [
     {"command": ["npx", "vitest", "run", "--reporter=tap-flat"], "results": "tap", "only": ["-t", "{test}"], "files": ["tests/payout.rules.test.ts"]}
