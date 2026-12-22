@@ -11,6 +11,7 @@ references); this page only says what to state and check.
 | **`FOR UPDATE SKIP LOCKED` claim** | one action that gives the job and, when the work outlives the transaction, a lease with a growing token | the worker dies with the job; its lease ends while it still works, and a second worker has the same job | a job whose lease ended can be claimed again; only the latest token may finish it | behind the store port: job, worker, token |
 | **Redis lock with a time limit** | acquire is one action; "the lock ends" is its own action that may happen at any moment | the lock ends while its holder still works, so two hold it; Redis loses it in a failover | the lock is never the only protection: a row lock, a unique key or a token in PostgreSQL decides | behind the lock port, and at the write it protects |
 | **Kafka consumer** (commit after the handler) | read, save the effect and commit the offset are three actions | the message comes again after a crash or a rebalance; the old owner still works while the new one starts; the producer sent it twice under two offsets | twice delivered takes effect once, by a unique key on the message's own ID saved with the effect; the offset is committed only after the effect | behind the store and the offsets ports; "partition assigned" is an event of the test world |
+| **Queue with acknowledgements** (Redis streams, a broker that waits for an `ack`) | the same model as the Kafka consumer: the acknowledgement is the commit of the offset | the same: an entry that was not acknowledged comes again, also to another consumer | the same | behind the store and the acknowledgement ports |
 | **Kafka producer** (idempotent, `acks=all`) | one action | an error or a time-out although the broker has the message; a new process sends it again: the producer's own idempotence covers only retries inside one process | every message carries a stable ID that consumers use as the key; order holds per key only | behind the publisher port |
 | **Outbox table** | save the change and the job in one action; claim, send, finish are three more | dies after the send and before "done"; two workers have the job | the change and its job are saved together; sent at least once with the same key; done only after the send; only the latest lease finishes | behind the store and the sender ports, as in the examples |
 | **HTTP call that times out** | the effect and the answer are two actions: the effect may have happened | a retry does it twice; giving up loses it | the same idempotency key on every try; an unknown result is asked for or tried again, never taken as "failed" | behind the client port: sent, new or repeated |
@@ -22,8 +23,9 @@ references); this page only says what to state and check.
 
 What another system promises is not proved by your checks: "the provider delivers a key once", "the decimal library rounds half to
 even", "the broker refuses a commit from a consumer that lost the partition". Write it under `assumptions` with a guard: a contract
-test against the real thing (or its sandbox) in the live tests, or the production alert that shows it is no longer true. An
-assumption without a guard fails the gate.
+test against the real thing (or its sandbox) in the live tests, or the production alert that shows it is no longer true. Neither can
+exist: `{"none": "<why, and who checks it>"}`, which the report prints with exit 2. An assumption that says nothing about its guard fails
+the gate.
 
 ## Which asset to start from
 

@@ -1,7 +1,7 @@
 ---
 name: logic-proof
 description: "Write risky logic so that it is correct, and show it: amounts, limits, rounding, allocation, state changes, retries, leases, duplicate or reordered messages, permissions. State the rules in plain words with an ID, check each one on the real code (property tests always; Lean 4 with shared cases for calculations; TLA+ with recorded runs for crashes, retries and concurrency), run one gate script and paste its short report into the pull request. Use before writing such code, when reviewing it, when a change touches a file that a logic.json covers, or for 'prove this', 'formal verification', 'property test', 'TLA+', 'Lean'. The gate reports; it blocks no merge."
-compatibility: "Python 3.11+ on Linux or macOS runs the gate. `logic_gate.py setup` puts Lean 4.37.1 and TLC 1.8.0 (about 3.4 GB) into one per-user cache; TLC needs Java 11 or newer. Property tests need neither. The assets use uv, Go 1.23+, Rust 1.85+ and Node 24+."
+compatibility: "Python 3.11+ on Linux or macOS runs the gate. `logic_gate.py setup` puts Lean 4.37.1 and TLC 1.8.0 (about 3.4 GB) into one per-user cache; TLC needs Java 11 or newer. Property tests and saved answers need neither. The assets use uv, Go 1.23+, Rust 1.85+ and Node 24+."
 metadata:
   group: process
   summary: "State the rules of risky logic, prove them on the real code, report in one section"
@@ -33,15 +33,19 @@ Logic that sits in a handler or an adapter is moved to the domain first. That is
 
 ## Steps
 
+Read only the pages for your own kind of logic: a pure calculation needs no TLA+ page, a worker that calculates nothing no Lean page.
+
 1. **Write the rules before the code**, from the document, not from the code. One row each: ID, the rule, its source, one
    allowed and one refused case with numbers, the check, the package. The architect writes them in the plan; without a plan,
-   whoever writes the issue; else you, in the PR body. An accepted plan freezes them. Read [rules](references/rules.md).
+   whoever writes the issue. Neither has them: you write them in `logic.json`, and one line in the PR body says that nobody has
+   accepted them yet. An accepted plan freezes them. Read [rules](references/rules.md).
 2. **Pick the check** by the kind of logic:
 
    | The logic | Checks |
    |---|---|
    | every risky rule | [property tests](references/property-tests.md) on the real code |
    | amounts, limits, rounding, allocation (a pure calculation) | + [Lean 4](references/lean.md): a proof for every input, and shared cases that tie the model to the code |
+   | a state that many calls change (stock, a balance, a counter) | property tests on random sequences of calls, checked after each call; + [Lean 4](references/lean.md#a-state-that-many-calls-change): every step keeps the promise, so every history does |
    | crash, retry, lease, duplicate or reordered messages | + [TLA+](references/tla.md): a model, and recorded runs of the real code checked against it |
    | a small finite state machine or a permission table | a test over every case, listed as the rule's property test |
    | totals over a whole day | + the `replay-test` skill |
@@ -57,12 +61,14 @@ Logic that sits in a handler or an adapter is moved to the domain first. That is
    G=<this skill>/scripts/logic_gate.py
    python3 $G setup            # once per machine, only for Lean and TLA+; `setup --check` says what is missing
    python3 $G check            # the manifest only
+   python3 $G save             # writes what the model answers into the project, for its own tests; again after a change on purpose
    python3 $G run              # the quick set: a few minutes
    python3 $G run --full       # also the large model, a second proof check and every planted fault
    python3 $G changed          # does this diff touch a covered file? If not, no gate is needed
    ```
 
-   A rule breaks: run its counterexample on the real code. It happens there: fix the code. It does not: fix the model.
+   A rule breaks: run its counterexample on the real code. It happens there: fix the code; when your task is only to check,
+   report it and leave the code alone. It does not happen there: fix the model.
    **Never weaken a rule, a generator or a time limit to get a pass.**
 5. **Report.** Paste the printed `## Logic proof` section into the PR body, unchanged. "Not proved" is an honest result: say
    why. A risky change with no rules at all is not finished.
@@ -85,7 +91,7 @@ changed" are notes for the reader.
 
 | Copy | What it is |
 |---|---|
-| `assets/example/` | a complete project in Python: `payout` (property tests, Lean, shared cases) and an `outbox` worker (crash tests, TLA+, recorded runs), with `logic.json`, planted faults and an assumption |
+| `assets/example/` | a complete project in Python: `payout` (property tests, Lean, shared cases, saved answers) and an `outbox` worker (crash tests, TLA+, recorded and saved runs), with `logic.json`, planted faults and an assumption |
 | `assets/properties/go/` | the same two in Go, and a Kafka consumer that writes to PostgreSQL with its own TLA+ model |
 | `assets/properties/rust/` | the same two in Rust |
 | `assets/properties/typescript/` | `payout` with fast-check, for web and mobile code that must calculate |
@@ -97,5 +103,7 @@ changed" are notes for the reader.
 - [ ] The property tests run in the project's normal test suite (`make verify`), and read their number of cases from `LOGIC_CASES`.
 - [ ] I saw each check fail: `run --full` notices every planted fault, and there is one for each rule.
 - [ ] Every counterexample was run on the real code.
-- [ ] The rules are those of the accepted plan, word for word.
+- [ ] The rules are those of the accepted plan or of the issue, word for word, when there is one; else the PR body says that
+      nobody has accepted them yet.
+- [ ] `save` ran after the last change on purpose, and what it wrote is committed.
 - [ ] `run --full` ran on the committed head; its section is in the PR body, unchanged.

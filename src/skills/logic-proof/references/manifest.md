@@ -15,15 +15,24 @@ Paths in it are relative to it. `python3 $G check` says everything that is wrong
 5. Write `logic.json` in the folder where the test command runs. Take the asset's file and replace its rules; its `../../example/`
    paths become your `logic/` paths, and the generator runs from your own folder, so its command is only
    `["python3", "-m", "logic.payout_cases", "{count}", "{seed}"]`, without `dir`.
-6. Add `.lake/`, `states/` and `.hypothesis/` to `.gitignore`. Commit `logic.json`, the models and `lake-manifest.json` if `lake` writes one.
-7. `python3 $G check`, then `run`, then plant one fault per rule, then `run --full`.
+6. Add `.lake/`, `states/`, `.hypothesis/` and `**/testdata/rapid/` to `.gitignore`, those that apply. Commit `logic.json`, the models and
+   `lake-manifest.json` if `lake` writes one.
+7. `python3 $G check`, then `run`, then `save`, then plant one fault per rule, then `run --full`.
+
+**These files belong to every card with risky logic, also when the card does not list them:** `logic.json`, `logic/`, the property test
+library in the dependency and lock file (for tests only) and the lines in `.gitignore`. Name them under `Scope` in the PR body.
+
+**Size.** Rules, models and tests often pass the limit of 400 changed lines. Do what the [submit rules](../../github/references/submit-rules.md)
+say: the label `size:large`, and under `Scope` the count per part (product, tests, models, `logic.json`, saved files). Do not leave a
+check out to stay below it. Keep `logic.json` short: one line per rule and one per fault, as in the examples.
 
 Do not copy `logic_gate.py` into the project: run the one of the installed skill, so that a pull request cannot change its judge.
 
 ## Fields
 
 A **command** is a list of words, `["go", "test", "./payout"]`, or `{"run": [...], "dir": "../other"}` for another folder. No shell:
-no pipes, no variables. `timeout` is in seconds.
+no pipes, no variables. `timeout` is in seconds. A test command goes on after a failure: no `-x`, no `-failfast`, and `--no-fail-fast` for
+cargo with several test files. Else the first broken rule hides the others.
 
 | Field | What it says |
 |---|---|
@@ -32,12 +41,12 @@ no pipes, no variables. `timeout` is in seconds.
 | `compile` | commands that fail when the code does not compile. Needed for planted faults in product code |
 | `tests` | the property test suites: `command`; `results` (`pytest`, `cargo`, `go`, `tap`, or `{"pass": "...", "fail": "..."}`, two regular expressions with `{test}`); `files` (the test files, which are statement files); `only` (words to add to run a single test, with `{test}`: makes planted faults faster); `timeout` |
 | `lean` | `dir`, `modules` (all that must be audited), `statements` (`Rule.lean` and `Spec.lean`), `timeout` |
-| `cases` | shared cases: `name`; `generate` (prints cases; gets `{count}` and `{seed}`); `product` and `model` (one JSON object per line in, one per line out); `outcome` (the field to count, default `outcome`); `outcomes` (each one that must appear, with its least number); `count` (default 200000); `timeout` |
+| `cases` | shared cases: `name`; `generate` (prints cases; gets `{count}` and `{seed}`); `product` and `model` (one JSON object per line in, one per line out); `outcome` (the field to count, default `outcome`); `outcomes` (each one that must appear, with its least number); `count` (default 200000); `saved`: `file` and `test`, [see below](#saved-answers-and-runs); `timeout` |
 | `tla` | per model: `name`, `dir`, `module` (the one with the promises), `statements`, `small` and `full` (configurations), `runs`, `timeout`, `full_timeout` |
-| `tla[].runs` | `record` (writes `*.ndjson` into `{out}`), `module`, `config`, `damage`: at least one each of `drop`, `swap` (with the next event), `change` (needs `set`) and `double`; `run` is the file's name without `.ndjson`; `at` picks the first event with these values |
+| `tla[].runs` | `record` (writes `*.ndjson` into `{out}`), `module`, `config`, `damage`: at least one each of `drop`, `swap` (with the next event), `change` (needs `set`) and `double`; `run` is the file's name without `.ndjson`; `at` picks the first event with these values; `saved`: `dir` and `test`, [see below](#saved-answers-and-runs) |
 | `rules` | see below |
 | `faults` | `id`, `file`, `find` (exact text, exactly once in the file), `replace`, `noticed_by`: rule IDs, `cases:<name>`, `runs:<name>` or `lean`. Every one named must notice it |
-| `assumptions` | `text`, `guard`: `{"test": "<name of a test in the suites>"}` or `{"alert": "<name>", "file": "<file that defines it>"}` |
+| `assumptions` | `text`, `guard`: `{"test": "<name of a test in the suites>"}` or `{"alert": "<name>", "file": "<file that defines it>"}`, or `{"none": "<why, and who checks it>"}` when neither can exist: the report prints the reason once, and the run ends with exit 2. No `guard` at all is a failed safeguard |
 
 A rule: `id`, `rule`, `source`, `allowed`, `refused`, `tests` (its property tests), and where they apply:
 
@@ -45,19 +54,38 @@ A rule: `id`, `rule`, `source`, `allowed`, `refused`, `tests` (its property test
 - `lean`: `statement`, `theorem`, `reached`, `cases` (the shared cases that tie the model to the code); without a proof yet
   `stuck` instead of `theorem` and `reached`;
 - `tla`: `model`, `properties`, `off` (the constants to change so that the rule must break, `{"Fence": "FALSE"}`);
-- `known_broken`: the link to the open issue. The gate then expects a failing check, and says so when the rule starts to hold.
+- `known_broken`: the link to the open issue, or the place where it is written down. The gate then expects a failing check, and says so
+  when the rule starts to hold. Planted faults for the rule wait until then. How to mark the test: [rules](rules.md#a-bug-you-may-not-fix-now).
+
+**`outcome` when the answer has no such field.** A function that returns only a number still has branches. Let both adapters add one
+word for the branch that decided, such as `minimum`, `maximum` or `rate`, and count those: else a branch that no case reaches stays unseen.
+
+## Saved answers and runs
+
+Lean and TLC run only in the gate. So the gate leaves something for the project's own tests: `save` writes 1,000 shared cases with the
+**model's** answers into `saved.file` (at most 20 lines), and each recorded run that TLC accepted into `saved.dir`. The test named in
+`saved.test` compares the real code with them in every `make verify`, in milliseconds, without Lean or Java. Property tests draw 100 to
+1,000 small values there; saved cases hold large ones too. Both files are written by `save` alone; never edit them.
+
+- `save` writes everything or nothing. Code and model differ, an outcome is missing or TLC refuses a run: it names the first difference
+  and ends with exit 1.
+- Every `run` checks that the saved answers are still those of the model, and the saved runs still what the code does. They are not, or
+  nothing was saved: a failed safeguard that says `run save`. `run --full` damages one of each, and the test must fail.
+- The test's message: `<case>, expected <answer of the proved model>, got <answer>. A bug: fix the code. Changed on purpose: change the
+  rule and the model, then run logic_gate.py save.`
 
 ## Runs
 
 | Command | What runs |
 |---|---|
 | `run` | property tests at 100,000 cases, Lean build and audit, 200,000 fresh shared cases, the small model with each protection off, the recorded runs and their damaged copies |
-| `run --full` | the same, and the large model, every planted fault, a second check of the proofs by `leanchecker` |
+| `run --full` | the same, and the large model, every planted fault, one damaged saved answer and run, a second check of the proofs by `leanchecker` |
+| `save` | writes the saved answers and runs into the project; the only command that writes there. The seed is fixed: saving twice changes nothing |
 | `run --rule PAY-R1 --kind property` | one part while you work; both may be repeated. Kinds: `property`, `lean`, `cases`, `tla`, `runs`, `faults` |
 | `run --seed 7` | the shared cases of an earlier report again |
 | `run --base <ref>` | compares the rules with another commit; default: the merge base with `origin/main`. Nothing to compare with is exit 2: in a repository without that branch name one, such as `--base HEAD` |
 
-It works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
+A run works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
 planted faults leave no trace. The first line on stderr names the folder with the full output of each step. Heavy builds wait
 for a slot of the `build-slot` skill when it is installed. In CI run it nightly, or by hand; it is not a required check.
 
@@ -72,6 +100,6 @@ These labels, once each, in this order; `package_lint.py` refuses another shape 
 - **Not proved:** `OUT-R4` TLA+: time limit after 600 s; property tests pass
 - **Assumed:** the gateway delivers a key once (guard: `test_contract_gateway_delivers_a_key_once`)
 - **Planted faults:** 9 of 9 noticed
-- **Rules changed:** `PAY-R2` wording: compare with the accepted plan
+- **Rules changed:** `PAY-R2` wording: compare with the accepted plan or the issue
 - **Run:** `logic_gate.py run --full` at <40-character sha>: exit 1, 2 min 41 s; Lean 4.37.1, TLC 1.8.0; seed 7
 ```
