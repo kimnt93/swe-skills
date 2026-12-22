@@ -56,8 +56,8 @@ Skills you can call directly (no router): `/swe:interrogate review this branch`,
 ```
 
 Then seed one bug and confirm `make verify` fails; make the CI `verify` job a required check.
-For money-path code that handles a stream of events (orders, fills, messages) also use `/swe:replay-test` (replay a recorded
-day, then with duplicated and redelivered events).
+When a stream of events (orders, fills, messages) goes through changed money-path code, also when that code is only called on
+the way, also use `/swe:replay-test` (replay a recorded day, then with duplicated and redelivered events).
 
 For any logic where a wrong result loses money, repeats or loses an action, breaks saved state or lets someone in, use
 `/swe:logic-proof`: rules in plain words, checked on the real code, with one short report for the pull request. It blocks no

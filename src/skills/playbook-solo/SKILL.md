@@ -149,8 +149,8 @@ is merged, run the parent's `Done when` on `main`, post a `close` comment and cl
 
 ## 5. A money path or a blocked issue
 
-- **Money path:** build it (with a replay test when it handles a stream of events), open the PR, self-check it, and **stop with the PR open**. A person
-  reviews and merges it.
+- **Money path:** build it (with a replay test when a stream of events goes through the changed code, also when that
+  code is only called on the way), open the PR, self-check it, and **stop with the PR open**. A person reviews and merges it.
 - **Blocked:** the gate refuses, the `Done when` or a required check cannot pass without weakening a test or leaving the
   owned files, a finding cannot be fixed inside the issue, a rebase conflicts, the host refuses the merge, or a
   question the asking rule keeps open has no answer.

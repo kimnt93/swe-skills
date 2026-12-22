@@ -1,6 +1,6 @@
 ---
 name: replay-test
-description: "Prove a money-path change on a recorded day, not only on unit tests: replay an event stream (orders, fills, market data) through the real domain code, compare positions, balances and P&L to a golden file with exact decimals, and replay again with duplicated and redelivered events to prove idempotency. Use for a money-path card whose code handles a stream of events (orders, fills, messages). A calculation without a stream needs the logic-proof skill instead."
+description: "Prove a money-path change on a recorded day, not only on unit tests: replay an event stream (orders, fills, market data) through the real domain code, compare positions, balances and P&L to a golden file with exact decimals, and replay again with duplicated and redelivered events to prove idempotency. Use for a money-path card when a stream of events (orders, fills, messages) goes through the changed code, also when that code is only called on the way. Only a calculation that no stream reaches does without."
 metadata:
   group: process
   summary: "Prove money-path code on a recorded day, with duplicate and redelivery runs"
@@ -8,8 +8,9 @@ metadata:
 
 # Replay test
 
-The **money-path** principle requires a replay for code that handles a stream of events (orders, fills, messages). This skill is how. A unit test proves the case you
-thought of; a replay proves the day that happened, and the duplicate and redelivery replays prove
+The **money-path** principle requires a replay when a stream of events (orders, fills, messages) goes through the
+changed code, also when that code is only called on the way, such as a P&L function that the fill consumer calls. Only
+a calculation that no stream reaches does without. This skill is how. A unit test proves the case you thought of; a replay proves the day that happened, and the duplicate and redelivery replays prove
 the code survives Kafka's at-least-once delivery.
 
 ## The three pieces

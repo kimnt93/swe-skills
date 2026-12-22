@@ -119,7 +119,8 @@ Turn a repeated lesson into something that fails: a type, then a lint or checker
 
 ### money-path
 Code that moves or counts money is held to a higher bar. Orders, fills, executions, positions, balances,
-margin, risk limits, fees and P&L: the work and its review run on row `hard` of the agent table; code that handles a stream of events proven on a
-replay of a recorded day plus duplicate and redelivery runs (`replay-test`); idempotent under retries; exact
+margin, risk limits, fees and P&L: the work and its review run on row `hard` of the agent table; proven on a
+replay of a recorded day plus duplicate and redelivery runs (`replay-test`) when a stream of events goes through the changed
+code, also when that code is only called on the way; idempotent under retries; exact
 arithmetic (decimal or integer minor units, never floats); the order lifecycle a named state machine; never
 auto-merged; every PR lists what it did not test.
