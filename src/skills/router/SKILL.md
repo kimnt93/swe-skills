@@ -39,7 +39,7 @@ Never start a new HTTP API in Python or Rust without a reason written in the PR.
 3. **Load the domain skill** before you write code. It carries the code standard and tested templates.
 4. **Principles.** Read the `principles` index; open each one whose "applies" line matches; name in
    your reply each one that changed a decision. `money-path` always applies to orders, fills,
-   positions, balances, risk limits and P&L. Beside it, `logic-proof` always applies to risky logic: amounts, limits, rounding,
+   executions, positions, balances, margin, risk limits, fees and P&L, and to the messages and tables that carry them. Beside it, `logic-proof` always applies to risky logic: amounts, limits, rounding,
    state changes, retries, duplicates, permissions. Its rules come before the code, in every pipeline that builds.
 5. **Name the data shape first:** the struct, dataclass, Rust type or TypeScript type, and the table
    or topic it maps to.

@@ -126,7 +126,7 @@ when to use it, what to say, what happens, what you get, and its files.
 | a new page | `/swe add a page ...` | `ts-code`, `api-contract` |
 | a model | `/swe train ...` | `py-code` (`ml`), explain-the-number |
 | something is slow | `/swe ... is slow` (perf-issue) | profiling, explain-the-number, maybe `rust-code` |
-| orders, fills, positions, P&L | any task, `money-path` applies | `logic-proof`, `replay-test`, `interrogate`, never auto-merged |
+| orders, fills, positions, fees, P&L | any task, `money-path` applies | `logic-proof`, `replay-test`, `interrogate`, never auto-merged |
 | amounts, limits, state changes, retries, duplicates, permissions | any task | `logic-proof`: the rules first; its report in the PR, no merge condition |
 | a schema change | `/swe:db-migrations` | `check_migrations.py`, expand then contract |
 | production is wrong | `/swe ... errors spiking` (incident) | `service-errors`, `service-logging`, `service-tracing` |

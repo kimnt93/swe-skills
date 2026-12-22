@@ -16,7 +16,7 @@ Red, then green, then clean. The test is the proof the bug existed and is gone.
 
    | Language | Unit | Integration (real infra from the local compose) |
    |---|---|---|
-   | Go | table test in `*_test.go`, `go test ./...` | `go test -tags e2e ./internal/e2e/...` |
+   | Go | table test in `*_test.go`, `go test ./...` | `go test -tags integration ./internal/e2e/...` |
    | Python | `pytest` (`parametrize` for cases) | `pytest -m integration` against the compose PostgreSQL / Redis / Kafka |
    | Rust | `#[test]`, `proptest` for properties | `cargo test --features live` (the template's live tests) |
    | TypeScript | Vitest + Testing Library | Playwright against the dev server |

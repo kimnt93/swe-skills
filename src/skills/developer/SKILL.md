@@ -37,9 +37,11 @@ the size limit: `size:large`, and the count per part ([manifest](../logic-proof/
 **Before any step:** `issue_gate.py issue <n> --repo <owner>/<repo>` (the **github** skill) must allow the card's issue.
 Refused (done, not planned, duplicate or not approved): change nothing and report the reason.
 
-0. **Branch first.** Your branch must be `<type>/<issue>-<slug>` (the **github** skill). Your brief names it; check
-   `git branch --show-current` against that. If the brief has no issue number, create the issue with `gh issue create`
-   and rename the branch (`git branch -m`) before the first commit. Never commit on `main` or on a branch that breaks the pattern.
+0. **Branch first.** There are two forms: `<id>/<slug>` (`api-03/cancel-order`) for a work package, an issue whose
+   title starts with its ID (the **work-package** skill), and `<type>/<issue>-<slug>` (`feat/42-cancel-order`) for every
+   other issue (the **github** skill). Your brief names it; check `git branch --show-current` against that. If the brief has
+   neither an ID nor an issue number, create the issue with `gh issue create` and rename the branch (`git branch -m`) before
+   the first commit. Never commit on `main` or on a branch that breaks its pattern.
 1. Work only in your worktree and only in the card's files. Another file is a new card: stop and say so.
    **Send no data the card does not ask for:** no new or wider call, telemetry, SDK, upload, CI or install step that
    sends, unless the issue names that destination and data. The review fails it

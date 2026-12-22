@@ -21,7 +21,7 @@ migration, an incident, a refactor, a question about the code. With no request i
 1. **In your own words:** it states the goal, the smallest change that meets it, and the *done-predicate* (a command and its expected output). It does not wait for confirmation, but if the evidence rules the request out it shows that and stops.
 2. **Language:** the choice follows the job (below). An existing repo's language wins.
 3. **Playbook:** it picks one from the table in this page and opens a todo list with that playbook's steps.
-4. **Skills and principles:** it loads the domain skill (for example `go-code`) and each principle whose "applies" line matches; `money-path` always applies to orders, fills, positions, balances, risk limits and P&L.
+4. **Skills and principles:** it loads the domain skill (for example `go-code`) and each principle whose "applies" line matches; `money-path` always applies to orders, fills, executions, positions, balances, margin, risk limits, fees and P&L, and to the messages and tables that carry them.
 5. **Delegation:** every subagent runs on a row of the team's agent table, which alone sets harness, model and reasoning effort; the router reads their diffs itself.
 6. **Proof:** `make verify` on the committed head; its tail goes in the reply.
 
@@ -59,7 +59,7 @@ with `file:line`, a commit, a PR or a log line; stop and re-route if the answer 
 
 **What it is.** Reproduce first, fix at the root, prove it on the real surface. **Use it when** something
 behaves wrongly. **Steps.** (1) write the failing test at the cheapest real level (Go table case or
-`-tags e2e`; pytest; Rust `#[test]` or `proptest`; Vitest or Playwright) and watch it fail for the
+`-tags integration`; pytest; Rust `#[test]` or `proptest`; Vitest or Playwright) and watch it fail for the
 reported reason; (2) find the root cause by bisecting hypotheses against git history, Loki logs, Tempo
 traces and Sentry; (3) plan the fix (the `architect` skill if it crosses a function boundary) and delegate
 it with the test as the target; (4) prove: the test passes, `make verify` passes, the symptom is gone on the

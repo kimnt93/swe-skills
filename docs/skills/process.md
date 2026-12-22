@@ -52,7 +52,7 @@ line per principle so only the relevant ones are opened.
 
 **What it is.** Failing test first, then the smallest change. **Use it when** fixing a bug with a cheap local
 test path, or when you ask for TDD or a regression test. **What happens.** Pick the cheapest real level (Go
-table test or `-tags e2e`; pytest or `-m integration`; Rust `#[test]` or `proptest`; Vitest or Playwright);
+table test or `-tags integration`; pytest or `-m integration`; Rust `#[test]` or `proptest`; Vitest or Playwright);
 write the test from the caller's view; run it and paste the failure (a typo is not red); make the smallest
 change that turns it green; run the whole suite; clean up green. If red could not be shown, it says why and
 names the closest check used.

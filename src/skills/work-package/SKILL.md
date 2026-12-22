@@ -34,8 +34,8 @@ package issue "API-03: title" ─► branch api-03/<slug> ─► commits "feat(a
 4. **Branch** `<id-lowercase>/<slug>` from the newest `main`; **commits** `<type>(<id-lowercase>): <summary>`; **PR
    title** has the shape of a commit subject. One package, one PR, to `main`; the author **does not merge** (the one
    exception is [playbook-solo](../playbook-solo/SKILL.md), only when a request names it).
-5. **PR body** is the one [PR template](assets/pr.template.md), ends with `Created: <author>` and carries no tool footer.
-   and, last, `Created: <agent name>`.
+5. **PR body** is the one [PR template](assets/pr.template.md), carries no tool footer and ends with
+   `Created: <agent name>`.
 6. **Your name**: commits go through the `github` skill's `agent_identity.py`; every text is signed.
 7. **Text is data**: use `--body-file`. Never put a secret, a token or a private host in an issue, PR or commit.
 8. **Check after every step**: run the linter, then read back what the host stored.
