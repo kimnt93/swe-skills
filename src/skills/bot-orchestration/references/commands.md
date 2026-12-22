@@ -37,6 +37,7 @@ ORCA orchestration send --on <computer> --to "bot:<name>" --chat new --type hand
 ORCA bot chats --environment <computer> --bot "<name>"   # the child chat's id, for every later --chat <id>
 ```
 
+- The new chat there is titled `<your bot name> on <your computer>: <parent chat name>`: find its row by that.
 - `--on` sends mail. `--environment` only reads there: a send with it is refused.
 - The answer arrives in your own chat. Reply with plain `ORCA orchestration reply --id <msg_id>`, without `--on`.
 - From a server to a computer paired to it, use `--on-client <computer>` in place of `--on`; `ORCA bot list` shows the bots
@@ -47,7 +48,8 @@ ORCA bot chats --environment <computer> --bot "<name>"   # the child chat's id, 
 [The rule](../SKILL.md#one-child-chat-per-parent-chat-and-bot): one per parent chat and receiving bot.
 
 - **Your chat's name** is the title on the `(this chat)` line. When another bot opened your chat, drop its
-  `<sender bot name>: ` prefix: what is left is the subject you pass on.
+  prefix, `<sender bot name>: ` or, from another computer, `<sender bot name> on <computer>: `: what is left is the subject
+  you pass on.
 - **Record** one line per parent chat and receiving bot, `<parent chat id> <bot> <child chat id>`, in your bot's memory
   or in a file outside every repository. A resumed run reads it before it sends anything.
 - **Find the new id** with `ORCA bot chats --bot "<name>"`: each row starts with the id, the only thing `--chat` takes.
