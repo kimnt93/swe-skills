@@ -1,8 +1,8 @@
 # Python + Rust native: scaffold
 
-*Verified with: Rust stable (1.99), pyo3 0.28 (abi3-py311), numpy 0.28, maturin 1.15, Python 3.13 (abi3 wheel for >= 3.11); cargo test --workspace, clippy -D warnings, pytest (7 tests) and pycodestyle pass.*
+*Verified on 2026-11-02 with: Rust stable (1.99), pyo3 0.28 (abi3-py311), numpy 0.28, maturin 1.15, Python 3.13 (abi3 wheel for >= 3.11); cargo test --workspace, clippy -D warnings, pytest (7 tests) and ruff pass.*
 
-Pattern used by the engine repositories: **Rust owns the logic, Python is an adapter.** Start from `assets/pyrust-template`.
+The pattern: **Rust owns the logic, Python is an adapter.** Start from `assets/pyrust-template`.
 
 ## Layout
 
@@ -17,7 +17,7 @@ tests/                           pytest against the installed extension
 ```
 
 Rules: one canonical implementation per concept, in core, with the lifecycle `new(..) -> Result`, `update`, `value`, `reset`, bulk
-`extend` that leaves the same state as scalar replay ([feature](feature.md)); Python never re-implements
+`extend` that leaves the same state as calling `update` once per value; Python never re-implements
 arithmetic, warm-up or repair. Missing data is `NaN`/`null` at the boundary, never `0`.
 
 ## Why the build is set up this way
@@ -38,9 +38,9 @@ arithmetic, warm-up or repair. Missing data is `NaN`/`null` at the boundary, nev
 ## Checks
 
 ```bash
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace
 maturin develop --release && pytest -q
-ruff check python tests && pycodestyle --max-line-length=79 python tests      # Python side is PEP 8 (79 columns)
+ruff format --check python tests && ruff check python tests                   # Python side is PEP 8 (79 columns)
 ```
 
 ## Example usage

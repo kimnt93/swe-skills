@@ -1,10 +1,10 @@
 # Rust stack
 
-*Verified with: Workspace tested with Rust stable (1.99), axum 0.8, tokio 1, tokio-postgres 0.7, deadpool-postgres 0.14, redis 0.27, rdkafka 0.38, aws-sdk-s3 1, time 0.3; rustfmt and clippy -D warnings clean; live tests against PostgreSQL, Redis, Kafka and RustFS.*
+*Verified on 2026-11-02 with: Workspace tested with Rust stable (1.99), axum 0.8, tokio 1, tokio-postgres 0.7, deadpool-postgres 0.14, redis 0.27, rdkafka 0.38, aws-sdk-s3 1, time 0.3; rustfmt and clippy -D warnings clean; live tests against PostgreSQL, Redis, Kafka and RustFS.*
 
-Evidence and defaults: the data/engine repositories fix the workspace shape and libraries (`thiserror`, `tracing`, `serde`,
-`time`, `parking_lot`, `arc-swap`, `blake3`, `rdkafka`, `redis`, pinned `polars`, `pyo3`); the async service defaults
-(`tokio`, `axum`) are recommended here and verified by the scaffold. Follow the project's existing choice when it differs.
+Defaults: the workspace shape and the libraries (`thiserror`, `tracing`, `serde`,
+`time`, `parking_lot`, `arc-swap`, `blake3`, `rdkafka`, `redis`, pinned `polars`, `pyo3`), and for an async service
+`tokio` and `axum`, which the scaffold tests. Follow the project's existing choice when it differs.
 
 | Concern | Crate | Rule |
 |---|---|---|

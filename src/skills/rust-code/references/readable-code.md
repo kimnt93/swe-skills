@@ -1,6 +1,6 @@
 # Readable Rust
 
-*Verified with: rustfmt 1.10 and clippy 0.1.99 (Rust 1.99); the "good" function below compiles and is `cargo fmt --check` and clippy clean; the template passes `cargo clippy -D warnings` with the limits in `clippy.toml`.*
+*Verified on 2026-11-02 with: rustfmt 1.10 and clippy 0.1.99 (Rust 1.99); the "good" function below compiles and is `cargo fmt --check` and clippy clean; the template passes `cargo clippy -D warnings` with the limits in `clippy.toml`.*
 
 Code is read many more times than it is written, by people and by the next agent. Write it so that one glance shows the
 steps, and so that a diff shows exactly what changed. **Never compress code to save lines.** One idea per line, spaces
@@ -44,7 +44,7 @@ pub fn average_latency_ms(samples: &[Sample]) -> Option<f64> {
 | 3 | **At most 100 columns** (`rustfmt.toml: max_width = 100`), code and comments. Wrap after the opening bracket, one item per line, trailing comma. | one 160-column call |
 | 4 | **A condition has at most two operands.** More: one `if` per rule, each with its own error, or a named predicate (`fn is_valid_identity(..) -> bool`). | `a \|\| b \|\| c \|\| d \|\| e \|\| f` |
 | 5 | **A method chain has at most three calls on one line.** Longer: one call per line (rustfmt does this), or name the intermediate value with `let`. | `a.b().c().d().e().f()` squeezed into one statement |
-| 6 | **A function does one job and fits one screen** (about 40 lines; clippy `too_many_lines` at 60). At most five parameters, then take a struct. | a 150-line `new` that validates, builds and connects |
+| 6 | **A function does one job and fits one screen** (at most 60 lines: clippy `too_many_lines`). At most five parameters, then take a struct. | a 150-line `new` that validates, builds and connects |
 | 7 | **Nesting at most three levels.** Use guard clauses, `?`, `let ... else`, `continue`, and extract the inner body. | pyramid of `if let` / `match` / `for` |
 | 8 | **Blank lines separate steps**: validate, build, return. Not inside a three-line block, not two in a row. | a wall of text, or a blank after every line |
 | 9 | **Names say what a thing is.** No `cfg`, `tmp`, `res`, `e`, `v`; one-letter names only for a closure over a tiny scope (`\|x\| x.id`). | `let r = f(c, b)` |
@@ -157,8 +157,8 @@ const UPSERT_ITEM: &str = "
 - `rustfmt.toml` in the workspace root (`assets/template/rustfmt.toml`): `max_width = 100`. CI: `cargo fmt --all -- --check`.
 - `clippy.toml` and `[workspace.lints.clippy]` in `assets/template/Cargo.toml` turn on `too_many_lines`, `cognitive_complexity`
   and `too_many_arguments`, so a function that grows past a screen fails `clippy -D warnings`.
-- Review your own diff before you finish. Fix anything that has: a line over 100 columns, `||` or `&&` more than twice in a
-  condition, a chain of more than three calls on one line, a function over about 40 lines, a statement after a `{` on the same
+- Review your own diff before you finish. Fix anything that has: a line over 100 columns, a condition with more than two
+  operands, a chain of more than three calls on one line, a function over 60 lines, a statement after a `{` on the same
   line, an unnamed number, a SQL string on one line.
 
 ## Example usage

@@ -1,6 +1,6 @@
 # Go tests
 
-*Verified with: the tests in assets/template pass with Go 1.26 against live infrastructure.*
+*Verified on 2026-11-02 with: the tests in assets/template pass with Go 1.26 against live infrastructure.*
 
 Test behaviour at the lowest layer that can show it. Reference: `assets/template` (`*_test.go`,
 `internal/e2e/e2e_test.go`).

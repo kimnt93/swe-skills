@@ -1,6 +1,6 @@
 # Python data and speed
 
-*Verified with: Benchmarks in scripts/bench.py measured on Python 3.12 with msgspec 0.22, orjson 3.12, ciso8601 2.3, pandas 3.0, polars 2.0 (the repositories pin polars 1.44; the calls used exist in both).*
+*Verified on 2026-11-02 with: Benchmarks in scripts/bench.py measured on Python 3.12 with msgspec 0.22, orjson 3.12, ciso8601 2.3, pandas 3.0, polars 2.0 (the calls used exist in 1.44 too).*
 
 Choose the library from the job, then **measure on the target machine** (`python3 scripts/bench.py`). Measured here
 (single tick of ~250 bytes, median):
@@ -49,7 +49,7 @@ Choose the library from the job, then **measure on the target machine** (`python
   numeric kernels; `to_pandas()` only at a third-party boundary that demands it.
 - **pandas -> polars map:** `groupby().agg` -> `group_by().agg`; `df[col] = ...` -> `with_columns`; `merge` -> `join`;
   `merge_asof` -> `join_asof`; `apply(axis=1)` -> an expression; `.loc` filter -> `filter`; `pd.to_datetime` -> `str.to_datetime`.
-- Pin polars exactly (it is pre-1.x-stable in places); re-run the tests on upgrade.
+- Pin polars exactly; re-run the tests on upgrade.
 
 ## Other speed levers
 

@@ -1,6 +1,6 @@
 # Python + Redis (redis-py asyncio)
 
-*Verified with: redis-py 8 and Redis 8 in the scaffold template (live integration test, ruff and pycodestyle clean).*
+*Verified on 2026-11-02 with: redis-py 8 and Redis 8 in the scaffold template (live integration test, ruff clean).*
 
 Reference: `assets/template/src/service/db/redis.py`, `assets/template/src/service/settings/`, `assets/env/redis.env.example` (tested in the scaffold template). PEP 8 style (79
 columns). Redis is a coordination and cache layer: **PostgreSQL stays the source of truth.**

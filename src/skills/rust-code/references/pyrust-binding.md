@@ -1,8 +1,8 @@
 # pyo3 binding rules
 
-*Verified with: pyo3 0.28 and numpy 0.28 in the scaffold template (built with maturin, 7 pytest tests pass, clippy -D warnings clean).*
+*Verified on 2026-11-02 with: pyo3 0.28 and numpy 0.28 in the scaffold template (built with maturin, 7 pytest tests pass, clippy -D warnings clean).*
 
-Reference: `pyassets/template/crates/example-ta-python/src/lib.rs`. The binding crate **converts types and errors and nothing else**.
+Reference: `assets/pyrust-template/crates/example-ta-python/src/lib.rs`. The binding crate **converts types and errors and nothing else**.
 
 ## Adding a symbol (checklist)
 
@@ -35,7 +35,7 @@ Reference: `pyassets/template/crates/example-ta-python/src/lib.rs`. The binding 
 
 ## Version discipline
 
-`pyo3`, `numpy`, `pyo3-polars` and `polars` move **as one set** (the repositories pin pyo3 0.28 / pyo3-polars 0.27 / polars =0.54.4). Upgrading one
+`pyo3`, `numpy`, `pyo3-polars` and `polars` move **as one set** (the tested set: pyo3 0.28, pyo3-polars 0.27, polars =0.54.4). Upgrading one
 alone breaks the build or, worse, the ABI between Rust and Python polars. `cargo tree -d -i polars` must print nothing.
 
 ## Example usage

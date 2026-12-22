@@ -1,6 +1,6 @@
 # Readable Go
 
-*Verified with: Go 1.27 (`gofmt -s`, `go vet`); the "good" function below is `gofmt` clean and within 100 columns; the template passes `golangci-lint` with `lll`, `funlen` and `nestif`.*
+*Verified on 2026-11-02 with: Go 1.26 (`gofmt -s`, `go vet`); the "good" function below is `gofmt` clean and within 100 columns; the template passes `golangci-lint` with `lll`, `funlen` and `nestif`.*
 
 Code is read many more times than it is written, by people and by the next agent. Write it so that one glance shows the
 steps, and so that a diff shows exactly what changed. **Never compress code to save lines.** One idea per line, spaces
@@ -52,7 +52,7 @@ func AverageLatencyMS(samples []Sample) (float64, bool) {
 | 3 | **At most 100 columns** (`lll`, tabs count as 4), code and comments. `gofmt` does not wrap: you do. Break after the opening bracket, one item per line, trailing comma. | one 160-column call |
 | 4 | **A condition has at most two operands.** More: one `if` per rule, each with its own error, or a named predicate (`isValidIdentity(c) bool`). | `a \|\| b \|\| c \|\| d \|\| e \|\| f` |
 | 5 | **A method chain has at most three calls on one line.** Longer: one call per line (the dot ends the line), or name the intermediate value. | `a.B().C().D().E().F()` in one statement |
-| 6 | **A function does one job and fits one screen** (about 40 lines; `funlen` at 60 lines / 40 statements). At most four parameters besides `ctx`; then take a struct. | a 150-line `NewClient` that validates, builds and connects |
+| 6 | **A function does one job and fits one screen** (at most 60 lines and 40 statements: `funlen`). At most four parameters besides `ctx`; then take a struct. | a 150-line `NewClient` that validates, builds and connects |
 | 7 | **Nesting at most three levels** (`nestif`). Early return, `continue`, extract the inner body. No `else` after `return`. | pyramid of `if` / `for` / `switch` |
 | 8 | **Blank lines separate steps**: validate, build, return. Not inside a three-line block, never two in a row. | a wall of text |
 | 9 | **Names say what a thing is.** `MixedCaps`, initialisms keep their case (`userID`); no `cfg`, `tmp`, `res`, `d`; a one-letter name only for a loop index or a tiny closure. | `r, e := f(c, b)` |
@@ -167,8 +167,8 @@ SET name = EXCLUDED.name
 - `golangci-lint fmt --diff ./...` (gofmt `-s` + goimports) and `golangci-lint run ./...` with `assets/template/.golangci.yml`, which
   adds `lll` (100 columns), `funlen` (60 lines, 40 statements) and `nestif` (complexity 4) to the standard linters.
   CI fails on any finding.
-- Review your own diff before you finish. Fix anything that has: a line over 100 columns, `||` or `&&` more than twice in a
-  condition, a chain of more than three calls on one line, a function over about 40 lines, a statement after a `{` on the same
+- Review your own diff before you finish. Fix anything that has: a line over 100 columns, a condition with more than two
+  operands, a chain of more than three calls on one line, a function over 60 lines, a statement after a `{` on the same
   line, an unnamed number, a SQL string on one line.
 
 ## Example usage

@@ -16,9 +16,9 @@ Behaviour does not change. Each step passes the tests and could be committed alo
 |---|---|
 | Route holds SQL, rules or formatting | route -> use case -> port; rule into `domain`; SQL into `db/` |
 | `psycopg`/`redis`/`confluent_kafka`/`litestar` imported in domain or application | Protocol port in `application/ports.py`, adapter in `db/`/`messaging/`, wire in the lifespan |
-| Module-level clients, `os.environ` all over | `settings.py` only; adapters take settings or a client in the constructor |
+| Module-level clients, `os.environ` all over | `settings/` only; adapters take settings or a client in the constructor |
 | `datetime.now()`, `uuid4()`, `random` inside logic | inject `now`/`new_id`; domain becomes deterministic |
-| Blocking calls inside `async def` | async client, `run_in_threadpool`, or a plain `def` route |
+| Blocking calls inside `async def` | async client, `litestar.concurrency.sync_to_thread`, or a plain `def` route with `sync_to_thread=True` |
 | `pandas` loops, `apply(axis=1)`, `iterrows` | polars expressions and lazy scan ([data](data.md)) |
 | `json`/`dateutil` per message | `msgspec.Struct` decoder, `orjson`, `ciso8601` / `fromisoformat` |
 | `dict[str, Any]` crossing layers | `msgspec.Struct` or a frozen dataclass at the right boundary |

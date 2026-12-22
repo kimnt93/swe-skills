@@ -1,8 +1,8 @@
 # Litestar API
 
-*Verified with: Litestar 2.25, msgspec 0.22 (see assets/template). **No pydantic, no FastAPI**: FastAPI cannot run without pydantic.*
+*Verified on 2026-12-22 with: Litestar 2.25, msgspec 0.23 (see assets/template). **No pydantic, no FastAPI**: FastAPI cannot run without pydantic.*
 
-Code follows PEP 8 (79 columns, `ruff` + `pycodestyle`; see [stack](stack.md)).
+Code follows PEP 8 (79 columns, `ruff`; see [stack](stack.md)).
 
 Reference: `assets/template/src/service/api/`. Routes are thin: validate, call one use case, answer.
 Business rules live in `domain/` and `application/`.

@@ -14,7 +14,7 @@ classifiers = ["Programming Language :: Rust", "Programming Language :: Python :
 polars = ["polars>=1.0"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "polars>=1.0", "pycodestyle>=2.11"]
+dev = ["pytest>=8", "ruff>=0.6", "polars>=1.0"]
 
 [tool.maturin]
 manifest-path = "crates/example-ta-python/Cargo.toml"

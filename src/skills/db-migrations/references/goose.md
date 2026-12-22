@@ -1,6 +1,6 @@
 # goose workflow
 
-*Verified with: goose 3.28 (CLI and `pressly/goose/v3` library), PostgreSQL 17: `up`, `status`, `down`, `up-to`, `reset`, `NO TRANSACTION` with `CREATE INDEX CONCURRENTLY`, and a `StatementBegin` block with `COMMIT` inside.*
+*Verified on 2026-11-02 with: goose 3.28 (CLI and `pressly/goose/v3` library), PostgreSQL 17: `up`, `status`, `down`, `up-to`, `reset`, `NO TRANSACTION` with `CREATE INDEX CONCURRENTLY`, and a `StatementBegin` block with `COMMIT` inside.*
 
 goose applies `schemas/NNNN_name.sql` files in order and records each in the `goose_db_version` table. Plain SQL, no framework: the same files serve Go, Python and Rust services.
 

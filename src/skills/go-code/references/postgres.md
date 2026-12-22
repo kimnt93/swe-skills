@@ -1,6 +1,6 @@
 # Go + PostgreSQL (go-pg v10, raw SQL)
 
-*Verified with: go-pg v10.15 and goose v3 on live PostgreSQL 17, including the zero-value and use_zero behaviour (scaffold e2e tests). go-pg is in maintenance mode; pgx v5 is the alternative where a repository already uses it.*
+*Verified on 2026-11-02 with: go-pg v10.15 and goose v3 on live PostgreSQL 17, including the zero-value and use_zero behaviour (scaffold e2e tests). go-pg is in maintenance mode; pgx v5 is the alternative where a repository already uses it.*
 
 Write **raw SQL**, not query-builder chains. SQL is explicit, reviewable, copy-pasteable into `psql` and `EXPLAIN`, and
 keeps performance in your hands. go-pg is used for connection pooling, parameter binding and struct scanning only.
@@ -115,11 +115,11 @@ or password.
 - `postgres.Migrate(ctx, cfg, "schemas")` (goose through `database/sql` with pgx's stdlib driver, migrations only) runs from
   `cmd/api migrate` as a one-shot job before the service rolls out (`deployment-setup`: `migration_compose_file`).
 - A schema change = migration + row struct + SQL constant + port change + test, in one change. Safe patterns (concurrent indexes, backfills,
-  expand and contract) and the migration linter: the `db-migrations` skill. Prefer an ORM? Only when asked: the `db-orm` skill (go-pg v10's ORM, same library).
+  expand and contract) and the migration linter: the `db-migrations` skill. Prefer an ORM? Only when asked: the `db-orm` skill (GORM).
 
 ## Tracing
 
-go-pg has no maintained OTel hook: wrap repository methods with `PeerSpan(ctx, "postgres", "select orders")` from
+Do not use go-pg's own OTel hook (`extra/pgotel`): it writes the query with its values into the span. Wrap repository methods with `PeerSpan(ctx, "postgres", "select orders")` from
 `service-tracing`. Never put SQL text or arguments in spans.
 
 ## Checks

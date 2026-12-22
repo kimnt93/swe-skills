@@ -1,6 +1,6 @@
 # Go + Redis (go-redis v9)
 
-*Verified with: go-redis v9.23 on live Redis 8 (scaffold e2e lock test).*
+*Verified on 2026-11-02 with: go-redis v9.23 on live Redis 8 (scaffold e2e lock test).*
 
 Reference: `assets/template/internal/infrastructure/redisx/client.go`, `assets/template/internal/config/` (env loader), `assets/env/redis.env.example` (the same code is
 compiled and tested in the scaffold template).

@@ -1,6 +1,6 @@
 # Go stack
 
-*Verified with: Go 1.26, fiber v3.5, go-pg v10.15, go-redis v9.23, confluent-kafka-go v2.15, aws-sdk-go-v2 s3, sonic 1.15, zerolog 1.35, golangci-lint 2.14, otel-go 1.47. Kafka needs cgo (bundled librdkafka).*
+*Verified on 2026-11-02 with: Go 1.26, fiber v3.5, go-pg v10.15, go-redis v9.23, confluent-kafka-go v2.15, aws-sdk-go-v2 s3, sonic 1.15, zerolog 1.35, golangci-lint 2.14, otel-go 1.47. Kafka needs cgo (bundled librdkafka).*
 
 One stack per language keeps services reviewable and lets skills stay small. Use these libraries unless the
 project already has a different, working choice (then follow the project: never mix two for one concern in

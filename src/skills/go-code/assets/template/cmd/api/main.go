@@ -68,7 +68,7 @@ func run() error {
 		return fmt.Errorf("INTERNAL_SERVICE_TOKEN or INTERNAL_SERVICE_TOKEN_FILE is required")
 	}
 
-	// Reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME and LOG_LEVEL.
+	// Reads SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME and LOG_LEVEL.
 	if _, err := logger.ConfigureFromEnv(); err != nil {
 		return err
 	}

@@ -77,7 +77,7 @@ The config files are `assets/template/crates/svc-core/src/config/`; copy only wh
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace
 docker compose -f docker-compose.infra.local.yaml up -d && scripts/health.sh --wait postgres,redis,kafka,s3          # deployment-setup templates
 set -a; . ./.env; set +a; cargo test -p svc-infra --features kafka -- --ignored --test-threads=1                    # live adapters
-maturin develop --release && pytest -q && pycodestyle --max-line-length=79 python tests                              # Python extension
+maturin develop --release && pytest -q && ruff format --check python tests && ruff check python tests               # Python extension
 ```
 
 ## Example prompts

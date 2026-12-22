@@ -17,7 +17,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("command", choices=["serve"])
     parser.parse_args(argv)
     settings = get_settings()
-    # SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME, NODE_NAME, LOG_LEVEL
+    # SERVICE_NAME, DEVELOPMENT_ENVIRONMENT|ENV_NAME|RUN_ENV, NODE_NAME,
+    # LOG_LEVEL
     slog.configure_from_env()
     uvicorn.run(
         "service.api.app:create_app",

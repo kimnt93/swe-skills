@@ -1,6 +1,6 @@
 # Python + SQLAlchemy 2 (async)
 
-*Verified with: SQLAlchemy 2.0.57, aiosqlite 0.22, asyncpg 0.32, Python 3.12, PostgreSQL 16. `assets/python-sqlalchemy` passes on in-memory SQLite and on PostgreSQL; `ruff check` and `ruff format` (79 columns) are clean.*
+*Verified on 2026-11-04 with: SQLAlchemy 2.0.57, aiosqlite 0.22, asyncpg 0.32, Python 3.12, PostgreSQL 16. `assets/python-sqlalchemy` passes on in-memory SQLite and on PostgreSQL; `ruff check` and `ruff format` (79 columns) are clean.*
 
 Use it only when an ORM is requested or already in the project ([orm-rules](orm-rules.md)); the default is psycopg 3 with plain SQL
 (`py-code/references/postgres.md`).

@@ -1,6 +1,6 @@
 # Readable Python
 
-*Verified with: ruff 0.16 (`ruff format`, `ruff check`) at 79 columns; the "good" function below is `ruff format` and `ruff check` clean.*
+*Verified on 2026-12-22 with: ruff 0.17 (`ruff format`, `ruff check`) at 79 columns; the "good" function below is `ruff format` and `ruff check` clean.*
 
 Code is read many more times than it is written, by people and by the next agent. Write it so that one glance shows the
 steps, and so that a diff shows exactly what changed. **Never compress code to save lines.** PEP 8 is the floor
@@ -41,7 +41,7 @@ def average_latency_ms(samples: list[Sample]) -> float | None:
 
 | # | Rule | Instead of |
 |---|---|---|
-| 1 | **One statement per line.** Never `;`, never `if x: return y` on one line (pycodestyle E701, E702, E703). | `a = 1; b = 2`, `if x: raise E` |
+| 1 | **One statement per line.** Never `;`, never `if x: return y` on one line (ruff E701, E702, E703). | `a = 1; b = 2`, `if x: raise E` |
 | 2 | **Spaces everywhere**: around `=`, `==`, `->`, `and`/`or`; after `,` and `:`. No space before `(` of a call. | `def f(a:int)->str`, `x=y`, `f(a,b)` |
 | 3 | **At most 79 columns**, code, comments and docstrings. Wrap after the opening bracket, one item per line, **trailing comma** (ruff keeps a list exploded when it ends with one). | one 160-column call |
 | 4 | **A condition has at most two operands.** More: one `if` per rule, each with its own error, or a named predicate / bool (`is_valid_identity(config)`). | `a or b or c or d or e or f` |
@@ -156,8 +156,8 @@ SET name = EXCLUDED.name
 - `pyproject.toml` (`assets/template/pyproject.toml`): `line-length = 79`, ruff `E W F I N UP B SIM ASYNC` plus `C901` (complexity 10)
   and `PLR0911 PLR0912 PLR0913 PLR0915` (returns, branches, arguments, statements), so a function that grows past a screen fails
   `ruff check`. `E701 E702 E703` (compound statements) are part of `E`.
-- CI: `ruff format --check`, `ruff check`, `pycodestyle --max-line-length=79`.
-- Review your own diff before you finish. Fix anything that has: a line over 79 columns, `or`/`and` more than twice in a condition,
+- CI: `ruff format --check`, `ruff check`.
+- Review your own diff before you finish. Fix anything that has: a line over 79 columns, a condition with more than two operands,
   a chain of more than three calls on one line, a function over about 30 lines, a statement after a `:` on the same line, an
   unnamed number, a SQL string on one line.
 

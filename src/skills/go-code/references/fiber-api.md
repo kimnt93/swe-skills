@@ -1,6 +1,6 @@
 # Fiber API
 
-*Verified with: fiber v3.5 with sonic 1.15 (see assets/template).*
+*Verified on 2026-12-22 with: fiber v3.8 with sonic 1.16 (see assets/template).*
 
 Reference implementation: `assets/template/internal/interfaces/httpapi`. Handlers are thin: parse,
 call one use case, answer. Business rules live in `internal/domain` and `internal/application`.

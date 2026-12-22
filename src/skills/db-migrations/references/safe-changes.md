@@ -1,6 +1,6 @@
 # Safe schema changes
 
-*Verified on PostgreSQL 17 with goose 3.28: every pattern below was applied, rolled back and re-applied; the backfill ran on 12,000 rows.*
+*Verified on 2026-11-02 with: PostgreSQL 17 and goose 3.28: every pattern below was applied, rolled back and re-applied; the backfill ran on 12,000 rows.*
 
 The service keeps serving while a migration runs, and during a rolling deploy the **old and new code both run against the new schema**. So a safe change is one the previous release still works with. Write the SQL in the readable layout (one clause per line, one column per line).
 
