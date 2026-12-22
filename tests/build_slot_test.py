@@ -20,6 +20,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
@@ -354,13 +355,24 @@ class BuildSlotTest(unittest.TestCase):
         return wrapper, build, child
 
     def gone(self, pid: int) -> bool:
+        """The process may end at any point in here: before the signal, before the open, or before the read."""
         try:
             os.kill(pid, 0)
+            stat = Path(f"/proc/{pid}/stat").read_text()
         except ProcessLookupError:
             return True
-        # a zombie of a reaped-later orphan counts as gone
-        stat = Path(f"/proc/{pid}/stat")
-        return stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+        except FileNotFoundError:
+            return Path("/proc/self/stat").exists()  # without /proc (macOS) a missing file says nothing
+        return stat.rsplit(")", 1)[1].split()[0] in "ZX"  # ended, but not reaped yet or just being reaped
+
+    def test_gone_when_the_process_ends_during_the_look(self) -> None:
+        for read, proc, expected in ((FileNotFoundError, True, True), (ProcessLookupError, True, True),
+                                     (FileNotFoundError, False, False), (["7 (a) b) Z 1"], True, True),
+                                     (["7 (a) b) X 1"], True, True), (["7 (a) Z) S 1"], True, False)):
+            with self.subTest(read=read, proc=proc), mock.patch("os.kill"), \
+                    mock.patch.object(Path, "read_text", side_effect=read), \
+                    mock.patch.object(Path, "exists", return_value=proc):
+                self.assertIs(self.gone(7), expected)
 
     def slot_free(self) -> bool:
         return self.run_wrapper(py("pass"), SWE_BUILD_SLOT_TIMEOUT="1").returncode == 0
