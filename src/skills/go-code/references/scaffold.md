@@ -29,6 +29,8 @@ Dependencies point inward: `interfaces -> application -> domain`; `infrastructur
 
 1. Copy `assets/template/.` into the new repository; replace `example.com/service` with the module path
    (`grep -rl example.com/service . | xargs sed -i 's#example.com/service#<module>#g'`) and `example-service` in `.env.example`.
+   Copy this skill's `scripts/structcheck` and `scripts/archcheck` into `tools/skills/go-code/scripts/`: `make verify` runs them there,
+   so CI runs what you run.
 2. Delete adapters the service does not use (`kafkax`, `redisx`, `postgres`, `s3x`) together with their loader file in
    `internal/config`, their lines in `config.go`, `bootstrap` and `.env.example`. A service without Kafka also drops cgo: `CGO_ENABLED=0` builds.
 3. Rename the sample `item` aggregate to the real one, or keep it as the pattern for the first feature
@@ -41,9 +43,7 @@ Dependencies point inward: `interfaces -> application -> domain`; `infrastructur
 ## Checks (all must pass before the first commit)
 
 ```bash
-golangci-lint fmt --diff ./...   # prints nothing (gofmt -s + goimports with the module as local prefix)
-golangci-lint run ./...          # 0 issues: govet, staticcheck, revive (doc comments, naming), errcheck, ...
-go test -race ./...
+make verify                      # format, lint (0 issues), vet, tests with -race, structcheck, archcheck
 CGO_ENABLED=1 go build -trimpath -o bin/api ./cmd/api
 ! grep -rEn '"github.com/(go-pg|redis|confluentinc|gofiber)|zerolog' internal/domain internal/application
 ! grep -rEn 'internal/(infrastructure|interfaces)' internal/application internal/domain

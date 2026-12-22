@@ -2,7 +2,7 @@
 // architecture: interfaces -> application -> domain, adapters implement ports, and only the
 // composition root (bootstrap, cmd, e2e) wires everything together.
 //
-//	go run ./scripts/archcheck <module-root>   exit 0 = clean, 1 = breaches
+//	go -C <skill>/scripts/archcheck run . <absolute module-root>   exit 0 = clean, 1 = breaches
 //
 // Rules, by the first directory under internal/ (anything else is unrestricted):
 //
