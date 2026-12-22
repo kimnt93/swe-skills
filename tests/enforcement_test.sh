@@ -393,12 +393,20 @@ for doc in (root / "src/skills/mobile-build/scripts/android.py", root / "src/ski
     for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
         if re.search(r'subprocess\.run\(\[[^]]*"adb"', line) and '"-s"' not in line:
             bad.append(f"{doc.name}:{number}: calls adb without going through adb(sdk, serial, ...)")
-# every security topic says what to look for, shows a bad and a good example and says how to prove it
-topics = ("outbound-data", "secrets", "input-validation", "injection", "access-control", "web-session", "rate-limits",
-          "logs-and-errors", "dependencies", "files-commands-urls", "money-and-chain", "ci-and-containers", "agent-code")
+# every security topic says what to look for and how to prove it; the two pages of their own show a bad and a good example too
+topics = ("outbound-data", "money-and-chain")
 pages = root / "src/skills/security-review/references"
-if {x.stem for x in pages.glob("*.md")} != set(topics):
-    bad.append(f"security-review topics are {sorted(x.stem for x in pages.glob('*.md'))}, expected {sorted(topics)}")
+if {x.stem for x in pages.glob("*.md")} != {*topics, "topics"}:
+    bad.append(f"security-review pages are {sorted(x.stem for x in pages.glob('*.md'))}, expected {sorted((*topics, 'topics'))}")
+sections = {x.partition("\n")[0]: x for x in re.split(r"^## ", (pages / "topics.md").read_text(encoding="utf-8"), flags=re.M)[1:]}
+expected = {"Secrets", "Input validation", "Injection", "Authentication and authorization", "Browser and sessions",
+            "Rate and resource limits", "Logs and errors", "Files, commands and URLs", "Dependencies and supply chain",
+            "CI and containers", "Agent and prompt code"}
+if set(sections) != expected:
+    bad.append(f"security-review/topics.md: missing or unknown topics: {sorted(set(sections) ^ expected)}")
+for name, section in sections.items():
+    if "- **Look for" not in section or "- **Prove" not in section:
+        bad.append(f"security-review/topics.md: {name}: needs 'Look for' and 'Prove'")
 for topic in topics:
     body = (pages / f"{topic}.md").read_text(encoding="utf-8")
     heads = re.findall(r"^## (.+)$", body, re.M)
