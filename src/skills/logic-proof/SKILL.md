@@ -1,7 +1,7 @@
 ---
 name: logic-proof
 description: "Write risky logic so that it is correct, and show it: amounts, limits, rounding, allocation, state changes, retries, leases, duplicate or reordered messages, permissions. State the rules in plain words with an ID, check each one on the real code (property tests always; Lean 4 with shared cases for calculations; TLA+ with recorded runs for crashes, retries and concurrency), run one gate script and paste its short report into the pull request. Use before writing such code, when reviewing it, when a change touches a file that a logic.json covers, or for 'prove this', 'formal verification', 'property test', 'TLA+', 'Lean'. The gate reports; it blocks no merge."
-compatibility: "Python 3.11+ on Linux or macOS runs the gate. `logic_gate.py setup` puts Lean 4.37.1 and TLC 1.8.0 (about 3.4 GB) into one per-user cache; TLC needs Java 11 or newer. Property tests and saved answers need neither. The assets use uv, Go 1.23+, Rust 1.85+ and Node 24+."
+compatibility: "Python 3.11+ on Linux or macOS runs the gate. `logic_gate.py setup` puts Lean 4.37.1 and two TLA+ checkers (everystate 0.4.13 for every run, TLC 1.8.0 for the last word in `run --full`), about 3.4 GB, into one per-user cache. Only TLC, so only `run --full` with a TLA+ model, needs Java 11 or newer. Property tests and saved answers need none of them. The assets use uv, Go 1.23+, Rust 1.85+ and Node 24+."
 metadata:
   group: process
   summary: "State the rules of risky logic, prove them on the real code, report in one section"
@@ -63,9 +63,12 @@ Read only the pages for your own kind of logic: a pure calculation needs no TLA+
    python3 $G check            # the manifest only
    python3 $G save             # writes what the model answers into the project, for its own tests; again after a change on purpose
    python3 $G run              # the quick set: a few minutes
-   python3 $G run --full       # also the large model, a second proof check and every planted fault
+   python3 $G run --full       # also the large model, TLC's word on every TLA+ result (needs Java), a second proof check, every planted fault
    python3 $G changed          # does this diff touch a covered file? If not, no gate is needed
    ```
+
+   TLA+ has two checkers: everystate answers in every run, in about a second; TLC confirms what it passed in the full run, and is
+   right where they differ. So "holds" for a TLA+ rule is final only after `run --full`.
 
    A rule breaks: run its counterexample on the real code. It happens there: fix the code; when your task is only to check,
    report it and leave the code alone. It does not happen there: fix the model.

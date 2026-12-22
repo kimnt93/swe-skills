@@ -4,6 +4,9 @@ For each block: the step it is in a TLA+ model, what can go wrong around it, the
 recorder sits. How to write the code is in the language skill (`go-code`, `py-code`, `rust-code`: their postgres, redis and kafka
 references); this page only says what to state and check.
 
+The model is checked by **everystate** in every run, without Java, and `run --full` ends with the word of **TLC**, which needs
+Java ([TLA+](tla.md)). Property tests and Lean need neither.
+
 | Block | Step in a model | What can go wrong | Usual rule | Recorder |
 |---|---|---|---|---|
 | **PostgreSQL transaction** | one action: all of it or nothing | the process dies before the commit (nothing happened), or after it but before it knows; a send inside it happens although it rolls back | nothing outside the database happens inside a transaction; a commit whose answer is lost is safe to repeat | behind the store port, when the transaction has committed |

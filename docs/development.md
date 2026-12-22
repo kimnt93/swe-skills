@@ -54,10 +54,25 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | `make package` | `dist/<name>-<version>.zip` |
 | `make publish` | release `dist/<name>/` into a publish repo, commit and tag (`PUSH=1` pushes) |
 
-`tests/logic_proof_test.sh` runs the `logic-proof` examples end to end when Lean and TLC are in the cache
+`tests/logic_proof_test.sh` runs the `logic-proof` examples end to end when Lean, everystate and TLC are in the cache
 (`python3 src/skills/logic-proof/scripts/logic_gate.py setup`), and says SKIP with that command when they are not. Without them it
 still runs `tests/logic_proof_examples.py`: each example as an ordinary project, under the linters of its language's template;
 `LOGIC_TOOLS_REQUIRED=1` makes missing tools a failure.
+
+**Another version of a TLA+ checker.** The gate pins everystate and TLC by SHA-256 (`EVERYSTATE`, `EVERYSTATE_FILES`, `TLC`, `JARS` in
+`logic_gate.py`). everystate answers alone in every quick run, so compare it with TLC before you change its pin. The script plants random
+mistakes in our own models, runs both and prints where they differ:
+
+```bash
+python3 tests/tla_checkers.py --checker <the new program> --count 300   # about 10 minutes, 2 at a time (--jobs)
+python3 tests/tla_checkers.py --checker <the new program> --only mistakes --seed <n>   # the mistakes of an earlier run again
+```
+
+`DIFFERENT` (exit 1): do not take that version. `LOOSER`: TLC refuses the model as malformed and everystate answers; the full run then says
+"not proved", so it stops nothing, but a new form belongs in `references/tla.md`. The lines before say which of the three rare forms in
+`tests/fixtures/tla-rare/` the new version gets right: when it is all of them, shorten the warning in `tla.md`. Take the digests from
+the release page and compare them with the files you downloaded, and change the version in `SKILL.md`, `tla.md`, `manifest.md` and
+`other-tools.md`. The tests with the real tools run a short comparison with a fixed seed.
 
 `make test` runs `tests/testing_skills_test.sh` without a browser: the API and command-line runner against the local
 fixture in `tests/fixtures/web-app/`. Run the browser half after changing a testing skill. It needs `uv`, `ffmpeg` and

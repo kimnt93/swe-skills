@@ -61,8 +61,8 @@ the way, also use `/swe:replay-test` (replay a recorded day, then with duplicate
 
 For any logic where a wrong result loses money, repeats or loses an action, breaks saved state or lets someone in, use
 `/swe:logic-proof`: rules in plain words, checked on the real code, with one short report for the pull request. It blocks no
-merge. Its tools (Lean and TLC, about 3.4 GB) go into one per-user cache with
-`python3 <the skill>/scripts/logic_gate.py setup`; property tests need neither.
+merge. Its tools (Lean, and for TLA+ everystate and TLC, about 3.4 GB) go into one per-user cache with
+`python3 <the skill>/scripts/logic_gate.py setup`; property tests need none of them, and only `run --full` with a TLA+ model needs Java.
 
 ## Playbooks: from a problem or a pull request to its end
 

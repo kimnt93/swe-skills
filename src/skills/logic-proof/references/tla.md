@@ -1,11 +1,16 @@
 # TLA+: every order of events
 
-A property test plays some stories of crashes and retries. TLA+ describes the steps, and its checker TLC walks through **every**
+A property test plays some stories of crashes and retries. TLA+ describes the steps, and a checker walks through **every**
 order of them in a small world: which worker acts next, who dies when, whose lease ends. In a trial it found five broken promises
 in a crash and retry protocol that no test of a single function can show.
 
+Two checkers read the same files. **everystate**, one small native program, does every check of every run, in about one CPU second
+and without Java. **TLC**, the reference, needs Java and runs only in `run --full`, on what everystate passed: the small world, the
+full one and each recorded run. everystate is young and has missed mistakes in rare forms, so "holds" from a quick run is final only
+after `run --full`. Where the two differ, TLC is right, and the report says that everystate did not find it.
+
 The model is not the code. **Recorded runs** tie them together: the real worker runs behind ports that write down each event, and
-TLC checks that every recorded run is a behaviour of the model. The first model in a trial was wrong in four places; the
+the checker shows that every recorded run is a behaviour of the model. The first model in a trial was wrong in four places; the
 recorded runs showed it. A model without them proves nothing about the code, so the gate demands them.
 
 ## The files (`assets/example/tla/`; a consumer: `assets/properties/go/tla/`)
@@ -38,7 +43,8 @@ recorded runs showed it. A model without them proves nothing about the code, so 
 8. **Damage them.** For each model the manifest lists four damaged copies, each of which must be refused: an event dropped, two
    swapped, a field changed, one doubled. Pick an event the model cares about.
 9. Run `python3 $G run --kind tla --kind runs`, then `python3 $G save`: it writes the accepted runs into the project, and an ordinary
-   test compares the real worker with them, without Java ([saved runs](manifest.md#saved-answers-and-runs)). Then `--full`.
+   test compares the real worker with them ([saved runs](manifest.md#saved-answers-and-runs)). None of this needs Java. Then `--full`,
+   which does.
 
 **A protection the code does not have yet** is a constant with the value `FALSE` in the `.cfg` files. The rule breaks: mark it
 [`known_broken`](rules.md#a-bug-you-may-not-fix-now), or fix the code. Then run the model by hand with `TRUE`: the rule holds, so that
@@ -48,6 +54,7 @@ To try things by hand, in the folder of the model:
 
 ```bash
 T=${LOGIC_TOOLS:-${XDG_CACHE_HOME:-~/.cache}/@PLUGIN@-logic}
+$T/everystate-* -config small.cfg OutboxRules.tla
 java -cp $T/tla2tools.jar:$T/CommunityModules-deps.jar tlc2.TLC -metadir <a folder outside the repository> -config small.cfg OutboxRules.tla
 ```
 
@@ -57,10 +64,38 @@ java -cp $T/tla2tools.jar:$T/CommunityModules-deps.jar tlc2.TLC -metadir <a fold
 |---|---|
 | broken "after `Claim`, `Send`, `Crash`, `Claim`, `Send`" | a story that breaks the rule; for a "never" rule the shortest one, for "sooner or later" often a long one. **Play it on the real code** with a script of moments. It breaks there too: a bug. It does not: the model is wrong |
 | `<input>, expected <x>, got <y>; also broken in the TLA+ model` | the property test found it on the real code, and its input is shorter to read than the story |
-| "the model never takes the action X" | X is impossible: a condition is too strict, so nothing about X was checked. This check waits while a rule of that model is broken, because TLC stops at the first broken rule |
+| "the model never takes the action X" | X is impossible: a condition is too strict, so nothing about X was checked. This check waits while a rule of that model is broken, because a checker stops at the first broken rule |
 | "it still passes with Fence = FALSE" | the rule, the switch or the world is too weak to show the mistake |
+| "TLC found this, everystate did not" | a mistake that the quick run misses. It is real: treat it like any other, and look for one of the [forms to stay away from](#write-it-so-that-both-checkers-agree) |
+| "the final check: TLC could not check it", "the final check of the recorded run `calm`: TLC ..." | everystate passed it, TLC refuses to read or evaluate it: often a key of another type, or `/\` and `\/` mixed in one list |
+| "the final check needs Java" | nothing is wrong with the model. Install a JRE, or run `--full` where there is one |
+| "TLC did not confirm the model: a rule is broken" | fix that rule first; TLC checks the whole model then |
 | "RUN REFUSED at event 7" | the real code did something the model does not allow. Read that event: often the model is wrong; sometimes the code is |
 | "the model accepts the run `calm` with drop" | `OutboxRun.tla` ignores a field, or the damage changed nothing that matters |
+
+## Write it so that both checkers agree
+
+- **One type for each kind of key.** Jobs are numbers everywhere or texts everywhere. `[held EXCEPT !["1"] = FALSE]` on a function
+  whose keys are numbers stops TLC with a type error; everystate ignores the change and goes on, so the quick run can say "holds". A
+  field of a recorded event becomes the model's type once, at the top of the run module: `Job == ToString(E.job)` when the model names
+  its jobs by text and the recorder writes numbers, and only `Job` below.
+- **One operator for each list.** A line that starts with `/\` inside a list of `\/` lines, in the same column, is an error for TLC;
+  everystate reads it, as something you did not mean. Give the inner list its own column:
+
+  ```tla
+  Next ==
+    \/ /\ ready
+       /\ Send
+    \/ Crash
+  ```
+- **Stay away from three rare forms:** a LET name for a primed value (`LET next == stock' IN`), `INSTANCE` inside a LET, and a function
+  over all of `Nat` that is used with a prime. everystate 0.4.13 misses mistakes behind them, and only the full run finds those. Write
+  the primed value out, put `INSTANCE` at the top of the module, and take a finite set such as `0..9`.
+- **Symmetry:** write `Permutations(Workers)` from the `TLC` module, with model values for the workers, not a set of your own. A symmetry
+  set that a checker cannot use is ignored: TLC only warns, everystate says nothing, and the world stays as large as without it. Leave it
+  out where a rule says "sooner or later": it can hide a violation there.
+
+A warning of a checker is printed once on stderr. Read it: it is often a setting that does nothing.
 
 ## Common mistakes
 
@@ -68,6 +103,6 @@ java -cp $T/tla2tools.jar:$T/CommunityModules-deps.jar tlc2.TLC -metadir <a fold
 - Time as a number. Say "the lease may end now" instead: it covers every speed and keeps the world small.
 - The model is more careful than the code: it checks a token that the code only logs. The recorded runs and the planted faults
   show it.
-- The world grows and TLC does not finish. Remove a worker or a job, not a bad event. A time limit means "not proved".
+- The world grows and a checker does not finish, or needs more than its 1 GB of memory. Remove a worker or a job, not a bad event. A time limit means "not proved".
 - The model is far from the code, so that the recorder needs its own logic. One team gave up trace checking after ten weeks for this
   reason. Keep one action per port call.
