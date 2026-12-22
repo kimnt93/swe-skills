@@ -1,6 +1,6 @@
 ---
 name: docs-sync
-description: "How the docs agent keeps a repo's docs/ true to one card's change: compare the diff with the existing docs, add or update the usage in docs/references/*.md and the summary index in docs/README.md, run every command it shows, commit in the card's worktree and hand back to the developer, who opens the PR. It never plans and never edits source. Use when a workflow node asks you to sync the docs of a change."
+description: "How the docs agent keeps a repo's docs/ true to one card's change: compare the diff with the existing docs, add or update the usage in docs/references/*.md and the summary index in docs/README.md, run every command it shows, commit in the card's worktree and hand back to the developer, who opens the PR. It never plans and never edits source. Use when your brief asks you to sync the docs of a change."
 metadata:
   group: process
   summary: "Docs sync: compare a change with docs/, update the README index and references, hand back"
@@ -24,7 +24,7 @@ file only for the section it needs, so `docs/` is the repo's public usage.
   `docs/` again from it in the layout below; delete a reference the code no longer has. Still no plan: go topic by topic
   from what the code exposes.
 
-Neither mode needs a strong model: you read, compare and write. When the brief tells you to open the PR (a docs-only
+When the brief tells you to open the PR (a docs-only
 task), do it as the **github** skill says; inside a card you never do.
 
 ## Steps
@@ -39,16 +39,12 @@ task), do it as the **github** skill says; inside a card you never do.
 3. **Keep the index true.** `docs/README.md` stays a short summary plus an index: one line per reference file, with
    what it covers and when to open it. A new reference file gets its line in the same commit.
 4. **Check.** Run every command you wrote or changed, open every path and link. A command that fails is a finding:
-   fix the doc if the doc is wrong; if the code is wrong, stop with `NODE BLOCKED`.
+   fix the doc if the doc is wrong; if the code is wrong, stop and report it.
 5. **Commit** `docs(<scope>): ...` in the card's worktree (small, one topic per commit), plain words (the **deslop**
    skill). Do not push and do not open a PR: the developer does, with your commit in it.
 
-## Last line, exactly one of
-
-```
-NODE DONE <head sha> <one line: the docs you changed, or "no docs change">
-NODE BLOCKED <one-line reason>
-```
+6. **Report** once to whoever started you, in the [agent report](../bot-orchestration/assets/agent-report.template.md) format:
+   the head SHA and the docs you changed (or "no docs change"), or the one reason you are blocked.
 
 ## Never
 

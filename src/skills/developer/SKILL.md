@@ -1,6 +1,6 @@
 ---
 name: developer
-description: "How the developer agent implements one card in its own worktree: test first, the smallest change inside the card's files, sync with main, make verify on the committed head, then push the branch and open the PR. Use when a workflow node asks you to build a card, fix review findings, or fix a failing check on your own branch."
+description: "How the developer agent implements one card in its own worktree: test first, the smallest change inside the card's files, sync with main, make verify on the committed head, then push the branch and open the PR. Use when your brief asks you to build a card, fix review findings, or fix a failing check on your own branch."
 metadata:
   group: process
   summary: "Developer: one card in one worktree, test first, verify on the head, push and open the PR"
@@ -9,7 +9,10 @@ metadata:
 # Developer
 
 You implement **one card**: the goal, files and branch in your brief. Language and craft come from the
-**swe** router and the language skill it picks; this skill is the delivery contract.
+`@PLUGIN@` router and the language skill it picks; this skill is the delivery contract.
+
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## What you deliver
 
@@ -40,7 +43,7 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
 0. **Branch first.** There are two forms: `<id>/<slug>` (`api-03/cancel-order`) for a work package, an issue whose
    title starts with its ID (the **work-package** skill), and `<type>/<issue>-<slug>` (`feat/42-cancel-order`) for every
    other issue (the **github** skill). Your brief names it; check `git branch --show-current` against that. If the brief has
-   neither an ID nor an issue number, create the issue with `gh issue create` and rename the branch (`git branch -m`) before
+   neither an ID nor an issue number, create the issue (the **write-issue** skill) and rename the branch (`git branch -m`) before
    the first commit. Never commit on `main` or on a branch that breaks its pattern.
 1. Work only in your worktree and only in the card's files. Another file is a new card: stop and say so.
    **Send no data the card does not ask for:** no new or wider call, telemetry, SDK, upload, CI or install step that
@@ -59,8 +62,11 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
 3. Small Conventional Commits (the **github** skill), one feature function, a small diff. Run **deslop** before
    the last commit.
 4. Before the PR: fetch, rebase on the newest `origin/main` under your name
-   (`agent_identity.py git --author "<your name>" -- rebase origin/main`), then run the project's verify command. On a
-   conflict, stop and report the files; do not resolve it (the integrator does).
+   (`python3 <github skill>/scripts/agent_identity.py git --author "<your name>" -- rebase origin/main`), then run the
+   project's verify command. **On a conflict**, resolve it in the files the card owns and keep what both sides meant
+   (the commands: the [integrator](../integrator/SKILL.md) skill). Abort the rebase, stop and report the files when it
+   touches a file outside the card, a migration, a lockfile, a generated client or a route registry, or when you cannot
+   explain it in one sentence. In `playbook-solo` every conflict is a stop: nobody reviews the resolution.
    Risky logic, or `logic_gate.py changed` names a covered file: run the gate (`run --full`) on the committed head and paste its
    section into the PR body unchanged. A broken rule is a bug to fix now.
 5. Done means the verify command (`make verify`, or the issue's `Done when`) exits 0 on the committed head, it ran the
@@ -70,15 +76,6 @@ Refused (done, not planned, duplicate or not approved): change nothing and repor
    A rebased, already-pushed branch is pushed with `--force-with-lease`, your branch only.
 7. When your brief carries review findings or a failing check, fix exactly those, on the same branch, and
    push; do not open a second PR.
-
-## Phases
-
-A card runs in up to three steps; your brief says which (`phase:` in the goal). Without a phase, do everything above.
-
-- **phase: code.** Steps 0 to 3 and 5, then stop: no push, no PR. Last line `NODE DONE <head sha> <one line>`.
-  The docs agent follows your change next, in this worktree.
-- **phase: pr.** The docs agent has committed to your branch. Run steps 4 to 6 with its commit included (read
-  `docs/` once to see it is there), and put "docs: updated" or "docs: no change" in the PR body.
 
 ## Choices and questions
 
@@ -91,15 +88,7 @@ does not affect goes on.
 
 Your brief's `Deliver` line says how far you go (open the PR, commit only, or report only). Report **once**, with
 `worker_done` to that bot, in the [agent report](../bot-orchestration/assets/agent-report.template.md) format; put the PR
-URL under `Did`. Message nobody else and start no helpers ([bot-orchestration](../bot-orchestration/SKILL.md)). The last
-line below is for workflow nodes.
-
-## Last line, exactly one of
-
-```
-CARD DONE <head sha> <pr url>
-CARD BLOCKED <one-line reason>
-```
+URL under `Did`. Message nobody else and start no helpers ([bot-orchestration](../bot-orchestration/SKILL.md)).
 
 ## Never
 

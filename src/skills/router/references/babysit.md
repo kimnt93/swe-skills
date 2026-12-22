@@ -10,9 +10,9 @@
    2. **review threads**: verify each claim against the code, fix real ones with a failing test
       first, reply to the rest with the concrete reason;
    3. **CI**: read the failing job's log (`gh pr checks <pr>`, `gh run view <id> --log-failed`).
-4. Classify CI failures before re-running: a failure in code the diff doesn't touch is a stale base
-   (`git merge-base --is-ancestor origin/main HEAD`); a flake earns one re-run (`gh run rerun --failed`);
-   a second identical failure is real.
+4. Classify CI failures: a failure in code the diff doesn't touch is a stale base
+   (`git merge-base --is-ancestor origin/main HEAD`); one that fails only
+   sometimes is flaky: run its command three times locally and report the three results. Never re-run CI until it is green.
 5. Batch every fix into one push. Re-check after each push.
 6. Stop at merge-ready: required checks green, threads resolved, approvals present. Merging is the
    human's call, or the call of the role the playbook names.

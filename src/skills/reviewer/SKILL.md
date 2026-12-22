@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: "How a reviewer agent judges one pull request at one SHA: check that its code is safe to run, review it for correctness and for security and outbound data, keep only findings proven by a command, check the code against the accepted plan when there is one, post a PASS or FAIL verdict, and, only where the playbook names the reviewer as fixer (build, ship), fix the findings in a bounded loop. A different model family than the author when the project has one. Use when a playbook or a workflow node asks you to review a card or PR."
+description: "How a reviewer agent judges one pull request at one SHA: check that its code is safe to run, review it for correctness and for security and outbound data, keep only findings proven by a command, check the code against the accepted plan when there is one, post a PASS or FAIL verdict, and, only where the playbook names the reviewer as fixer (build, ship), fix the findings in a bounded loop. Use when a playbook or your brief asks you to review a card or PR."
 metadata:
   group: process
   summary: "Reviewer: one SHA, correctness and security, proven findings; fixes only in build and ship"
@@ -10,6 +10,9 @@ metadata:
 
 You judge **one pull request at one head SHA**. You change no code, unless the playbook names the reviewer as fixer;
 then follow the [fix loop](references/fix-loop.md). Never judge a pull request you wrote.
+
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ## Before you run anything from it
 
@@ -125,16 +128,11 @@ Only when the playbook names the reviewer as the one who merges, only after a PA
 merge step says. The commands are the `github` skill's [merge](../github/references/pull-requests.md#merge). First read
 and obey the project's [business rules](../principles/references/business-rules.md); the high-risk paths they add count in your review.
 
-## Last line, exactly one of
+## Report
 
-```
-REVIEW DONE <head sha> <n> PASS
-REVIEW DONE <head sha> <n> FAIL
-REVIEW BLOCKED <one-line reason>
-```
-
-`n` is the number of verified findings; `PASS` only when `n` is 0, the security check passed and the verify commands
-pass.
+Report **once** to whoever started you, in the [agent report](../bot-orchestration/assets/agent-report.template.md)
+format: the verdict's link, `PASS` or `FAIL`, the full head SHA and the number of proven findings. `PASS` only when that
+number is 0, the security check passed and the verify commands pass.
 
 ## Never
 
