@@ -23,8 +23,8 @@ cannot leave a trace there; only `save` writes into it: the saved answers and ru
 code and model agree. The report goes to stdout; progress, the place of the logs and the checkers' warnings to stderr.
 
 TLA+ has two checkers. everystate, a native program, does every check of every run. TLC, the reference, which needs Java,
-runs only in `run --full`, and only where everystate says "holds": once on the small and once on the large world. Where they
-differ, TLC is right.
+runs only in `run --full`, and only on what everystate passed: the small world, the large world and each recorded run. Where
+they differ, TLC is right.
 
 Exit: 0 every rule holds and every safeguard passed; 1 a rule is broken or a safeguard failed; 2 not finished (a time
 limit, a missing tool, a bad manifest). LOGIC_TOOLS=<dir> moves the cache (default ~/.cache/@PLUGIN@-logic).
@@ -1026,7 +1026,7 @@ def never_taken(text: str) -> list[str]:
     return [name for name, count in seen.items() if count == 0]
 
 
-def judge_run(done: Done, events: int) -> Result:
+def judge_run(done: Done, events: int, who: str = FAST) -> Result:
     """HOLDS: the model accepts the recorded run. BROKEN: it refuses it. Only the words of the run module count, so a
     crash of the checker never reads as a refusal."""
     if done.late:
@@ -1040,7 +1040,7 @@ def judge_run(done: Done, events: int) -> Result:
     if done.code in (12, 13):
         found = re.search(r"^Error: (.* (?:is|was|were) violated)", done.out, re.M)
         return Result(BROKEN, found[1] if found else "a promise is violated")
-    found = world_state(done, FAST)
+    found = world_state(done, who)
     return Result(FAILED, "the run module printed neither RUN ACCEPTED nor RUN REFUSED") if found.state == HOLDS else found
 
 
@@ -1167,6 +1167,8 @@ class Gate:
         self.seed = args.seed if args.seed is not None else secrets.randbelow(10**9)
         self.results: dict[str, dict[str, Result]] = {r["id"]: {} for r in self.rules}
         self.links: dict[str, Result] = {}  # cases:<name> and runs:<name>: is the model still the code?
+        self.confirmed: dict[str, Result] = {}  # runs:<name>: what TLC says about the runs that everystate accepted
+        self.recorded: dict[str, dict[str, list[dict]]] = {}  # model -> its recorded runs
         self.problems: list[Result] = []  # what no single rule carries
         self.suites: dict[int, Done] = {}
         self.assumed: list[str] = []
@@ -1553,23 +1555,35 @@ class Gate:
         if "runs" in self.kinds:
             chains.append(lambda: self.links.update({f"runs:{model['name']}": self.runs(model)}))
         self.each(lambda chain: chain(), chains)
-        if self.args.full and held:
+        if self.args.full:
             self.final(model, rules, held)
 
     def final(self, model: dict, rules: list[dict], held: dict[str, list[dict]]) -> None:
-        """TLC's word on what holds: one run per world, the small one first. A model with a broken rule waits until it is
-        fixed; a rule that is known to be broken is left out, so the others need not wait."""
-        wanted = [r for r in rules if "known_broken" not in r]
-        ready = [size for size in ("small", "full") if wanted and all(r in held[size] for r in wanted)]
-        broken = any(self.results[r["id"]].get("TLA+", Result(HOLDS)).state == BROKEN for r in wanted)
-        if broken:
+        """TLC's word on what everystate passed: the small world, the full one, then each recorded run. A model with a broken
+        rule waits until it is fixed; a rule that is known to be broken is left out, so the others need not wait."""
+        wanted, link = [r for r in rules if "known_broken" not in r], f"runs:{model['name']}"
+        ready = [size for size in ("small", "full") if size in held and wanted and all(r in held[size] for r in wanted)]
+        tied = self.links.get(link, Result(UNFINISHED)).state == HOLDS
+        if any(self.results[r["id"]].get("TLA+", Result(HOLDS)).state == BROKEN for r in wanted):
             self.problems.append(Result(UNFINISHED, f"TLC did not confirm the model `{model['name']}`: a rule is broken"))
-        problem = tlc_problem() if ready and not broken else ""
+            return
+        problem = tlc_problem() if ready or tied else ""
         if problem:
             self.put([r for r in rules if any(r in held[size] for size in ready)], "TLA+", Result(UNFINISHED, problem))
-        elif not broken:
-            for size in ready:
-                self.world(model, held[size], size, final=True)
+            self.confirmed[link] = Result(UNFINISHED, problem) if tied else Result(HOLDS)
+            return
+        for size in ready:
+            self.world(model, held[size], size, final=True)
+        if tied:
+            say(f"TLA+ {model['name']}: recorded runs, confirmed by TLC")
+            found = (self.confirm(model, name, events) for name, events in self.recorded[model["name"]].items())
+            self.confirmed[link] = next((r for r in found if r.state != HOLDS), Result(HOLDS))
+
+    def confirm(self, model: dict, name: str, events: list[dict]) -> Result:
+        found = self.judge(model, name, events, final=True)
+        if found.state == BROKEN:
+            return Result(FAILED, f"the recorded run `{name}` of the real code is no behaviour of the model: {found.text}{MISSED}")
+        return found if found.state == HOLDS else Result(found.state, f"the final check of the recorded run `{name}`: {found.text}")
 
     def world(self, model: dict, rules: list[dict], size: str, final: bool = False) -> list[dict]:
         """The rules that hold in one configuration. When something breaks, each rule runs alone, to see which."""
@@ -1644,12 +1658,12 @@ class Gate:
                 return Result(FAILED, f"the recorded run {path.name} has no events"), {}
         return (Result(HOLDS) if runs else Result(FAILED, "the recorder wrote no *.ndjson file")), runs
 
-    def judge(self, model: dict, name: str, events: list[dict]) -> Result:
+    def judge(self, model: dict, name: str, events: list[dict], final: bool = False) -> Result:
         path = self.copy.base / "runs" / f"{model['name']}-{name}.judged"
         path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
-        done = self.checker(f"run-{model['name']}-{name}", model, model["runs"]["module"], model["runs"]["config"],
-                            model["runs"].get("timeout", 120), env={"RUN": str(path)})
-        return judge_run(done, len(events))
+        done = self.checker(f"run-{model['name']}-{name}{'-final' if final else ''}", model, model["runs"]["module"], model["runs"]["config"],
+                            model["runs"].get("timeout", 120), env={"RUN": str(path)}, final=final)
+        return judge_run(done, len(events), FINAL if final else FAST)
 
     def runs(self, model: dict) -> Result:
         """HOLDS when the model accepts every recorded run and refuses every damaged one."""
@@ -1675,6 +1689,7 @@ class Gate:
         found = self.accepted(model, runs)
         if found.state != HOLDS:
             return found
+        self.recorded[model["name"]] = runs
         self.stale[f"runs:{model['name']}"] = self.runs_again(model, runs)
         return next((r for r in self.each(bad, enumerate(model["runs"]["damage"], 1)) if r.state != HOLDS), Result(HOLDS))
 
@@ -1813,6 +1828,7 @@ class Gate:
         for check, link in (("Lean", f"cases:{rule.get('lean', {}).get('cases')}"),
                             ("TLA+", f"runs:{rule.get('tla', {}).get('model')}")):
             tie = self.links.get(link)
+            tie = self.confirmed.get(link, tie) if tie and tie.state == HOLDS else tie
             if tie and tie.state != HOLDS and (check not in checks or checks[check].state in (HOLDS, BROKEN)):
                 checks[check] = tie
         return checks
@@ -2067,6 +2083,8 @@ if "warns" in mode:
     print("Warning: the setting SYMMETRY is ignored")
 if "fails" in mode:
     print("Error: Parsing failed"); sys.exit(150)
+if "Judge" in config and "unread" in mode:
+    print("Error: Unknown operator ndJsonDeserialize"); sys.exit(150)
 if "large" in mode:
     print("Error: Java ran out of memory."); sys.exit(255)
 if "slow" in mode and "Fence = TRUE" in config:
@@ -2074,7 +2092,7 @@ if "slow" in mode and "Fence = TRUE" in config:
 if "Judge" in config:
     events = [json.loads(x) for x in open(os.environ["RUN"])]
     story = [{"e": "claim", "t": 1}, {"e": "send"}, {"e": "finish", "ok": True}]
-    if "lax" in mode or events == story:
+    if ("lax" in mode or events == story) and "refuses" not in mode:
         print(f'"RUN ACCEPTED, events {len(events) - ("blind" in mode)}"')
     elif "crash" in mode:
         print("Error: Parsing failed"); sys.exit(150)
@@ -2315,7 +2333,7 @@ def the_cases() -> list[Case]:
         Case(SAVES_BOTH, 0, f"{answers}: 300 cases (cut ", "saved/box: 1 runs (calm)", args="save", writes=(answers, calm)),
         Case("all holds", 0, held, "**Broken:** none", "**Not proved:** none", "not run (quick)", "exit 0",
              "they keep their word (guard: `test_contract`)", "**Rules changed:** none", f"Lean {LEAN}, {FAST}; seed", without="java"),
-        Case("all holds, full", 0, held, "3 of 3 noticed", f"Lean {LEAN}, {FINAL}, {FAST}; seed", args="--full", tlc=worlds),
+        Case("all holds, full", 0, held, "3 of 3 noticed", f"Lean {LEAN}, {FINAL}, {FAST}; seed", args="--full", tlc=(*worlds, "run.cfg")),
         # the two TLA+ checkers
         Case("final: TLC finds what everystate does not", 1, "**Broken:** `OUT-R1`: in the TLA+ model, after Claim, Send" + missed,
              files={"tla/mode.txt": "tlc-broken"}, args="--full --kind tla"),
@@ -2329,7 +2347,15 @@ def the_cases() -> list[Case]:
              files={"tla/mode.txt": "tlc-large"}),
         Case("final: TLC is late", 2, final + "time limit after 1 s", args="--full --kind tla", files={"tla/mode.txt": "tlc-slow"},
              change=lambda manifest: manifest["tla"][0].update(timeout=1, full_timeout=1)),
-        Case("final: no Java", 2, out + "the final check needs Java", "; property tests pass", args="--full", without="java"),
+        Case("final: no Java", 2, out + "the final check needs Java", "; property tests pass", "3 of 3 noticed", args="--full", without="java"),
+        Case("final: no Java, only the runs", 2, out + "the final check needs Java", args="--full --kind runs", without="java"),
+        Case("final: TLC refuses a run that everystate accepts", 1, out + "the recorded run `calm` of the real code is no behaviour of "
+             'the model: refused at event 2: [e |-> "send"]' + missed, "3 of 3 noticed", args="--full",
+             files={"tla/mode.txt": "tlc-refuses"}, tlc=(*worlds, "run.cfg")),
+        Case("final: TLC cannot read the run module", 1, final[:-2] + f" of the recorded run `calm`: {FINAL} could not check it: Error: "
+             "Unknown operator", args="--full --kind tla --kind runs", files={"tla/mode.txt": "tlc-unread"}, tlc=(*worlds, "run.cfg")),
+        Case("final: runs that everystate refuses are not asked again", 1, out + "the model accepts the run", args="--full --kind runs",
+             files={"tla/mode.txt": "lax"}, tlc=()),
         Case("final: no TLC", 2, out + "the final check needs tla2tools.jar", "run `logic_gate.py setup`", args="--full --kind tla",
              without="tla2tools.jar", tlc=()),
         Case("final: it waits for a broken rule", 1, "**Broken:** `OUT-R1`: in the TLA+ model, after Claim, Send\n", "TLC did not "
@@ -2341,7 +2367,7 @@ def the_cases() -> list[Case]:
              args="--full --kind tla --rule OUT-R1", tlc=("gate-small-final.cfg", "gate-full-final.cfg")),
         Case("everystate cannot check it", 1, out + f"{FAST} could not check it: Error: Parsing failed", args="--full --kind tla",
              files={"tla/mode.txt": "fails"}, tlc=()),
-        Case("a warning is said once", 0, args="--full --kind tla --kind runs", files={"tla/mode.txt": "warns tlc-warns"}, tlc=worlds,
+        Case("a warning is said once", 0, args="--full --kind tla --kind runs", files={"tla/mode.txt": "warns tlc-warns"}, tlc=(*worlds, "run.cfg"),
              aloud="the setting SYMMETRY is ignored"),
         Case("no everystate", 2, out + f"{FAST}, the TLA+ checker, is not in", "run `logic_gate.py setup`", "`PAY-R1` (property, Lean)",
              without=f"everystate-{EVERYSTATE}"),
