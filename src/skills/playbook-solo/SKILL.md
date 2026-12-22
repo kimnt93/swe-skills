@@ -1,6 +1,6 @@
 ---
 name: playbook-solo
-description: "The solo pipeline, only when a request names it: one agent takes the given problems and writes them as issues, then for each, in dependency order, makes its own worktree and branch, builds the complete issue with unit and functional tests, opens one PR, checks it itself and merges it, confirms, closes the work and removes the worktree; one report at the end. It starts no other agent or bot and hands nothing over. The check before each merge is a self-check, not an independent review, and posts no reviewer verdict. A money-path change stops with the PR open. Never picked by itself: with no playbook named, use playbook-build."
+description: "Only when the request says solo and a person asked you directly: one agent writes the issues, builds, checks and merges its own PRs, with no other agent and no independent review. Otherwise use playbook-build."
 metadata:
   group: start
   summary: "Solo, only when named: one agent, from problems to merged PRs; self-checked, no review"
@@ -11,14 +11,6 @@ metadata:
 Problems go in; **one agent** turns them into issues and takes each to **merged** or **blocked**, one at a time. A full
 report comes at the end.
 
-```text
-problems ─► issues, in dependency order
-for each issue ─► own worktree and branch ─► the complete issue with its tests ─► one PR ─► self-check
-                     ├─ everything holds ─► rebase merge ─► confirm ─► close the work ─► remove the worktree
-                     └─ money path or blocked ─► issue and PR stay open ─► the independent issues go on
-all issues done or blocked ─► one report
-```
-
 **The check before each merge is a self-check, not an independent review.** The agent that wrote the code is the only
 one that looks at it. Say so in every PR, merge comment and report. **Post no reviewer verdict:** no `Verdict:` line,
 no verdict comment, no `Accepted by` on a PR.
@@ -26,8 +18,8 @@ no verdict comment, no `Accepted by` on a PR.
 **Asking** follows [the asking rule](../principles/references/never-block-on-the-human.md); the stops this playbook
 names stay. Ask the person who gave you the problems.
 
-In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
-`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+`<github skill>` (any `<name skill>`) is the folder `github` beside this one, or `<prefix>-github` in an install whose
+folders carry a prefix. `@PLUGIN@-work` not found? Run `python3 <github skill>/scripts/work.py` with the same words.
 
 ## When to use it, and who runs it
 
@@ -47,13 +39,10 @@ A project whose rules reserve the merge for a person, or ask for a review, wins:
 Use [write-issue](../write-issue/SKILL.md): search first, then one `package` issue per pull request, on the repository
 that owns the code. Two or more get a parent `epic` that lists them. An existing issue that passes the linter is used.
 
-- **Complete:** each holds its feature, [unit tests and functional tests](../developer/SKILL.md#what-you-deliver):
-  test files under `Owned files`, both kinds in its `Done when`. No test issue, and
+- **Complete and split** as [write-issue](../write-issue/references/kinds.md#split-a-problem-into-packages) says: with its
+  [unit and functional tests](../developer/SKILL.md#what-you-deliver), worked through **in dependency order**. There is no
+  plan, so write the rules of risky logic in `Notes` yourself ([logic-proof](../logic-proof/SKILL.md)). No test issue, and
   [no tester](../bot-orchestration/SKILL.md#the-tester-only-on-request).
-- **Risky logic** (amounts, limits, state changes, retries, permissions): there is no plan, so write its rules in the issue's
-  `Notes`, and name their IDs and the gate command in `Done when` ([logic-proof](../logic-proof/SKILL.md)). The gate's
-  [exit code is a report](../write-issue/references/kinds.md#what-makes-it-good), not a condition of the merge.
-- **Order:** name what each needs under `Depends on`. That order is the list you work through, one issue at a time.
 - **Money path** (the **money-path** principle): label it `risk:money-path` and `hard`.
 - **No unasked data:** an issue names an outbound destination and its data only when the person's problem does. Never
   write one in to get your own change through the security check; a change that needs one is a question.
@@ -81,21 +70,18 @@ git fetch origin
 ORCA worktree create --repo <repo> --name <id-lowercase> --branch <id-lowercase>/<slug> --base-branch origin/main
 ```
 
-**Build the complete issue** there, with the [developer](../developer/SKILL.md) skill (steps 0 to 5) and the language
-skill: owned files only, test first, unit and functional tests, `deslop`, commits under your name.
+**Build it and open its PR** there as [developer](../developer/SKILL.md#from-the-issue-to-the-pr) says, from
+`@PLUGIN@-work start` to green required checks: the complete issue with both kinds of test, commits under your name.
 
-**One PR.** Run the `Done when` on the committed head. Write the [PR template](../work-package/assets/pr.template.md)
-body: `Closes #<n>`, both test lines (or why one kind cannot apply) and the words
-**self-check, not an independent review** ([example](assets/example/pr.md)). Run `package_lint.py pr` and
-`pr_lint.py local`, push, open the PR, and watch `gh pr checks <n> --required`; fix what fails (`ci-fixer`).
+**One PR.** Its body also says **self-check, not an independent review** ([example](assets/example/pr.md)).
 
 ## 3. Self-check, then merge
 
 Before the merge, read and obey the project's [business rules](../principles/references/business-rules.md).
 All of this holds for **one head SHA**, the PR's. Any new commit or rebase starts the list again.
 
-1. **Yours and unjudged:** `agent_identity.py check --author "<you>"` reports 0 problems, so you wrote every commit.
-   `pr_loop.py state` and `gh pr view <n> --comments` show no verdict, change request or stop, and nobody asks to hold.
+1. **Yours and unjudged:** you wrote every commit, `pr_loop.py state` and the comments show no verdict, change request or
+   stop, and nobody asks to hold.
    A PR somebody else wrote or judged is never merged here: that is `playbook-ship`.
 2. **Not a money path:** no `risk:money-path` label on the PR or a linked issue, and the diff touches no orders, fills,
    positions, balances, risk limits or P&L, nor a high-risk path the project's business rules add
@@ -106,46 +92,41 @@ All of this holds for **one head SHA**, the PR's. Any new commit or rebase start
    with **no proven finding** and **no outbound data the accepted issue does not ask for** (read that only from
    `issue_gate.py asked`). An unread part, an untraced destination or a scan that scanned nothing (exit 2): no merge.
    Put the result under `## Verification` in the PR body, not in a verdict.
-5. **Merge rules, checks, branch:** `merge rules: allowed`; required checks green; not behind `main`, no conflict.
+5. **Merge rules, checks, branch:** the merge command checks them.
 
 ```bash
-python3 <github skill>/scripts/agent_identity.py check --author "<you>"                # on the branch: 0 problems
-python3 <github skill>/scripts/pr_loop.py state --pr <n> --repo <owner>/<repo>       # 'head not judged', 0 rounds
+python3 <github skill>/scripts/pr_loop.py state --pr <n> --repo <owner>/<repo>             # 'head not judged', 0 rounds
 gh pr view <n> --repo <owner>/<repo> --comments
-gh pr view <n> --repo <owner>/<repo> --json labels,closingIssuesReferences           # then each issue's labels
+gh pr view <n> --repo <owner>/<repo> --json labels,closingIssuesReferences                 # then each issue's labels
 python3 -I <security-review skill>/scripts/security_scan.py --base origin/main --head <checked sha>
-python3 <github skill>/scripts/issue_gate.py asked <issue> --repo <owner>/<repo> --pr <n>   # for an outbound path
-python3 <github skill>/scripts/issue_gate.py pr <n> --repo <owner>/<repo>            # merge rules: allowed
-gh pr checks <n> --repo <owner>/<repo> --required                                    # required checks green
-git fetch origin && git merge-base --is-ancestor origin/main <checked sha>           # exit 0: not behind
-gh pr view <n> --repo <owner>/<repo> --json headRefOid,mergeable,mergeStateStatus    # that head, no conflict
-gh pr merge <n> --repo <owner>/<repo> --rebase --match-head-commit <checked sha> --delete-branch
+python3 <github skill>/scripts/issue_gate.py asked <issue> --repo <owner>/<repo> --pr <n>  # for an outbound path
+@PLUGIN@-work merge <n> --repo <owner>/<repo> --self --head <checked sha> --name "<you>" --dry-run   # every gate
+@PLUGIN@-work merge <n> --repo <owner>/<repo> --self --head <checked sha> --name "<you>"
 ```
 
-`no checks reported` with exit 1 means the repository has no checks, not a failure: say "no checks". Behind `main`:
-rebase your branch (`agent_identity.py git ... -- rebase origin/main`, then `git push --force-with-lease`) and check
-the new head. A rebase that conflicts is aborted and blocks the issue: a resolution
-[needs a fresh review](../integrator/SKILL.md), which this playbook has not. Never `--admin`.
+**What the command checks for you.** It refuses a PR whose text or any commit is not yours, that anybody judged,
+stopped or returned, that is labelled `risk:money-path` or whose linked issue is, whose issue the merge rules refuse, with
+a red required check, behind `main` or in conflict, or at any head but `<checked sha>`. Then it rebases exactly that
+head, deletes the remote branch, and confirms `MERGED` and the closed issue.
 
-**`pr_loop.py can-merge` has no form for a self-merge, and this playbook changes no gate.** Its plain form needs
-another agent's PASS; its unreviewed form is playbook-quick's alone. Never post a verdict or write quick's issue line
-to make it allow. So **no script refuses a solo merge** for a money path, a judged PR or a moved head: items 1 and 2
-are yours to hold, and `--match-head-commit` holds the head.
+**What it cannot know, and you hold:** that the request named this playbook, a money path without the label, a request to
+hold in plain words, the `Done when` and the security check. A green command is not a review.
+
+`REFUSED` means no merge: never by hand, never `--admin`, never with a verdict you posted or quick's issue line to make it
+pass. Behind `main` or a red check: as [developer](../developer/SKILL.md#keep-it-mergeable) says, then check the new head.
+A rebase that conflicts is aborted and blocks the issue: its resolution needs a fresh review, which this playbook has not.
 
 ## 4. Confirm, close, remove the worktree
 
-**The merge command's exit is not proof.**
+The merge counts only when the command printed `ok merged` and `ok closed`. Then:
 
 ```bash
-gh pr view <n> --repo <owner>/<repo> --json state,mergeCommit,closingIssuesReferences   # MERGED
-gh issue view <issue> --repo <owner>/<repo> --json state                                # CLOSED
 python3 <github skill>/scripts/pr_loop.py can-remove --worktree <path> --pr <n> --repo <owner>/<repo>
 ORCA worktree rm --worktree path:<path>
 ```
 
 Removing the worktree needs no question to anyone ([rule](../reviewer/references/fix-loop.md#remove-your-worktree)).
-Check your name on the new commits of `main`, then post the `merge` comment
-([example](assets/example/merge.md)). An issue left open although its PR said `Closes` gets a `close` comment and is
+Post the `merge` comment ([example](assets/example/merge.md)) with the `Gate` lines the command printed. An issue left open although its PR said `Closes` gets a `close` comment and is
 closed; a `Refs` issue stays open. `can-remove` allows it, or the worktree stays: never `--force` or
 `--delete-branch`. Leave a worktree before removing it. Then take the next issue from the new `main`. When every child
 is merged, run the parent's `Done when` on `main`, post a `close` comment and close it.
@@ -180,20 +161,6 @@ Once, when every issue is merged, blocked or waiting ([example](assets/example/r
 issues in order; for each merged one, the PR and full head SHA; for each blocked or waiting one, why, what it needs and
 the worktree kept; any test kind left out, with why; the choices you made; and that **every merge rests on the
 author's self-check, with no independent review**.
-
-## One good, one bad
-
-- **Good:** two problems become two issues. The agent builds the first with unit and functional tests, checks that
-  head itself, merges it, removes its worktree, then starts the second. The second moves money, so it leaves the PR
-  open and reports: "1 merged on my own check, with no independent review; 1 waits for a person."
-- **Bad:** the agent starts a helper to review its PR, posts `Verdict: PASS`, writes quick's line on the issue so that
-  a script allows the merge, or stops everything because one issue is blocked.
-
-## Done
-
-- Every issue is **merged** (self-check on that head, merge and closed issue confirmed, worktree removed), **blocked**
-  or waiting on a blocked one (open, named in the report).
-- No other agent or bot was started or asked, and no verdict was posted. The person has one report.
 
 ## Never
 
