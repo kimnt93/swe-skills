@@ -1,6 +1,7 @@
 # Working in swe-skills (for AI agents)
 
-Read this file fully, then `docs/README.md` (and `docs/runbooks.md` for operations), before you change anything.
+Read this file and `docs/development.md` before you change anything, and `docs/runbooks.md` before a release or another
+operation. `README.md` and `STACK.md` are for who uses the skills, `INSTALL.md` is for the agent that installs them.
 
 ## What this repo is
 
@@ -15,8 +16,8 @@ table** (`bot-orchestration`), kept outside this repository; `config.json` (`$SW
 
 ## Rules
 
-1. **Edit `src/`, `cli/`, `scripts/`, `tests/`, `docs/`. Never edit `dist/`.** `docs/skills.md` and `docs/harnesses.md` are generated (`make docs`). It is rebuilt from
-   scratch on every `make build`.
+1. **Edit `src/`, `cli/`, `scripts/`, `tests/`, `docs/`. Never edit `dist/`:** `make build` makes it again. `docs/skills.md`
+   is generated too: run `make docs` after you change a skill's `metadata.summary` or an issue or PR template.
 2. **Never hard-code the plugin's name or the org's values.** The build fills these placeholders:
    `@PLUGIN@` (plugin and router name), `@DOMAIN@` (hosts and URLs: `<service>.<env>.@DOMAIN@`),
    `@OWNER@`, `@HOMEPAGE@`. Private values (a real domain) go in the git-ignored
@@ -31,28 +32,39 @@ table** (`bot-orchestration`), kept outside this repository; `config.json` (`$SW
    model id. The how-to lives in `src/skills/router/references/harness.md`. No tracked file names a model: harness,
    model and effort live only in each team's own agent table.
 6. **Skills describe this stack only:** no repository, project or tool-specific names (the validator
-   flags them), a `metadata.summary` of one line (it becomes the skill's row in the docs tables), and
+   flags them), a `metadata.summary` of one line (it becomes the skill's row in `docs/skills.md` and in the router), and
    no `**x** skill` or `**x** principle` reference without a file, broken link, missing group or
    leftover placeholder. `make validate` checks all of it.
 7. **Anything a skill ships that runs is tested:** a `--self-test` (run by
    `tests/enforcement_test.sh`), a Go test, or a case in `tests/`.
 8. **A repeated mistake becomes a check** in the validator or a test, not a sentence in this file.
-9. **A placeholder is replaced everywhere**, prose included. To talk *about* a placeholder in a
-   skill, describe it ("the plugin-name placeholder from AGENTS.md"); don't write it.
+9. **Say each thing once.** What a skill does stands in the skill; the README and `docs/` link to it and do not retell it.
+10. **A placeholder is replaced everywhere**, prose included. To talk *about* a placeholder in a
+    skill, describe it ("the plugin-name placeholder from AGENTS.md"); don't write it.
 
 ## Commands
 
 ```bash
 make validate                               # build + validate (after every change)
-make test                                   # build, enforcement, frontend and cli tests (selftest, flowtest, inittest)
+make test                                   # every test that needs no browser and no docker
 bash tests/frontend_test.sh --e2e --docker # also Playwright and the frontend images
 bash tests/build_test.sh --claude           # also load the built plugin in Claude Code (uses a few tokens)
 PLUGIN_NAME=acme PLUGIN_DOMAIN=acme.test make validate   # any name and domain must build too
 ```
 
-Done means `make validate` and `make test` pass, and you ran the checks of the runbook you touched.
+Done means `make validate` and `make test </dev/null` pass on the committed head, the browser half ran when you changed a
+testing skill (`docs/development.md`), and you ran the checks of the runbook you touched. A change that a user notices has
+its line in `CHANGELOG.md`, under the current version.
 
-## Commits
+## Commits and pull requests
 
-Conventional Commits, small and ordered: `feat(skills): ...`, `fix(build): ...`, `docs(runbooks): ...`.
-Don't commit `dist/` or `plugin.local.env`. Don't push unless the plan or the human says so.
+As this repository's own skills say: `src/skills/github/SKILL.md` and `src/skills/work-package/SKILL.md`. In short: a branch
+`<id>/<slug>` from `origin/main`; small Conventional Commits in order, `<type>(<id>): <summary>`, under the agent's own name
+and with the last line `Created: <agent name>`; one pull request from `src/skills/work-package/assets/pr.template.md`.
+
+```bash
+python3 src/skills/github/scripts/agent_identity.py git --author "<agent name>" -- commit -m "docs(<id>): <summary>" -m "Created: <agent name>"
+```
+
+Don't commit `dist/` or `plugin.local.env`. Don't push unless the plan or the human says so. This repository is public: no
+organization, product, bot, person or model name.

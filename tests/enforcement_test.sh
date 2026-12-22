@@ -1111,14 +1111,32 @@ for name, text in files.items():
         command, sub = found.group(1), found.group(2)
         if command not in commands or (command == "changelog" and sub not in (None, "show", "check")):
             bad.append(f"{name}: '{found.group(0).strip(' `')}' is not a command of cli/bin/main")
-pages = [n for n in files if n.endswith(".md") and (n.startswith("docs/") or n in ("README.md", "STACK.md", "AGENTS.md", "cli/README.md"))]
-for name in pages:
-    prose = re.sub(r"^```.*?^```", "", files[name], flags=re.M | re.S)
+pages = [n for n in files if n.endswith(".md") and (n.startswith("docs/") or n in ("README.md", "INSTALL.md", "STACK.md", "AGENTS.md", "cli/README.md"))]
+def headings(text):
+    text = re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)
+    return {re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", text, re.M)}
+def broken_links(name, text):
+    """Links of a page to a file that is not there, or to a heading that its page does not have."""
+    prose = re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)
     prose = re.sub(r"`[^`\n]*`", "``", prose)
-    for target in re.findall(r"\]\(([^)#\s]+)", prose):
-        if not target.startswith(("http:", "https:", "mailto:")) and not ((root / name).parent / target).exists():
-            bad.append(f"{name}: broken link {target}")
-for name in ("README.md", "STACK.md", "docs/README.md", "docs/playbooks.md"):
+    out = []
+    for target, anchor in re.findall(r"\]\(([^)#\s]*)(?:#([^)\s]+))?\)", prose):
+        page = (root / name).parent / target if target else root / name
+        if target.startswith(("http:", "https:", "mailto:")):
+            continue
+        if not page.exists():
+            out.append(f"{name}: broken link {target}")
+        elif anchor and page.suffix == ".md" and anchor not in headings(page.read_text(encoding="utf-8") if target else text):
+            out.append(f"{name}: broken link {target}#{anchor}: no such heading")
+    return out
+for name in pages:
+    bad += broken_links(name, files[name])
+for wrong in ("[a](docs/none.md)", "[a](docs/runbooks.md#none)", "[a](#none)"):
+    if not broken_links("README.md", "# Here\n" + wrong):
+        bad.append(f"the link check accepts {wrong}")
+if broken_links("README.md", "# Here\n[a](#here) [b](docs/runbooks.md#1-fill-the-agent-table) `[c](none.md)`"):
+    bad.append("the link check refuses links that are right")
+for name in ("README.md", "STACK.md"):
     for layer in (r"\bOrca\b", r"\bbots?\b", r"\bharness"):
         if not re.search(layer, files.get(name, ""), re.I):
             bad.append(f"{name} must describe the stack: Orca, Orca bots and harnesses ({layer} is missing)")

@@ -41,9 +41,7 @@ while read -r page; do
   [ -z "$page" ] || grep -q 'logic-proof' "$root/$page" || fail "$page no longer leads to the logic-proof skill"
 done <<'PAGES'
 STACK.md
-docs/usage.md
-docs/skills/README.md
-docs/skills/process.md
+docs/skills.md
 src/skills/router/SKILL.md
 src/skills/developer/SKILL.md
 src/skills/tdd/SKILL.md
