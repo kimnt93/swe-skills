@@ -21,6 +21,9 @@ reads it can start every package without asking a design question.
 The template's sections and guidance are the format ([templates](../../write-issue/references/templates.md)). Beyond it:
 
 - Package IDs use the card's ID with a letter (`API-04a`) or the next numbers of the area (`API-05`).
+- **Risky logic** (amounts, limits, rounding, state changes, retries, duplicates, permissions): fill the optional `Logic rules`
+  table, one row per rule, from the [logic-proof](../../logic-proof/references/rules.md) skill; the last column names the package that builds
+  it, in backticks. Accepting the plan freezes the rules. No risky logic: leave the section out.
 - In a wave table, a wave says what it waits for; `Issue` is `` `#N` (`ID`) ``, or the ID alone while the child issue
   does not exist.
 - Each package holds its own unit tests and functional tests

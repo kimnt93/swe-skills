@@ -113,7 +113,8 @@ now under this playbook; then go on to stage 3. A request that already has an ac
 Each package of the accepted plan becomes one `package` issue (the `write-issue` skill), keeping the plan's ID (`<ID>a`,
 `<ID>b`). Each is [complete](../developer/SKILL.md#what-you-deliver): the feature, its unit tests and its functional
 tests, both in its `Done when`. No package holds another's tests, and none is created for the tester unless the request
-asks for testing. Split as in [playbook-quick step 1](../playbook-quick/SKILL.md#1-ctoceo-turn-the-problem-into-issues): one
+asks for testing. A package that builds risky logic copies its rules from the plan word for word, and its `Done when` names their
+IDs and the gate command ([logic-proof](../logic-proof/SKILL.md)). Split as in [playbook-quick step 1](../playbook-quick/SKILL.md#1-ctoceo-turn-the-problem-into-issues): one
 issue per PR, the same wave never owns the same file, each shared contract written in the `Notes` of both issues, waves
 under `Depends on`. Each child says `Refs #<card>`; list the children and their waves in the card's `## Notes`.
 

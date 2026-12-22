@@ -51,7 +51,8 @@ the verdict has its `## Security` section, a proven finding or a path no accepte
 Follow the [review and fix loop](../reviewer/references/fix-loop.md): your own worktree on the PR branch, a
 `FAIL ... Round k of 3.` before each fix, **at most 3 rounds**, then PASS or `Stopped by reviewer`. A first review with no
 finding goes straight to the PASS. When the linked issue comes from an accepted plan, check the code
-[against that plan](../reviewer/SKILL.md#against-the-accepted-plan) too.
+[against that plan](../reviewer/SKILL.md#against-the-accepted-plan) too. Risky logic also gets the
+[check of its rules](../reviewer/SKILL.md#risky-logic) (the `logic-proof` skill), which adds no merge condition; after a fix, run its gate again on the new head.
 
 ## 3. Merge and confirm
 
