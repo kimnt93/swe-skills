@@ -81,7 +81,7 @@ python3 <github skill>/scripts/issue_gate.py pr <number> --repo <owner>/<repo>  
   so and gives the line to accept again). If that history cannot be read, the comment approves nothing; run the check
   again. An issue whose author has write access needs no comment, so its edits are not read.
 - **A pull request links issues of its own repository only.** A closing reference to another repository's issue is
-  refused by `issue_gate.py pr` and by both forms of `pr_loop.py can-merge`; it is never read as the same number here.
+  refused by `issue_gate.py pr` and by every form of `pr_loop.py can-merge`; it is never read as the same number here.
 - With `owner_author` on, the owner leaves the `Created:` line out of their own issues, or signs it with their account
   name.
 - **The check uses the `gh` login as it is.** When GitHub answers that the login lacks the scope to read project
