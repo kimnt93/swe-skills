@@ -43,6 +43,11 @@ them. `make publish` refuses a version without an entry.
 - `web-testing` runs a plan with its own runner, one command for the whole plan. The browser by hand is for looking at an
   app first, for going through a failure, and for a step the plan has no action for.
 - The time of a click taken by hand is right on every system; on some it was off by up to a second.
+- A developer resolves merge conflicts in the files that its issue owns.
+- The role skills no longer ask for report lines, plan files or a project change log that nothing reads.
+- `orca-cli` and the playbooks name only Orca commands and guides that exist.
+- Every rebase in the skills keeps the agent's name as committer.
+- The testing, mobile and design skills say which folder `<name skill>` in a command is.
 - `mobile-build` finds the build queue also where the skill folders carry a prefix, and says how a simulator app is
   signed.
 - `mobile_test.py --self-test` passes on a machine without `ffmpeg` and says what it did not check.
