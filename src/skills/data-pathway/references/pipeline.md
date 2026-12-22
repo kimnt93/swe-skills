@@ -1,6 +1,6 @@
 # Pathway pipeline reference
 
-Template: `assets/template/src/pipeline/` (`config.py`, `transform.py`, `pipeline.py`, `__main__.py`).
+Template: `assets/template/src/pipeline/` (`settings/`, `transform.py`, `pipeline.py`, `__main__.py`).
 
 ## Input
 
@@ -48,8 +48,8 @@ agg = clean.windowby(
 )
 ```
 
-- Windows are by **event time**. Decide lateness: use a `pw.temporal.exactly_once_behavior()` / `common_behavior(cutoff=...)`
-  so state for closed windows is released; without a cutoff state grows without bound.
+- Windows are by **event time**. Decide lateness: use a `pw.temporal.exactly_once_behavior()` /
+  `common_behavior(cutoff=...)` so state for closed windows is released; without a cutoff state grows without bound.
 - Output is incremental: a window updates as rows arrive (retractions and additions). A Kafka sink emits each change;
   if consumers want one row per closed window, use the exactly-once behaviour and key on `(symbol, window_start)`.
 

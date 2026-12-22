@@ -1,7 +1,6 @@
 # Dagster metrics and dashboard
 
-The names, labels, buckets and how each value is computed are the [metric contract](metric-contract.md); the schedule, sensor,
-freshness and query windows are in [timeframes](timeframes.md). This page covers the dashboard and the alerts.
+Names, labels and how each value is computed: [metric-contract](metric-contract.md).
 
 ## Dashboard
 
@@ -10,13 +9,11 @@ checks, stalest asset; runs per hour by status; run duration p50/p95; asset fres
 failures per hour; sensor heartbeat. Filters: Datasource, Service (`label_values(dagster_runs_total, service_name)`).
 Import it in Grafana (Dashboards, New, Import); re-importing the uid replaces it.
 
-Check that every queried metric is emitted:
-
-```bash
-python3 scripts/check_dashboard.py assets/grafana-dashboard.json assets/template/src/dag/metrics.py
-```
+`check_dashboard.py` (the skill's Verify section) proves that every queried metric is emitted.
 
 ## Alerts to create
+
+The queries and windows are in [timeframes](timeframes.md#windows-for-alerts).
 
 - Failed runs in the last hour above 0 for a production job.
 - Stalest asset above its expected period (daily asset: 30 h).
