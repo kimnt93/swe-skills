@@ -1,0 +1,70 @@
+# On every pull request and on main: `make validate`, and every suite of `make test` that needs no harness, no login and no
+# heavy build. A suite added to `make test` runs here too. Not here: frontend_test and logic_proof_test build for many
+# minutes (the weekly run in templates.yml builds the same templates), and build_slot_test has build-slot.yml.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NOT_HERE: frontend_test|logic_proof_test|build_slot_test
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install --quiet --break-system-packages pyyaml==6.0.3
+      - run: make validate
+      - name: another name and domain
+        run: make validate
+        env:
+          PLUGIN_NAME: acme
+          PLUGIN_DOMAIN: acme.test
+
+  suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      suites: ${{ steps.suites.outputs.suites }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: suites
+        run: |
+          suites="$(make -s -n test | grep -vE "$NOT_HERE" | jq -Rnc '[inputs]')"
+          echo "$suites"
+          [ "$(jq length <<<"$suites")" -ge 4 ]
+          echo "suites=$suites" >>"$GITHUB_OUTPUT"
+
+  test:
+    needs: suites
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.suites.outputs.suites) }}
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: python3 -m pip install --quiet --break-system-packages pyyaml==6.0.3
+      - run: bash -c "$SUITE" </dev/null
+        env:
+          SUITE: ${{ matrix.suite }}

@@ -100,6 +100,9 @@ pass "self-tests: $count shipped scripts"
 python3 "$root/tests/work_command_test.py" >"$tmp/work.txt" 2>&1 || { cat "$tmp/work.txt"; fail "the work command"; }
 pass "$(tail -1 "$tmp/work.txt")"
 
+# 3a. the checks that notice a stale fact: names and paths in the texts, the weekly run of the templates, the workflows
+python3 "$root/tests/checks_test.py" || fail "checks_test.py"
+
 # 3b. shell scripts with a self-test
 bash "$skills/project/scripts/setup_repo.sh" --self-test >"$tmp/repo.txt" 2>&1 || { cat "$tmp/repo.txt"; fail "setup_repo.sh self-test"; }
 pass "setup_repo.sh: repo settings, branch protection, labels (fake gh)"
