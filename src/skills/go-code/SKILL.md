@@ -76,7 +76,9 @@ The loaders are `assets/template/internal/config/` (`loader.go` plus one file pe
 
 ## Verify
 
-A project made from the template: `make verify` runs the first four lines. In any other, run them from its folder:
+A project made from the template: `make verify` runs the first four lines. In any other, run them from its folder.
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 
 ```bash
 golangci-lint fmt --diff ./... && golangci-lint run ./...      # formatting and lint: no output / 0 issues

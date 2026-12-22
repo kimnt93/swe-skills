@@ -21,8 +21,7 @@ findings; don't fix them.
 - **You are an agent:** be the adversary yourself. Apply the attacks below one after another.
 - **You are a bot (preferred for a PR):** you may start an Orca worker on the issue's
   [row](../bot-orchestration/references/routing.md) of the agent table to review in its own worktree (the `delegate`
-  skill). It is another model family only when the table's row gives one. A wide or risky change may get two, each
-  read-only.
+  skill). Only that row picks the model. A wide or risky change may get two, each read-only.
 - **The person you work for asks for several adversaries at once:** each is a read-only subagent on that row
   ([harness map](../@PLUGIN@/references/harness.md)).
 

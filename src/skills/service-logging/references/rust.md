@@ -52,7 +52,7 @@ Docker: set `NODE_NAME` (Swarm `{{.Node.Hostname}}`); the template falls back to
 
 - Use `%err` (Display) for the `error` field; `?err` writes the Debug form.
 - The level filter is an `EnvFilter` built from `LOG_LEVEL`; a library crate must not call
-  `init`, only the binary does (the data-engine Python binding installs its own only when no host
+  `init`, only the binary does (a Python binding installs its own only when no host
   subscriber exists).
 - To keep third-party crates quiet (they may log endpoints), use a `Targets` filter for your own
   crates instead of the plain level.
@@ -63,5 +63,5 @@ Docker: set `NODE_NAME` (Swarm `{{.Node.Hostname}}`); the template falls back to
 ```bash
 cp -r assets/templates/rust /tmp/log-smoke && cd /tmp/log-smoke && mkdir src && mv main.rs service_logging.rs src/
 SERVICE_NAME=feed-ws ENV_NAME=local NODE_NAME=docker-host-1 LOG_LEVEL=debug cargo run -q --features otel \
-  | python3 <skill>/scripts/logcheck.py --service feed-ws --env local --node docker-host-1 --require-trace
+  | python3 <this skill>/scripts/logcheck.py --service feed-ws --env local --node docker-host-1 --require-trace
 ```

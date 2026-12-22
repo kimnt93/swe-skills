@@ -13,6 +13,9 @@ metadata:
 The goal: whoever reads the pull request sees which promises the code makes, which of them are shown to hold, and which are
 not. A test you thought of checks one case. These checks look for the case you did not think of.
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ## Is it risky logic?
 
 Yes, when a wrong result loses money, repeats or loses an action, breaks saved state, or lets someone in: amounts, limits,

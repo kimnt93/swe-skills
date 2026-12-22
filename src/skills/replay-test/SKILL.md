@@ -28,6 +28,9 @@ the code survives Kafka's at-least-once delivery.
 
 ## Run it
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 ```bash
 R=<this skill>/scripts/replay.py
 python3 $R record --events testdata/replay/day.events.jsonl --cmd "go run ./cmd/replay" --golden testdata/replay/day.golden.json

@@ -38,7 +38,8 @@ for app in vite-react nextjs; do
   done
   if [ "$e2e" = yes ]; then
     npx playwright install chromium >/dev/null 2>&1
-    npx playwright test >"$tmp/$app.e2e.log" 2>&1 || { tail -30 "$tmp/$app.e2e.log"; fail "$app: playwright"; }
+    # CI=1: never drive whatever already listens on port 3000 of this machine
+    CI=1 npx playwright test >"$tmp/$app.e2e.log" 2>&1 || { tail -30 "$tmp/$app.e2e.log"; fail "$app: playwright"; }
   fi
   [ -z "$(cd "$assets/$app" && git status --porcelain . 2>/dev/null)" ] || true
   pass "$app: npm ci, npm audit, typecheck, lint, test, build$([ "$e2e" = yes ] && echo ', playwright')"

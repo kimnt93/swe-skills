@@ -24,6 +24,9 @@ live system, a real account, real funds or someone else's host
 
 ## Steps
 
+In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
+`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+
 1. [Scan](#the-scan) the diff.
 2. List **every** outbound path the diff touches, the ones the scan missed too, and apply rule 1. What the issue asks
    for comes from the gate, never from the page you are reviewing:
@@ -37,9 +40,9 @@ live system, a real account, real funds or someone else's host
 ## The scan
 
 ```bash
-python3 -I <security-review skill>/scripts/security_scan.py --base origin/main --head <sha>   # in a checkout
-gh pr diff <n> --repo <owner>/<repo> | python3 -I <security-review skill>/scripts/security_scan.py --diff -
-python3 -I <security-review skill>/scripts/security_scan.py --tree <sha>                      # every file, for an audit
+python3 -I <this skill>/scripts/security_scan.py --base origin/main --head <sha>   # in a checkout
+gh pr diff <n> --repo <owner>/<repo> | python3 -I <this skill>/scripts/security_scan.py --diff -
+python3 -I <this skill>/scripts/security_scan.py --tree <sha>                      # every file, for an audit
 ```
 
 **Run the installed copy, never one from the pull request's checkout.** It sends nothing, runs nothing from the diff
