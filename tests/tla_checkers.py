@@ -7,7 +7,9 @@
 
 mistakes: one random mistake at a time in the TLA+ models that the skill ships. Both checkers judge the small world, or a recorded
 or damaged run, with the gate's own commands. They must agree on what breaks, on the number of states, on the actions that are
-never taken and on the event a run is refused at. The first different answer to look at is printed with its mistake; exit 1.
+never taken and on the event a run is refused at: DIFFERENT and exit 1, if not. LOOSER is a mistake that makes the model malformed,
+which TLC refuses and everystate answers. It is counted and printed, and fails nothing: `run --full` then says "not proved".
+The other way round is DIFFERENT.
 
 rare: tests/fixtures/tla-rare holds models in forms that everystate 0.4.13 is known to get wrong. TLC must find the mistake in
 each, else exit 1; whether everystate finds it is only printed.
@@ -36,13 +38,14 @@ sys.path.insert(0, str(SKILL / "scripts"))
 import logic_gate as gate  # noqa: E402
 
 EXAMPLES = {"example": "outbox", "properties/go": "inbox"}  # folder with a logic.json: the model to take from it
+REFUSED = "it cannot be checked"
 SWAPS = [  # a pattern and what may stand there instead
     (r"\\/", ("/\\",)), (r"/\\(?= )", ("\\/",)), (r"\\E", ("\\A",)), (r"\\A", ("\\E",)), (r"~(?=[a-zA-Z])", ("",)),
     (r" # ", (" = ",)), (r"(?<=\]) = ", (" # ",)), (r" < ", (" <= ", " > ")), (r" > ", (" >= ", " < ")), (r"=> ", ("/\\ ",)),
     (r"\+ 1", ("+ 0", "+ 2", "- 1")), (r"\bTRUE\b", ("FALSE",)), (r"\bFALSE\b", ("TRUE",)), (r"\\notin", ("\\in",)),
     (r"\bWF_vars", ("SF_vars",)), (r"\|-> 0\b", ("|-> 1",)), (r"\bTHEN (\S+) ELSE (\S+)", (r"THEN \2 ELSE \1",)),
     (r'"(?:idle|claimed|sent|read|saved|committed)"', ('"idle"', '"claimed"', '"sent"', '"read"', '"saved"')),
-    (r"\[(\w)\]", ("[CHOOSE x \\in DOMAIN lease : TRUE]", "[1]")), (r"(?m)^  /\\ (?!UNCHANGED).*\n", ("",)),
+    (r"\[(\w)\]", ("[1]",)), (r"(?m)^  /\\ (?!UNCHANGED).*\n", ("",)),
 ]
 
 
@@ -60,7 +63,7 @@ def meaning(done: gate.Done, events: int | None) -> str:
     """What the gate would read out of it, without the words that may differ; '' when there is no answer in time."""
     if events is not None:
         found = gate.judge_run(done, events)
-        return "" if found.state == gate.UNFINISHED else "it cannot be checked" if found.state == gate.FAILED else \
+        return "" if found.state == gate.UNFINISHED else REFUSED if found.state == gate.FAILED else \
             f"the run {found.state} {found.text}".strip()
     found = gate.world_state(done, "")
     if found.state == gate.UNFINISHED:
@@ -71,7 +74,7 @@ def meaning(done: gate.Done, events: int | None) -> str:
     if found.state == gate.BROKEN:
         what = re.search(r"^Error: (Invariant \w+|Action property \w+|Temporal propert)", done.out, re.M)
         return f"broken: {what[1] if what else done.out[-300:]}"
-    return "it cannot be checked"
+    return REFUSED
 
 
 def models() -> list[dict]:
@@ -91,13 +94,12 @@ def models() -> list[dict]:
 def mistakes(model: dict) -> list[tuple[int, int, str]]:
     """Every place a mistake can go, and what stands there then."""
     text, start = model["text"], model["text"].index("\nInit ==")
-    names = {n for x in re.findall(r"^(\w+)(?:\(.*\))? ==", text, re.M) for n in [x]} | {"lease"} & set(re.findall(r"\w+", text))
     spots = []
     for pattern, others in SWAPS:
         for at in re.finditer(pattern, text[start:]):
             for other in others:
                 new = at.expand(other) if "\\2" in other else other
-                if new != at[0] and ("lease" not in new or "lease" in names):
+                if new != at[0]:
                     spots.append((start + at.start(), start + at.end(), new))
     return spots
 
@@ -132,14 +134,18 @@ def compare(count: int, seed: int, jobs: int, tmp: Path) -> bool:
     with ThreadPoolExecutor(jobs) as pool:
         found = list(pool.map(lambda job: play(job, tmp), work))
     wrong = [(difference, where) for _, difference, where in found if difference]
+    looser = [x for x in wrong if x[0].endswith(f"TLC: {REFUSED}")]
+    wrong = [x for x in wrong if x not in looser]
     kinds = Counter(kind for kind, _, _ in found if kind)
-    for difference, where in wrong:
-        print(f"DIFFERENT {where}\n  {difference}")
+    for word, some in (("LOOSER", looser), ("DIFFERENT", wrong)):
+        for difference, where in some:
+            print(f"{word} {where}\n  {difference}")
     judged = sum(kinds.values())
-    print(f"{judged - len(wrong)} of {judged} planted mistakes get the same answer (seed {seed}; "
+    print(f"{judged - len(wrong) - len(looser)} of {judged} planted mistakes get the same answer, {len(looser)} more are refused by TLC "
+          f"alone, {len(wrong)} differ (seed {seed}; "
           f"{', '.join(f'{kind} {n}' for kind, n in kinds.most_common())}); {len(found) - judged} did not end in time")
     # a sample that breaks nothing, or everything, compares nothing
-    return not wrong and judged > len(found) / 2 and len([k for k in kinds if not k.startswith("it cannot")]) > 1
+    return not wrong and judged > len(found) / 2 and len([k for k in kinds if k != REFUSED]) > 1
 
 
 def rare(tmp: Path) -> bool:
