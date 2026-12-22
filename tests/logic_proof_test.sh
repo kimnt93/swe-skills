@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # logic_proof_test: the logic-proof skill. Always: the gate's own self-test, every manifest, the text of its report in a
 # pull request and a verdict, the pages that lead to the skill, the merge rules left alone, and per language that has its tool
-# chain (logic_proof_examples.py) the linters of its template, the saved answers and a known broken rule. With Lean and TLC in the cache
-# (logic_gate.py setup) also the real thing: the example holds with every planted fault noticed, broken copies are refused.
+# chain (logic_proof_examples.py) the linters of its template, the saved answers and a known broken rule. With Lean, everystate and TLC in the
+# cache (logic_gate.py setup) also the real thing: the example holds with every planted fault noticed, broken copies are refused, only
+# the full run starts Java, and the two TLA+ checkers agree on planted mistakes (tla_checkers.py).
 #
 #   tests/logic_proof_test.sh                            part of make test; one SKIP line when the tools are missing
 #   LOGIC_TOOLS_REQUIRED=1 tests/logic_proof_test.sh     missing tools are a failure
@@ -27,7 +28,7 @@ unset AGENT_NAME AGENT_TEMPLATES
 python3 "$root/tests/logic_proof_examples.py" "$tmp/ordinary" >"$tmp/ordinary.txt" 2>&1 &
 ordinary=$!
 
-# 1. every safeguard refuses what it must (stand-ins for Lean and TLC), and every shipped manifest is sound
+# 1. every safeguard refuses what it must (stand-ins for Lean, everystate and TLC), and every shipped manifest is sound
 python3 "$gate" --self-test >"$tmp/self.txt" 2>&1 || { cat "$tmp/self.txt"; fail "the gate's self-test"; }
 pass "$(tail -1 "$tmp/self.txt")"
 for manifest in "$skill"/assets/example/logic.json "$skill"/assets/properties/*/logic.json; do
@@ -172,14 +173,19 @@ rm -rf "$tmp/ordinary"
 
 # 5. the real tools
 if ! python3 "$gate" setup --check >"$tmp/tools.txt" 2>&1 || ! command -v uv >/dev/null; then
-  [ "${LOGIC_TOOLS_REQUIRED:-}" != 1 ] || { cat "$tmp/tools.txt"; fail "LOGIC_TOOLS_REQUIRED=1, but Lean, TLC, Java or uv is missing"; }
-  echo "SKIP the logic-proof examples with real Lean and TLC: a tool is missing; needs uv, Java 11+ and, once: python3 src/skills/logic-proof/scripts/logic_gate.py setup"
+  [ "${LOGIC_TOOLS_REQUIRED:-}" != 1 ] || { cat "$tmp/tools.txt"; fail "LOGIC_TOOLS_REQUIRED=1, but Lean, everystate, TLC, Java or uv is missing"; }
+  echo "SKIP the logic-proof examples with real Lean, everystate and TLC: a tool is missing; needs uv, Java 11+ and, once: python3 src/skills/logic-proof/scripts/logic_gate.py setup"
   exit 0
 fi
+# a normal run and `save` start no Java: there it is one that fails and leaves a trace
+mkdir -p "$tmp/no-java"
+printf '#!/bin/sh\necho "java $*" >>"%s"\nexit 127\n' "$tmp/java-called" >"$tmp/no-java/java"
+chmod +x "$tmp/no-java/java"
 run() { # <folder> <wanted exit> <log> <gate options...>: compares the exit code
-  local folder="$1" wanted="$2" log="$3" got=0
+  local folder="$1" wanted="$2" log="$3" got=0 path="$tmp/no-java:$PATH"
   shift 3
-  (cd "$folder" && python3 "$gate" run "$@") >"$tmp/$log" 2>"$tmp/$log.err" || got=$?
+  case " $* " in *" --full "*) [ "$log" = java-less ] || path="$PATH" ;; esac
+  (cd "$folder" && PATH="$path" python3 "$gate" run "$@") >"$tmp/$log" 2>"$tmp/$log.err" || got=$?
   [ "$got" = "$wanted" ] || { cat "$tmp/$log.err" "$tmp/$log"; fail "$log: exit $got, wanted $wanted"; }
 }
 says() { grep -qE -- "$2" "$tmp/$1" || { cat "$tmp/$1"; fail "$1 does not say: $2"; }; }
@@ -201,7 +207,12 @@ run "$skill/assets/example" 0 example --full
 says example '^- \*\*Broken:\*\* none$'
 says example '^- \*\*Not proved:\*\* none$'
 says example '^- \*\*Planted faults:\*\* 10 of 10 noticed$'
-pass "the example with real Lean and TLC: every rule holds, every planted fault is noticed"
+says example ', TLC [0-9.]+, everystate [0-9.]+; seed'
+pass "the example with real Lean, everystate and TLC: every rule holds, every planted fault is noticed"
+run "$skill/assets/example" 2 java-less --full --kind tla --kind runs
+says java-less '^- \*\*Not proved:\*\* `OUT-R1`, `OUT-R2`, `OUT-R3`, `OUT-R4` TLA\+: the final check needs Java'
+rm "$tmp/java-called" || fail "the stand-in for Java was not asked, so it proves nothing below"
+pass "the full run without Java: the final check is missing, and the report says so"
 
 # the two pieces of Lean on the page for Lean compile, and rest on nothing invented
 python3 - "$skill/references/lean.md" "$tmp" "$skill/assets/example/lean/Payout/Rule.lean" <<'PY'
@@ -230,7 +241,7 @@ damaged sorry lean/Payout/Proofs.lean "${proof/\%s/sorry}"
 damaged axiom lean/Payout/Proofs.lean "$(printf '%s' "${proof/\%s/exact trust_me}" | sed 's/"theorem pay_r5 : /"axiom trust_me : PAY_R5.Always\\n\\ntheorem pay_r5 : /')"
 damaged weaker lean/Payout/Proofs.lean 's.replace("theorem pay_r5 : PAY_R5.Always := by", "theorem pay_r5 : PAY_R5.Always ∨ True := by\n  right; trivial\n\ntheorem other : PAY_R5.Always := by")'
 damaged native lean/Payout/Proofs.lean 's.replace("theorem pay_r5_reached : PAY_R5.Reached := ⟨⟨0, 100, 100, 1⟩, by simp only [PAY_R5]; decide⟩", "theorem pay_r5_reached : PAY_R5.Reached := ⟨⟨0, 100, 100, 1⟩, by simp only [PAY_R5]; native_decide⟩")'
-# and what only TLC and the recorded runs can see: a worker without its token check
+# and what only the TLA+ model and the recorded runs can see: a worker without its token check
 damaged fence shop/outbox.py 's.replace("AND token = ?\"", "AND token >= ?\"")'
 for cheat in sorry axiom weaker native; do
   run "$tmp/bad/$cheat" 1 "$cheat" --root . --kind lean --kind cases &
@@ -243,7 +254,7 @@ says weaker 'not exactly'
 says native 'native_decide|ofReduceBool|trustCompiler|_native'
 pass "real Lean: sorry, a new axiom, a weaker theorem and native_decide are refused"
 says fence '^- \*\*Broken:\*\* `OUT-R4`: '
-pass "real TLC: a worker without its token check breaks OUT-R4"
+pass "real everystate: a worker without its token check breaks OUT-R4"
 # a bug nobody may fix now, in a calculation that has a model: code and model both forget the balance, Lean refutes the rule
 damaged known shop/payout.py 's.replace("min(asked, balance, limit)", "min(asked, limit)")'
 python3 - "$tmp/bad/known" <<'PY'
@@ -280,7 +291,7 @@ PY
 (
   cd "$tmp/bad/known"
   git init -q . && git add . && git -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false commit -qm x
-  python3 "$gate" save
+  PATH="$tmp/no-java:$PATH" python3 "$gate" save
 ) >"$tmp/known.save" 2>&1 || { cat "$tmp/known.save"; fail "save with a known bug in code and model"; }
 run "$tmp/bad/known" 0 known --base HEAD
 says known '^- \*\*Broken:\*\* `PAY-R1`: known, https://example\.test/issues/12$'
@@ -295,10 +306,22 @@ rm -rf "$tmp/bad"
 # the other languages, two at a time: each needs its own tool chain
 example() { # <language> <the command it needs>
   command -v "$2" >/dev/null || { echo "SKIP the $1 example: no $2"; return 0; }
+  if grep -q '"tla"' "$skill/assets/properties/$1/logic.json"; then
+    run "$skill/assets/properties/$1" 0 "$1-quick" --kind tla --kind runs
+  fi
   run "$skill/assets/properties/$1" 0 "$1" --full
   says "$1" '^- \*\*Planted faults:\*\* ([0-9]+) of \1 noticed$'
   pass "$1: $(sed -n 's/^- \*\*Planted faults:\*\* //p' "$tmp/$1"), $(sed -nE 's/.*exit 0, ([^;]*).*/\1/p' "$tmp/$1")"
 }
 (example go go; example polars uv) &
 (example rust cargo; example typescript npm) &
-for job in $(jobs -p); do wait "$job" || fail "an example (see above)"; done
+python3 "$root/tests/tla_checkers.py" --count 18 --seed 1 >"$tmp/checkers.txt" 2>&1 &
+checkers=$!
+for job in $(jobs -p); do
+  [ "$job" = "$checkers" ] || wait "$job" || fail "an example (see above)"
+done
+[ ! -e "$tmp/java-called" ] || { cat "$tmp/java-called"; fail "a normal run or save started Java"; }
+pass "no normal run and no save started Java"
+wait "$checkers" || { cat "$tmp/checkers.txt"; fail "the two TLA+ checkers"; }
+sed 's/^/     /' "$tmp/checkers.txt"
+pass "TLC finds the mistake in each rare form, and both checkers agree on the planted ones"
