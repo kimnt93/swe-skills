@@ -76,6 +76,7 @@ with the three cells of the brief's row in the [agent table](routing.md), and le
   `ORCA orchestration worker-start --help` says which): create the worktree first and give it with
   `--worktree path:<path>`.
 - **Orca cannot give the agent the row's model or effort:** report `BLOCKED`; never start it on something else.
+- Which harness CLIs this computer has: `python3 <this skill>/scripts/discover_agents.py`.
 - Start independent agents together, up to about 4.
 
 ## agent → bot: report

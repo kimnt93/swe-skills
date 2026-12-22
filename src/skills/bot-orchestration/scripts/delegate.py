@@ -6,7 +6,7 @@
     delegate.py --self-test
 
 It runs `orca orchestration worker-start` and nothing else. There is no option to pick a harness, a model or an
-effort: they come from the table (bot-orchestration/scripts/agent_table.py), and a missing table or row stops. The
+effort: they come from the table (agent_table.py beside this script), and a missing table or row stops. The
 row is --row or the brief's 'Row:' line; when the brief names both, or has a 'Run on:' line, they must agree with
 the table. A playbook's agent brief is linted first by `work.py delegate` (the github skill), which then calls this
 script. Exit 0 = started (or the dry run), 1 = stopped, 2 = usage, or a brief that cannot be read.
@@ -15,7 +15,6 @@ script. Exit 0 = started (or the dry run), 1 = stopped, 2 = usage, or a brief th
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -27,19 +26,8 @@ import sys
 import tempfile
 
 
-def sibling(skill: str, script: str):
-    """The module of a sibling skill's script, in the plugin layout and in a prefixed copy install."""
-    own = Path(__file__).resolve().parents[1]
-    path = own.parent / own.name.replace("delegate", skill) / "scripts" / f"{script}.py"
-    spec = importlib.util.spec_from_file_location(script, path)
-    if spec is None or not path.is_file():
-        raise SystemExit(f"STOP: {path} is missing: install the {skill} skill beside this one")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-TABLE = sibling("bot-orchestration", "agent_table")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_table as TABLE  # noqa: E402
 
 
 def orca_command(env: dict[str, str] | None = None, which=shutil.which) -> str:
