@@ -53,7 +53,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | `make skills` | list the skills |
 | `make <harness> REMOVE=1` | uninstall (only what this tool installed) |
 | `make cli` | link the `<name>-cli` command into `~/.local/bin` |
-| `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot and cli tests |
+| `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot, installer and cli tests |
 | `make docs` | write `docs/skills.md` and the `.github` copies of the issue and PR templates |
 | `make package` | `dist/<name>-<version>.zip` |
 | `make publish` | release `dist/<name>/` into a publish repo, commit and tag (`PUSH=1` pushes) |
