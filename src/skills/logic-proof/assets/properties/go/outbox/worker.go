@@ -5,9 +5,15 @@ import (
 	"fmt"
 )
 
-// WorkOnce handles one job; false when no job is free. After an error the job stays leased, and is sent again with the
-// same key when the lease runs out.
-func WorkOnce(ctx context.Context, store Store, sender Sender, clock Clock, lease int64) (bool, error) {
+// WorkOnce handles one job; false when no job is free. After an error the job stays leased, and is
+// sent again with the same key when the lease runs out.
+func WorkOnce(
+	ctx context.Context,
+	store Store,
+	sender Sender,
+	clock Clock,
+	lease int64,
+) (bool, error) {
 	job, found, err := store.Claim(ctx, clock(), lease)
 	if err != nil || !found {
 		return false, err

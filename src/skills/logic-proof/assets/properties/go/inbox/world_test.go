@@ -8,11 +8,12 @@ import (
 	"example.com/logic/internal/cases"
 )
 
-// topic holds message 1 twice: a producer that got no answer sends again, and the copy has an offset of its own.
+// topic holds message 1 twice: a producer that got no answer sends again, and the copy has an
+// offset of its own.
 var topic = []string{"1", "2", "1"}
 
-// world runs the real consumer behind ports that can fail: a store with transactions, and a broker that can give the
-// partition to another consumer at any call.
+// world runs the real consumer behind ports that can fail: a store with transactions, and a broker
+// that can give the partition to another consumer at any call.
 type world struct {
 	saved     map[string]bool  // the IDs under the unique key
 	applied   map[string][]int // message -> the consumers whose effect was saved
@@ -23,7 +24,12 @@ type world struct {
 }
 
 func newWorld(script ...cases.Moment) *world {
-	return &world{saved: map[string]bool{}, applied: map[string][]int{}, owner: 1, script: cases.Script{Left: script}}
+	return &world{
+		saved:   map[string]bool{},
+		applied: map[string][]int{},
+		owner:   1,
+		script:  cases.Script{Left: script},
+	}
 }
 
 func (w *world) log(event string, consumer int, values cases.Event) {
@@ -45,10 +51,13 @@ func (w *world) round() {
 	me := &ports{w, w.owner, topic[w.committed]}
 	offset := int64(w.committed + 1)
 	w.log("read", me.consumer, cases.Event{"offset": offset})
-	if !cases.Lives(func() error {
-		return inbox.Handle(context.Background(), me, me, inbox.Message{Offset: offset, ID: me.id, Amount: 1})
-	}) {
-		w.log("crash", me.consumer, cases.Event{}) // dead or gave up: the message is delivered again
+	message := inbox.Message{Offset: offset, ID: me.id, Amount: 1}
+	alive := cases.Lives(func() error {
+		return inbox.Handle(context.Background(), me, me, message)
+	})
+	if !alive {
+		// dead or gave up: the message is delivered again
+		w.log("crash", me.consumer, cases.Event{})
 	}
 }
 
