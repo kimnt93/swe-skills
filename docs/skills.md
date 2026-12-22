@@ -385,7 +385,7 @@ How every agent works with git and GitHub: branch from main, small Conventional 
   - `references/pull-requests.md`: Pull requests
   - `references/reviews-and-comments.md`: Reviews and comments
   - `references/submit-rules.md`: Submit rules
-- **Scripts:** `agent_identity.py`, `issue_gate.py`, `pr_lint.py`, `pr_loop.py`
+- **Scripts:** `agent_identity.py`, `calls.py`, `issue_gate.py`, `pr_lint.py`, `pr_loop.py`, `work.py`
 - **Assets:** `merge-rules.json`, `owner-acceptance.template.md`
 
 ### how

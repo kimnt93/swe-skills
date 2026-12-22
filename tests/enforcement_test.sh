@@ -96,6 +96,10 @@ done < <(grep -rl -- '--self-test' "$skills"/*/scripts/*.py | sort)
 [ "$count" -gt 0 ] || fail "no self-tests found"
 pass "self-tests: $count shipped scripts"
 
+# 3a. the work command (github/scripts/work.py): one case per reason to refuse, each showing that nothing was written
+python3 "$root/tests/work_command_test.py" >"$tmp/work.txt" 2>&1 || { cat "$tmp/work.txt"; fail "the work command"; }
+pass "$(tail -1 "$tmp/work.txt")"
+
 # 3b. shell scripts with a self-test
 bash "$skills/project/scripts/setup_repo.sh" --self-test >"$tmp/repo.txt" 2>&1 || { cat "$tmp/repo.txt"; fail "setup_repo.sh self-test"; }
 pass "setup_repo.sh: repo settings, branch protection, labels (fake gh)"
