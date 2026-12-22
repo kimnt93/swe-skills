@@ -209,15 +209,16 @@ checks = {
                           "**No secret value** appears anywhere", "to build use playbook-build, the default"],
     "playbook-review": ["one verdict comment", "Nothing else changes", "Never", "safe to run", "without** a round",
                         "security and outbound-data check", "`## Security` section"],
-    "playbook-ship": ["fix loop", "of 3.", "can-merge", "issue_gate.py pr", "--match-head-commit", "Stopped by reviewer", "checked by nobody else",
-                      "--required", "no checks reported", "against that plan", "security and outbound-data check",
+    "playbook-ship": ["fix loop", "of 3.", "can-merge", "issue_gate.py pr", "Stopped by reviewer", "checked by nobody else",
+                      "`REFUSED` means no merge, by hand or with `--admin` either", "against that plan", "security and outbound-data check",
                       "`can-merge` refuses a PASS without it"],
-    "playbook-build": ["reviewer", "Trust it", "can-merge", "--handover", "of 3.", "Stopped by reviewer", "--match-head-commit", "/orchestration",
+    "playbook-build": ["reviewer", "Trust it", "can-merge", "--handover", "of 3.", "Stopped by reviewer",
+                       "**A `REFUSED` line means do not merge**", "no merge by hand, no `--admin`", "ORCA skills get orchestration",
                        "checked by nobody else", "## 1. Issue", "## 2. Plan", "## 3. Code", "## 4. Ship", "**Do not stop at the acceptance.**",
                        "## Where does this run stand", "the tester for a `test` lane issue [only when the request asks for testing]",
                        "a `test` lane issue too", "devops for an `ops` lane issue", "close the card",
                        "**only orchestrates**", "Coding starts only after it", "**checks the plan against the card**",
-                       "**A departure from the plan is a finding**", "issue_gate.py pr", "--required", "no checks reported",
+                       "**A departure from the plan is a finding**",
                        "a `risk:money-path` PR is never auto-merged", "security and outbound-data check",
                        "**names the destination and the data** before it is built"],
     "playbook-refactor-plan": ["Planning only: no code, no branch, no PR, no merge.", "**it just posts**", "Add no analysis of your own",
@@ -237,17 +238,17 @@ checks = {
                       "use [playbook-build](../playbook-build/SKILL.md)",
                       "**starts no other agent, subagent or bot and hands nothing over:**", "A bot does not run this playbook",
                       "**The check before each merge is a self-check, not an independent review.**", "**Post no reviewer verdict:**",
+                      "A green command is not a review.", "**What it cannot know, and you hold:**",
                       "[the asking rule](../principles/references/never-block-on-the-human.md)",
                       "issue_gate.py issue <n>", "Never write the owner's acceptance.", "which means nobody else has read it",
                       "**No unasked data:**", "**No `Pipeline:` line:**", "in dependency order", "**Its own worktree and branch,**",
-                      "**One PR.**", "All of this holds for **one head SHA**", "agent_identity.py check --author",
+                      "**One PR.**", "All of this holds for **one head SHA**", "It refuses a PR whose text or any commit is not yours",
                       "A PR somebody else wrote or judged is never merged here", "exits 0 on the committed head",
                       "[security-review](../security-review/SKILL.md)", "**no proven finding**",
                       "**no outbound data the accepted issue does not ask for**", "issue_gate.py asked", "scanned nothing (exit 2): no merge",
-                      "`merge rules: allowed`; required checks green; not behind `main`, no conflict", "--required", "no checks reported",
-                      "--rebase --match-head-commit <checked sha>", "Never `--admin`", "A rebase that conflicts is aborted and blocks the issue",
-                      "**`pr_loop.py can-merge` has no form for a self-merge, and this playbook changes no gate.**",
-                      "**no script refuses a solo merge**", "**The merge command's exit is not proof.**", "can-remove",
+                      "red required check, behind `main` or in conflict, or at any head but `<checked sha>`",
+                      "never by hand, never `--admin`, never with a verdict you posted", "A rebase that conflicts is aborted and blocks the issue",
+                      "a money path without the label", "The merge counts only when the command printed `ok merged`", "can-remove",
                       "**Money path:**", "**stop with the PR open**", "**The issue stays open, and the PR and its branch stay;**",
                       "**Issues that depend on it wait. Independent issues go on.**", "## 6. One report",
                       "**every merge rests on the author's self-check, with no independent review**"],
@@ -255,7 +256,7 @@ checks = {
     "playbook-design": ["**One design per request.**", "**The designer never calls a real API and never merges**",
                         "**The look is the owner's call;**", "**Feedback goes on the card,**",
                         "**The design is frozen at that head:**", "**It does not judge the look and fixes nothing.**",
-                        "--match-head-commit <accepted sha>", "`playbook-build`", "Make variants for the owner to choose from.",
+                        "it must be <accepted sha>", "**Another head than the accepted one: do not merge**", "`playbook-build`", "Make variants for the owner to choose from.",
                         "Merge a head the owner did not accept", "to build a UI whose design is settled use playbook-build, the default"],
     "design-handoff": ["**Mock data only.**", "**Never merge.**", "never pushes to or", "**Rounds are commits.**",
                        "`scripts/design_check.py`", "`scripts/browse_states.py`"],
@@ -281,10 +282,10 @@ checks = {
     "bot-orchestration": ["**The tester gets work only when a request asks for testing by name**",
                           "No pipeline creates a test package or sends one to the tester by default.",
                           "functional tests are never moved to the tester", "A `test` lane issue nobody asked the tester for is the developer's."],
-    "playbook-plan": ["architect", "plan comment", "CTO", "send it back", "**Stop here.**", "/orchestration", "playbook-build"],
-    "playbook-quick": ["**No architect**", "**no check**", "CTO/CEO merges", "send it back", "--match-head-commit", "/orchestration", "can-remove",
-                       "**Only when the request names `playbook-quick`.**", "can-merge --pr <n> --repo <owner>/<repo> --unreviewed --head <reported sha>",
-                       "issue_gate.py pr", "do not switch silently", "the same developer", "--required", "no checks reported",
+    "playbook-plan": ["architect", "plan comment", "CTO", "send it back", "**Stop here.**", "ORCA skills get orchestration", "playbook-build"],
+    "playbook-quick": ["**No architect**", "**no check**", "CTO/CEO merges", "send it back", "ORCA skills get orchestration", "can-remove",
+                       "**Only when the request names `playbook-quick`.**", "A `REFUSED` line is never overridden, by hand or with `--admin`.",
+                       "do not switch silently", "the same developer", "a red required check, a branch behind `main` or in conflict, and any other head",
                        "Do not read the diff or run the PR's commands", "Stopped by CTO", "`risk:money-path` | never auto-merged",
                        "Run the issue's `Done when` on the committed head **before opening the PR**",
                        "Returned by CTO (<name>). PR #<n> at <head sha>. Return <k> of 3.", "It refuses a fourth return",
@@ -419,20 +420,19 @@ for doc in sorted((root / "src/skills/playbook-quick").rglob("*.md")):
     for word in re.findall(r"(\w+) \S+ of 3\.", doc.read_text(encoding="utf-8")):
         if word != "Return":
             bad.append(f"{doc.relative_to(root)}: '{word} ... of 3.': quick has no review rounds, only returns")
-# solo posts no verdict, and since can-merge has no form for its merge, none of its pages tells the agent to run it
+# solo posts no verdict, and its merge is the one command: can-merge by hand would leave the other gates out
 for doc in sorted((root / "src/skills/playbook-solo").rglob("*.md")):
     body = doc.read_text(encoding="utf-8")
     if re.search(r"(?m)^\s*Verdict: (PASS|FAIL)", body):
         bad.append(f"{doc.relative_to(root)}: solo posts no reviewer verdict")
     if re.search(r"(?m)^\s*python3 .*pr_loop\.py can-merge", body):
-        bad.append(f"{doc.relative_to(root)}: solo documents a can-merge command, which cannot allow a self-merge")
+        bad.append(f"{doc.relative_to(root)}: solo documents a can-merge command; `merge --self` runs every gate")
 # the self-check before a solo merge is written as commands: none may drop out
 solo = (root / "src/skills/playbook-solo/SKILL.md").read_text(encoding="utf-8")
 solo_commands = [x.strip() for b in re.findall(r"^```bash\n(.*?)^```", solo, re.M | re.S) for x in b.splitlines()]
-for needle in ("pr_loop.py state --pr", "--comments", "agent_identity.py check",
-               "security_scan.py --base origin/main --head <checked sha>", "issue_gate.py asked <issue>", "issue_gate.py pr <n>",
-               "gh pr checks <n> --repo <owner>/<repo> --required", "git merge-base --is-ancestor origin/main <checked sha>",
-               "mergeStateStatus", "--rebase --match-head-commit <checked sha>", "--json state,mergeCommit",
+for needle in ("pr_loop.py state --pr", "--comments", "--json labels,closingIssuesReferences",
+               "security_scan.py --base origin/main --head <checked sha>", "issue_gate.py asked <issue>",
+               "@PLUGIN@-work merge <n> --repo <owner>/<repo> --self --head <checked sha>",
                "pr_loop.py can-remove --worktree", "ORCA worktree rm"):
     if not any(needle in x for x in solo_commands):
         bad.append(f"playbook-solo: no command {needle!r}")
@@ -529,7 +529,7 @@ reported = re.search(r"\bat ([0-9a-f]{40})\b", text("return-report.md")).group(1
 if not text("merge.md").startswith(f"Merged by CTO (example) at {reported} after checks."):
     bad.append("playbook-quick merge.md: merges a head other than the one the developer reported")
 quick_example = " ".join((skills / "playbook-quick/references/example.md").read_text(encoding="utf-8").replace("\\\n", " ").split())
-for needle in (f"--unreviewed --head {reported}", f"--match-head-commit {reported}"):
+for needle in (f"@PLUGIN@-work merge 54 --unreviewed --head {reported}",):
     if needle not in quick_example:
         bad.append(f"playbook-quick example: missing {needle!r}")
 branch, title = "ord-02/local-order-times", "fix(ord-02): show local order times"
@@ -807,9 +807,9 @@ bad += [f"playbook-design merge.md: {x}" for x in L.lint_comment("merge", dtext(
 accepted = re.search(r"head ([0-9a-f]{40})", dtext("acceptance.md"))
 if not accepted or not dtext("merge.md").startswith(f"Merged by CEO (example) at {accepted[1]} after PASS."):
     bad.append("playbook-design merge.md: merges a head other than the one the owner accepted, or without a PASS")
-if not accepted or accepted[1] not in dtext("pr.md") or f"--match-head-commit {accepted[1]}" not in \
+if not accepted or accepted[1] not in dtext("pr.md") or accepted[1] not in \
         (skills / "playbook-design/references/example.md").read_text(encoding="utf-8"):
-    bad.append("playbook-design example: the PR, the acceptance and the merge command name different heads")
+    bad.append("playbook-design example: the PR, the acceptance and the merge name different heads")
 if G.decisions([{"body": dtext("acceptance.md"), "authorAssociation": "OWNER", "author": {"login": "rev"}, "at": "0"}], 13, can_push):
     bad.append("playbook-design acceptance.md: pr_loop reads it as a judgment on the PR; only the reviewer's PASS grants a merge")
 if not dtext("card.md").startswith("Lane: design"):
@@ -854,8 +854,8 @@ for name in ("playbook-quick", "playbook-build", "playbook-ship", "playbook-refa
 # an agent is started from an agent brief, never from a bot's handoff
 for doc in sorted([*skills.glob("playbook*/**/*.md"), *(skills / "bot-orchestration").rglob("*.md")]):
     for line in doc.read_text(encoding="utf-8").replace("\\\n", " ").splitlines():
-        for spec in re.findall(r"(?:worker-start|task-create)\b.*?--spec-file (\S+?\.md)", line):
-            if "agent-brief" not in spec and spec != "accept.md":
+        for spec in re.findall(r"(?:(?:worker-start|task-create)\b.*?--spec-file|-work delegate\b.*?--brief) (\S+?\.md)", line):
+            if "agent-brief" not in spec:
                 bad.append(f"{doc.relative_to(skills)}: starts an agent from {spec}; use an agent brief")
 # a bot delegates with a handoff and reports with a status; a question hands over no job
 for doc in sorted(skills.glob("playbook*/**/*.md")):
@@ -904,7 +904,7 @@ for doc in sorted([*skills.rglob("*.md"), root / "README.md", *(root / "docs").r
         sends += 1
         if why:
             bad.append(f"{doc.relative_to(root)}: {why}")
-if sends < 25:
+if sends < 15:
     bad.append(f"the child chat check found only {sends} documented sends to a bot: it no longer sees them")
 rules = {
     "bot-orchestration/SKILL.md": [
@@ -949,7 +949,6 @@ for doc in sorted([*skills.rglob("*.md"), root / "README.md", *(root / "docs").r
             bad.append(f"{doc.relative_to(root)}:{number}: the owner's acceptance is --body \"Accepted by owner.\"")
 # choosing a pipeline: build is the default, quick only when named, and nothing routes quick by the size of the work
 router = (skills / "router/SKILL.md").read_text(encoding="utf-8")
-manager = (skills / "manager/SKILL.md").read_text(encoding="utf-8")
 for needle in ("## Pipelines: exactly ten", "| `playbook-design` | a design is asked for, or screens whose look is not settled |",
                "`design` when a design is asked for", "| `playbook-solo` | **only when the request names it**", "nor `playbook-solo`",
                "**no independent review**", "So no bot runs `playbook-solo`",
@@ -957,16 +956,11 @@ for needle in ("## Pipelines: exactly ten", "| `playbook-design` | a design is a
                "| `playbook-security` | a security audit of a PR or a repository is asked for |",
                "no code changed, no verdict, nothing merged", "**Every pull request that is reviewed gets a security check too**", "| `playbook-test` | test software as its user does |", "no code fixed, nothing merged", "| `playbook-refactor-plan` | a refactoring plan is asked for |", "| `playbook-build` | **the default**", "Nobody picks `playbook-quick` by itself", "**no check**",
                "**The weight is on the plan.**", "Every one that builds ends with the merge",
-               "do not switch silently", "A request that names a playbook follows it"):
+               "do not switch silently", "A request that names a playbook follows it", "is answered read-only",
+               "which it neither runs nor delegates", "**No done-predicate, no run.**", "**The CTO/CEO only orchestrates:**"):
     if needle not in " ".join(router.split()):
         bad.append(f"router: missing {needle!r}")
-for needle in ("Names solo (never picked otherwise) | `playbook-solo`", "quick and solo only when named",
-               "Design this: screens, a flow, a design system | `playbook-design`",
-               "A refactoring plan is asked for | `playbook-refactor-plan`", "Audit this for security or leaks | `playbook-security`", "Test this app, API or tool | `playbook-test`", "(**the default**) | `playbook-build`", "Names quick (never picked otherwise)", "do not switch silently", "**no check**",
-               "reviewer checks it against the plan"):
-    if needle not in " ".join(manager.split()):
-        bad.append(f"manager: missing {needle!r}")
-routing = [skills / "router/SKILL.md", skills / "manager/SKILL.md", root / "README.md", *sorted((root / "docs").rglob("*.md")),
+routing = [skills / "router/SKILL.md", root / "README.md", *sorted((root / "docs").rglob("*.md")),
            *[skills / n / "SKILL.md" for n in ("playbook-build", "playbook-plan", "playbook-refactor-plan", "playbook-review", "playbook-ship",
                                                "playbook-test", "playbook-security", "playbook-solo", "playbook-design")]]
 for doc in routing:
@@ -997,24 +991,43 @@ for doc in sorted(skills.rglob("*.md")):
     for line in doc.read_text(encoding="utf-8").replace("\\\n", " ").splitlines():
         if re.match(r"\s*gh pr merge\b", line) and ("--rebase" not in line or re.search(r"--(squash|merge)\b", line)):
             bad.append(f"{doc.relative_to(skills)}: merge with --rebase so commits keep the agent's name: {line.strip()}")
-# every page that documents the merge command also runs the merge rules first
+# a merge is the one command that runs every gate, in the form its playbook allows: plain needs a reviewer's PASS, quick
+# gives the reported head, solo the head it checked. Nobody merges by hand, and nothing switches a gate off
+WORK = {"start": {"--slug"}, "submit": {"--title", "--body-file", "--allow", "--also-author"},
+        "merge": {"--unreviewed", "--self", "--head"},
+        "delegate": {"--brief", "--worktree", "--repo-selector", "--worktree-name"}}
+def work_problems(page, text):
+    found = []
+    for line in re.sub(r"\\\n\s*", " ", text).splitlines():
+        if re.match(r"\s*gh pr merge\b", line):
+            found.append("merges by hand: the merge is `@PLUGIN@-work merge`, which runs every gate")
+        for command, rest in re.findall(r"@PLUGIN@-work ([a-z-]+)([^`#]*)", line):
+            options = set(re.findall(r"(?<!\S)--[a-z-]+", rest))
+            if command not in WORK:
+                found.append(f"`@PLUGIN@-work {command}` does not exist")
+            elif options - WORK[command] - {"--repo", "--name", "--dry-run"}:
+                found.append(f"`@PLUGIN@-work {command}` has no {sorted(options - WORK[command] - {'--repo', '--name', '--dry-run'})}")
+            elif command == "merge":
+                form = " ".join(x for x in ("--unreviewed", "--self", "--head") if x in options)
+                wanted = {"playbook-quick": "--unreviewed --head", "playbook-solo": "--self --head"}.get(page, "")
+                if form != wanted and not (form == "" and rest.strip() == ""):
+                    found.append(f"merges with {form or 'the plain form'!r}; {page} merges with {wanted or 'the plain form'!r}")
+    return found
+for page, planted in (("playbook-build", "gh pr merge 5 --rebase"), ("playbook-build", "@PLUGIN@-work merge 5 --unreviewed --head <sha>"),
+                      ("playbook-ship", "@PLUGIN@-work merge <pr> --self --head <sha>"), ("playbook-quick", "@PLUGIN@-work merge <pr>"),
+                      ("playbook-quick", "@PLUGIN@-work merge <pr> --unreviewed"), ("playbook-solo", "@PLUGIN@-work merge <pr> \\\n  --unreviewed --head <sha>"),
+                      ("developer", "@PLUGIN@-work land <pr>"), ("developer", "@PLUGIN@-work submit <issue> --force")):
+    if not work_problems(page, planted):
+        bad.append(f"the check of the work command accepts {planted!r} in {page}")
+merges = {}
 for doc in sorted(skills.rglob("*.md")):
-    text_of = doc.read_text(encoding="utf-8")
-    if re.search(r"^\s*gh pr merge\b", text_of, re.M) and "issue_gate.py pr" not in text_of:
-        bad.append(f"{doc.relative_to(skills)}: documents 'gh pr merge' without 'issue_gate.py pr' (the merge rules)")
-    if re.search(r"^\s*gh pr merge\b", text_of, re.M) and "can-merge" not in text_of:
-        bad.append(f"{doc.relative_to(skills)}: documents 'gh pr merge' without 'pr_loop.py can-merge' (the judgment on this head)")
-    # every merge runs the required checks, and says that 'no checks reported' is no checks, not a failure
-    if re.search(r"^\s*gh pr merge\b", text_of, re.M) and not re.search(r"^\s*gh pr checks .*--required", text_of, re.M):
-        bad.append(f"{doc.relative_to(skills)}: documents 'gh pr merge' without 'gh pr checks <n> --required'")
-    if re.search(r"^\s*gh pr merge\b", text_of, re.M) and "no checks reported" not in text_of:
-        bad.append(f"{doc.relative_to(skills)}: documents 'gh pr merge' without saying 'no checks reported' means no checks")
-    # only quick merges a head nobody judged, and quick never merges without the unreviewed form on the reported head
-    in_quick = doc.is_relative_to(skills / "playbook-quick")
-    if "--unreviewed" in text_of and not in_quick:
-        bad.append(f"{doc.relative_to(skills)}: uses can-merge --unreviewed; only playbook-quick merges a head nobody judged")
-    if in_quick and re.search(r"^\s*gh pr merge\b", text_of, re.M) and not re.search(r"can-merge .*--unreviewed --head", text_of.replace("\\\n", " ")):
-        bad.append(f"{doc.relative_to(skills)}: quick merges without 'can-merge ... --unreviewed --head <reported sha>'")
+    page, text_of = doc.relative_to(skills).parts[0], doc.read_text(encoding="utf-8")
+    bad += [f"{doc.relative_to(skills)}: {x}" for x in work_problems(page, text_of)]
+    merges[page] = merges.get(page, 0) + len(re.findall(r"^@PLUGIN@-work merge ", text_of, re.M))
+    if "--unreviewed" in text_of and page != "playbook-quick":
+        bad.append(f"{doc.relative_to(skills)}: uses the unreviewed merge; only playbook-quick merges a head nobody judged")
+if {x for x in merges if merges[x]} != {"playbook-build", "playbook-quick", "playbook-solo", "playbook-ship", "playbook-design"}:
+    bad.append(f"the merge command belongs to the five playbooks that merge, found it in {sorted(x for x in merges if merges[x])}")
 for kind in ("reply", "decision", "status"):
     if "only by the repository owner" not in " ".join(L.lint_comment(kind, "Accepted by owner.\n\nCreated: Bot (CTO)\n")):
         bad.append(f"package_lint lets an agent write the owner's acceptance as a {kind} comment")
@@ -1031,11 +1044,6 @@ run = subprocess.run([sys.executable, str(skills / "playbook-refactor-plan/scrip
                       str(skills / "playbook-refactor-plan/assets/example/bundle"), "--offline"], capture_output=True, text=True)
 if run.returncode:
     bad.append(f"playbook-refactor-plan example bundle: {run.stderr.strip() or run.stdout.strip()}")
-plan = skills / "playbook-plan"
-commands = (plan / "references/orchestration.md").read_text(encoding="utf-8").replace("\\\n", " ")
-for line in commands.splitlines():
-    if "orchestration gate-create --" in line and ("--question" not in line or re.search(r"--(run|reason)\b", line)):
-        bad.append(f"gate-create takes --task and --question, not --run or --reason: {line.strip()}")
 if bad:
     raise SystemExit("; ".join(bad))
 PY
@@ -1051,10 +1059,11 @@ import agent_table as T
 template = T.parse((skills / "bot-orchestration/assets/agent-table.template.md").read_text(encoding="utf-8"))
 if tuple(template) != T.ROWS or any(x != ["<harness>", "<model>", "<effort>"] for x in template.values()):
     bad.append("the shipped agent table must have the four rows, all unfilled (no harness, model or effort)")
-starts = 0
+starts = delegated = 0
 for doc in sorted(skills.rglob("*.md")):
     text = doc.read_text(encoding="utf-8")
     for line in text.replace("\\\n", " ").splitlines():
+        delegated += bool(re.search(r"@PLUGIN@-work delegate --brief", line))
         if "worker-start" in line and "--agent " in line:
             starts += 1
             if not re.search(r"--agent <harness> --model <model> --effort <effort>(\s|`|$)", line):
@@ -1062,8 +1071,8 @@ for doc in sorted(skills.rglob("*.md")):
     old = re.search(r"\b(developer|reviewer)-(junior|senior)\b|\b(light|standard|strong)-tier\b|^Tier: (light|strong)|\btier table\b|config\.yaml", text, re.M)
     if old:
         bad.append(f"{doc.relative_to(skills)}: '{old.group(0)}' sets agents outside the agent table")
-if starts < 8:
-    bad.append(f"expected the playbooks' documented worker-start lines, found {starts}")
+if delegated < 6 or not starts:
+    bad.append(f"expected the pages that start an agent on its row, found {delegated} with the work command, {starts} worker-start")
 for doc in sorted(skills.glob("*/assets/example/*.md")):
     text = doc.read_text(encoding="utf-8")
     if re.search(r"^Row: ", text, re.M) and not re.search(r"^Run on: harness example-harness, model example-[a-z-]*model, ", text, re.M):
@@ -1147,7 +1156,7 @@ if bad:
 PY
 pass "the stack as written: only Orca starts agents, no model named, real commands, docs links resolve, three layers described"
 rule=principles/references/never-block-on-the-human.md
-for skill in router architect planner intake manager delegate bot-orchestration developer reviewer src/skills/playbook-*; do
+for skill in router architect delegate bot-orchestration developer reviewer write-issue src/skills/playbook-*; do
   skill=${skill##*/}
   grep -qF "](../$rule)" "src/skills/$skill/SKILL.md" || fail "$skill does not link the rule for asking ($rule)"
 done
@@ -1162,12 +1171,13 @@ python3 - "$skills" <<'PY' || fail "process texts"
 import re, sys
 from pathlib import Path
 skills = Path(sys.argv[1]); bad = []
-names = """router bot-orchestration manager planner intake integrator ci-fixer developer reviewer verifier documenter docs-sync
-           project delegate orca-cli write-issue write-comment work-package github changelog build-slot web-testing api-cli-testing
-           mobile-testing mobile-build mobile-code ui-design mock-data design-handoff""".split()
+names = """router bot-orchestration developer reviewer verifier docs-sync project delegate write-issue write-comment
+           work-package github changelog build-slot web-testing api-cli-testing mobile-testing mobile-build mobile-code
+           ui-design mock-data design-handoff""".split()
 names += sorted(p.name for p in skills.glob("playbook-*"))
-folder = ("In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the "
-          "folder `github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.")
+# a page that shows a script by its path says which folder that is, also where the installed folders carry a prefix; a page
+# that shows the work command says how to run it where it is not on PATH
+folder = re.compile(r"is the folder `([a-z-]+)` beside (?:this one|it),? or `<prefix>-\1` in an install whose folders carry a prefix")
 rules = [  # what a line may not say, why, a line that must be refused
     (r"\b(CARD|NODE|REVIEW) (DONE|BLOCKED)\b|workflow (node|card)|waits_for",
      "belongs to a workflow engine that is gone: report in the agent report format", "NODE DONE <n> card(s) planned"),
@@ -1191,13 +1201,31 @@ for pattern, why, planted in rules:
     if why not in problems(planted):
         bad.append(f"the check misses {planted!r}")
 def lacks_folder(skill_md, pages):
-    return bool(re.search(r"<(this|[a-z-]+) skill>", pages)) and folder not in " ".join(skill_md.split())
-if not lacks_folder("# Skill", "python3 <github skill>/scripts/pr_lint.py") or lacks_folder(folder, "<github skill>/x"):
-    bad.append("the check of the sentence about <name skill> folders does not work")
+    shown = set(re.findall(r"<([a-z-]+) skill>/", pages)) - {"this"}
+    return bool(shown) and not folder.search(" ".join(skill_md.split()))
+def lacks_fallback(skill_md, pages):
+    return bool(re.search(r"^@PLUGIN@-work ", pages, re.M)) and "`@PLUGIN@-work` not found?" not in skill_md
+said = "`<github skill>` is the folder `github` beside this one, or `<prefix>-github` in an install whose folders carry a prefix."
+if not lacks_folder("# Skill", "python3 <github skill>/scripts/pr_lint.py") or lacks_folder(said, "<github skill>/x") \
+        or not lacks_fallback("# Skill", "@PLUGIN@-work merge <pr>") or lacks_fallback("`@PLUGIN@-work` not found?", "@PLUGIN@-work merge <pr>"):
+    bad.append("the check of the sentences about <name skill> folders and the work command does not work")
+# a skill that was merged into another is named nowhere any more, and its folder is gone (`ORCA skills get orca-cli` is Orca's)
+gone = "manager planner intake integrator ci-fixer documenter orca-cli".split()
+named = re.compile(r"`(?:@PLUGIN@:)?(?:%s)`|<(?:%s) skill>|/(?:%s)/(?:SKILL\.md|scripts|references)" % (("|".join(gone),) * 3))
+if not all(named.search(x) for x in ("the `ci-fixer` skill", "python3 <planner skill>/x.py", "[x](../integrator/SKILL.md)")):
+    bad.append("the check of removed skills does not work")
+bad += [f"src/skills/{x}: removed, still there" for x in gone if (skills / x).exists()]
+root = skills.parents[1]
+for doc in sorted([*(root / "src").rglob("*"), *(root / "docs").rglob("*.md"), *(root / "cli").rglob("*"), root / "README.md", root / "AGENTS.md", root / "STACK.md"]):
+    if doc.is_file() and doc.suffix in ("", ".md", ".py", ".sh", ".json"):
+        hits = sorted({x.group(0) for x in named.finditer(doc.read_text(encoding="utf-8", errors="ignore"))})
+        bad += [f"{doc.relative_to(root)}: names {x}, a skill that is gone" for x in hits]
 for name in names:
     pages = {p: p.read_text(encoding="utf-8") for p in sorted((skills / name).rglob("*.md"))}
     if lacks_folder(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
         bad.append(f"{name}: uses a <name skill> folder but SKILL.md does not say which folder it is")
+    if lacks_fallback(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
+        bad.append(f"{name}: shows the work command but SKILL.md does not say what to run where it is not found")
     if re.search(r"<[a-z-]+ skill's folder>|\.\./[a-z-]+/scripts/", "\n".join(pages.values())):
         bad.append(f"{name}: reaches a script by a path that breaks when the folders carry a prefix: use <name skill>/scripts/")
     for page, text in pages.items():
@@ -1215,7 +1243,7 @@ if bad:
 PY
 pass "process texts: no old workflow engine, signed rebases, no re-run CI, no picked model, catalog labels, real Orca commands"
 rule=principles/references/business-rules.md
-for skill in manager reviewer deployment-setup playbook-build playbook-quick playbook-ship playbook-solo playbook-design; do
+for skill in router reviewer deployment-setup playbook-build playbook-quick playbook-ship playbook-solo playbook-design; do
   grep -qF "](../$rule)" "src/skills/$skill/SKILL.md" || fail "$skill does not link the rule for business rules ($rule)"
 done
 for page in never-block-on-the-human money-path; do
