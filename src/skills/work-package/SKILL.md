@@ -1,6 +1,6 @@
 ---
 name: work-package
-description: "Submit one delegable work package the same way every time: a package issue (written with write-issue), a branch `<id>/<slug>`, commits and a PR titled `<type>(<id>): <subject>` with the one PR template, and the one linter for issues, comments, branches, commits and PRs with its label catalog. Use when an agent picks up a card, opens a PR, names a branch or a commit, or when an issue, comment or PR is rejected for its format."
+description: "Name the branch and commits and write the PR text of a package issue (ID such as API-03), or fix an issue, comment, branch, commit or PR the linter refused: the one format. To open the PR use developer."
 metadata:
   group: process
   summary: "Package branch, commits and PR text, and the one linter and label catalog"
@@ -24,8 +24,7 @@ package issue "API-03: title" ─► branch api-03/<slug> ─► commits "feat(a
 | branch, commits, PR title and body, the evidence block | [pull-request](references/pull-request.md) |
 | copy-ready PR body; the machine catalog | [PR template](assets/pr.template.md), [catalog.json](assets/catalog.json) |
 
-In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
-`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+In commands, `<this skill>` is the folder of this `SKILL.md`.
 
 ## Rules that always apply
 
@@ -62,5 +61,5 @@ python3 $L --self-test
 With `AGENT_NAME` set, a body signed by any other name fails.
 
 Exit 0 = clean, 1 = findings (one per line), 2 = usage. Standard library only. Run `issue` before `gh issue create`, `branch`
-and `commit` as you go, and `pr` before `gh pr create`. When a repository also runs the `github` skill's `pr_lint.py`, a
-package branch (`<id>/<slug>`) is accepted by it.
+and `commit` as you go. For a pull request, `@PLUGIN@-work submit` runs the whole lint, with the files the issue owns
+([developer](../developer/SKILL.md#from-the-issue-to-the-pr)).
