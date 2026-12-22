@@ -79,8 +79,9 @@ describe("OrderList", () => {
     show({ orders: largeOrders() });
     await advance(400);
     expect(screen.getByText("Showing 50 of 2,000 orders")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show 50 more orders" }));
-    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+    // By text: a role with a name computes the name and styles of all 50 rows, 1 s each time on a busy machine.
+    fireEvent.click(screen.getByText("Show 50 more orders", { selector: "button" }));
+    expect(screen.getByText("Loading…", { selector: "button" })).toBeDisabled();
     await advance(400);
     expect(screen.getByText("Showing 100 of 2,000 orders")).toBeInTheDocument();
   });
