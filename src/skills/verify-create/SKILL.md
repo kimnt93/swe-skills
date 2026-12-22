@@ -1,15 +1,22 @@
 ---
 name: verify-create
-description: "Give a project a scripted way to prove behaviour like a user would: a `make verify` lever and a project-local verify skill with a feature map, for Go/Fiber APIs, Python ML or data services, Rust services, and Next.js or Vite + React frontends. Use when a repo has no scripted proof, or before running agents on it unattended."
+description: "Prove that a whole project works: give a repo without checks its `make verify` and a skill that drives the app like a user, bring these up to date after features changed, or run the nightly sweep of main that files regressions."
 metadata:
   group: process
-  summary: "Give a project make verify and a verify skill that drives it like a user"
+  summary: "make verify and a skill that drives the app like a user: write them, keep them true, sweep main"
 ---
 
-# Verify create
+# Verify a project
 
-A project needs one command that proves it works, and a skill that tells the next agent how to
-drive it like a user. Build both, and prove them once end to end.
+A project needs one command that proves it works, and a skill that tells the next agent how to drive it like a user.
+
+| The job | Do |
+|---|---|
+| the repository has no `make verify` or no verify skill | the steps below |
+| features changed, or a run fails and looks like drift | [keep it true](references/keep-true.md) |
+| the scheduled check of `main`, or after a burst of merges | [sweep](references/sweep.md): finds and files, fixes nothing |
+
+Build both parts, and prove them once end to end.
 
 ## 1. Answer from the repo
 
@@ -62,7 +69,3 @@ user-facing feature (top 3–5), shaped like [feature-map](references/feature-ma
 Follow the generated skill once end to end: launch, doctor, drive one feature, capture evidence,
 clean up, and confirm the evidence still exists. Then seed one bug and confirm `make verify` fails.
 A verify skill that never ran is a draft.
-
-## 5. Keep it honest
-
-Run the **verify-maintain** skill after features change.

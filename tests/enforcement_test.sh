@@ -1195,7 +1195,7 @@ python3 - "$skills" <<'PY' || fail "process texts"
 import re, sys
 from pathlib import Path
 skills = Path(sys.argv[1]); bad = []
-names = """router bot-orchestration developer reviewer verifier docs-sync project write-issue write-comment
+names = """router bot-orchestration developer reviewer docs-sync project write-issue write-comment
            work-package github changelog build-slot web-testing api-cli-testing mobile-testing mobile-build mobile-code
            ui-design mock-data design-handoff""".split()
 names += sorted(p.name for p in skills.glob("playbook-*"))
