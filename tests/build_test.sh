@@ -38,6 +38,7 @@ pass "build: default 'swe', and PLUGIN_NAME=qa PLUGIN_DOMAIN=acme.test, both val
 grep -q 'qa' dist/qa/agents/adversary.md || fail "adversary not rendered"
 [ -f dist/qa/LICENSE ] && grep -q '/qa <task>' dist/qa/README.md || fail "LICENSE or README"
 [ -f dist/qa/CHANGELOG.md ] || fail "CHANGELOG in the plugin"
+[ ! -e dist/qa/install.sh ] && [ ! -e install.sh ] || fail "install.sh is back: INSTALL.md and scripts/install.py do its job"
 pass "agents: shipped without a model; LICENSE, README, CHANGELOG shipped, no config.json"
 
 # 1c. the owner's rule: no org name and no vq anywhere in the source, docs or build (a lockfile's hashes are random text)
@@ -52,6 +53,7 @@ pass "docs: skills.md matches the skills"
 # 2. bad names are refused
 PLUGIN_NAME=Bad_Name python3 scripts/build.py >/dev/null 2>&1 && fail "accepted Bad_Name"
 PLUGIN_NAME=go-code python3 scripts/build.py >/dev/null 2>&1 && fail "accepted a name that collides with a skill"
+[ -z "$(find dist -maxdepth 1 -name '.*-build-*')" ] || fail "a build left its temporary folder"
 pass "build: invalid and colliding names refused"
 
 # 3. copy install (Hermes / OpenCode style): router unprefixed, others prefixed, every link resolves, uninstall is clean
