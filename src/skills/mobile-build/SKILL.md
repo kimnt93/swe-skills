@@ -1,6 +1,6 @@
 ---
 name: mobile-build
-description: "Build an Android or iOS app from a checkout and run it on a virtual device, headless, each run on a device of its own: Android on this machine (find the SDK, make and boot an emulator and wait for real boot, Gradle build including Expo and React Native, install, launch, screenshot, logs, stop and delete it), iOS on a Mac reached over SSH (the Mac is one SSH host alias set outside every repository; check it, send only what git tracks, install dependencies, build for a simulator with no signing, install, launch, screenshot, logs, copy results back, delete the simulator). Scripts with self-tests do the fragile parts. Real devices, signing, store uploads and keychain unlocking are out of scope. Use when asked to build, run, install or look at a mobile app, or before testing one. For the tests themselves use mobile-testing; for servers use devops."
+description: "Build an Android or iOS app from a checkout and run it on a virtual device, headless, each run on a device of its own: Android on this machine (find the SDK, make and boot an emulator and wait for real boot, Gradle build including Expo and React Native, install, launch, screenshot, logs, stop and delete it), iOS on a Mac reached over SSH (the Mac is one SSH host alias set outside every repository; check it, send only what git tracks, install dependencies, build for a simulator with no account or certificate, install, launch, screenshot, logs, copy results back, delete the simulator). Scripts with self-tests do the fragile parts. Real devices, signing, store uploads and keychain unlocking are out of scope. Use when asked to build, run, install or look at a mobile app, or before testing one. For the tests themselves use mobile-testing."
 metadata:
   group: process
   summary: "Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH)"
@@ -25,8 +25,7 @@ Both machines are shared with other agents. Five rules, enforced by the scripts:
 3. **Builds wait in [build-slot](../build-slot/SKILL.md).** The scripts use it when it is installed; the Mac has its own
    slot (1 build at a time by default).
 4. **Only git's files travel to the Mac:** tracked or untracked-but-not-ignored. An ignored `.env` stays here.
-5. **No generic remote shell.** The Mac part runs only the scripts in this skill, for mobile builds. Other server work
-   belongs to devops.
+5. **No generic remote shell.** The Mac part runs only the scripts in this skill, for mobile builds.
 
 ## The Mac setting
 

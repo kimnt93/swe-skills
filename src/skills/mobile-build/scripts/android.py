@@ -256,12 +256,17 @@ def down(serial: str = "", name: str = "", quiet: bool = False) -> dict:
 
 # ---------------------------------------------------------------------------------------------------- build
 
+def slot_script(own: Path) -> Path:
+    """build-slot's script beside this skill's folder `own`, in the plugin layout and in a prefixed copy install."""
+    return own.parent / own.name.replace("mobile-build", "build-slot") / "scripts" / f"{C.plugin_name()}-build-slot.py"
+
+
 def slot_prefix() -> list:
     """The build-slot command when there is one: heavy builds wait their turn."""
     command = shutil.which(f"{C.plugin_name()}-build-slot")
     if command:
         return [command]
-    script = Path(__file__).resolve().parents[2] / "build-slot" / "scripts" / f"{C.plugin_name()}-build-slot.py"
+    script = slot_script(Path(__file__).resolve().parents[1])
     return [sys.executable, str(script)] if script.is_file() else []
 
 
@@ -416,6 +421,13 @@ def self_test() -> int:
         for tool in ("sleep", "mkdir"):
             (home / "bin" / tool).symlink_to(shutil.which(tool))
         os.environ["PATH"] = str(home / "bin")
+
+        # the build slot: found beside this skill, also where the folders carry a prefix
+        for prefix in ("", "acme-"):
+            script = home / f"skills{prefix}" / f"{prefix}build-slot" / "scripts" / f"{C.plugin_name()}-build-slot.py"
+            script.parent.mkdir(parents=True)
+            script.touch()
+            assert slot_script(home / f"skills{prefix}" / f"{prefix}mobile-build") == script, prefix
 
         # the SDK: ANDROID_HOME first, then ANDROID_SDK_ROOT, then adb on PATH, then the usual folders, else a stop
         os.environ.pop("ANDROID_HOME", None)
