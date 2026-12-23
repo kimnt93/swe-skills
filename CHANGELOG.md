@@ -76,6 +76,8 @@ Working with issues and pull requests:
 - A developer resolves merge conflicts in the files that its issue owns.
 - The reviewer lists a finding it could not prove as "not proven" instead of dropping it.
 - A bot can delegate to a bot on another computer.
+- A chat that one bot opens at another is named after the job, then the sender, in at most 25 letters
+  (`Staging disk space · CEO`), so you recognize it in the list on a phone.
 - Every rebase in the skills keeps the agent's name as committer.
 - `pr_loop.py can-remove` lets go of a clean worktree whose commits are on `main`, though its branch was never pushed.
 - The role skills no longer ask for report lines, plan files or a project change log that nothing reads, and the playbooks
