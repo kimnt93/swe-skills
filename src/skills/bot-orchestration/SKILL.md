@@ -57,8 +57,8 @@ Commands: [commands](references/commands.md). A full run: [example](references/e
 
 The **parent chat** is the chat you delegate from. Each bot you delegate to from it has **one child chat** for it.
 
-- **First delegation** from a parent chat to a bot: `--chat new`, with **the job as the subject**, in two or three words.
-  Orca titles the new chat `<sender bot name>: <subject>`.
+- **First message** from a parent chat to a bot, also a question: `--chat new`, with **the job as the subject**, in two or
+  three words. Orca titles the new chat `<sender bot name>: <subject>`.
 - **Record the child chat's id**, by parent chat and receiving bot, where a resumed run can read it
   ([how](references/commands.md#the-child-chat)).
 - **Rename the chat right away** to `<job> · <sender>`, such as `Staging disk space · CEO`: the job first, your short name
