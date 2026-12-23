@@ -7,6 +7,7 @@
 The template is the rule. Each line 'Key: <...>' must appear with the placeholder replaced; a line without a
 placeholder is a fixed rule and must appear exactly, with nothing added to it; a first line '<A | B>: ...' means the message starts with
 one of those words. An angle-bracket list such as '<simple | medium | hard>' limits the value to those words.
+The 'Row:' of an agent brief is any name: the team's agent table decides what is a row (delegate.py).
 AGENT_TEMPLATES=<dir> overrides the templates.
 Exit 0 = clean, 1 = findings, 2 = usage, or a file that cannot be read. Standard library only.
 """
@@ -86,8 +87,10 @@ def self_test() -> int:
     brief = good["agent-brief"]
     without = "\n".join(x for x in brief.splitlines() if not x.startswith("Message no other"))
     assert "rule line" in lint("agent-brief", without)[0], "an agent must be told to message nobody else"
-    assert any("Row" in x for x in lint("agent-brief", re.sub(r"(?m)^Row: .*$", "Row: huge", brief)))
-    assert lint("agent-brief", re.sub(r"(?m)^Row: .*$", "Row: planner/architect", brief)) == []
+    for row in ("planner/architect", "coding", "night research (loop)"):
+        assert lint("agent-brief", re.sub(r"(?m)^Row: .*$", f"Row: {row}", brief)) == [], f"the table decides what is a row: {row}"
+    for row in ("", "<the row>", "medium\nRow: hard"):
+        assert any("Row" in x for x in lint("agent-brief", re.sub(r"(?m)^Row: .*$", f"Row: {row}", brief))), row
     assert any("Run on" in x for x in lint("agent-brief", re.sub(r"(?m)^Run on: .*\n", "", brief))), "a brief names its agent"
     unsourced = "\n".join(x for x in good["delegate"].splitlines() if not x.startswith("Agents: "))
     assert any("agent table" in x for x in lint("delegate", unsourced)), "a handoff takes its agents from the table"
