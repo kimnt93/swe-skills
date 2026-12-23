@@ -9,7 +9,7 @@ that starts an agent reads the row **before** the start and copies it into the b
 
 ```bash
 python3 <this skill>/scripts/agent_table.py row medium     # prints the Row and Run on lines of the brief
-python3 <this skill>/scripts/agent_table.py check          # every row is there and filled
+python3 <this skill>/scripts/agent_table.py check          # every row is filled; names the team's own rows
 ```
 
 ## Which row
@@ -17,12 +17,20 @@ python3 <this skill>/scripts/agent_table.py check          # every row is there 
 | The agent | Row |
 |---|---|
 | writes a plan or a set of issues | `planner/architect` |
+| delivers files (`Deliver: open the PR` or `commit only`), in a table that has the row `coding` | `coding`, whatever the rating |
 | builds, tests, deploys or reviews an issue labelled `simple` ([catalog](../../write-issue/references/catalog.md)) | `simple`: clear, small, no design choice |
 | the same for a `medium` issue | `medium`: several files, a complete rule list |
 | the same for a `hard` issue | `hard`: open design, concurrency, hard bugs |
 
-**Always `hard`, whatever the label:** a money path, authentication or security, data that can be lost, or a contract
+**A row of the team's own** (for a role, a department, a project) comes before all of these for the agents it is made
+for. `check` names these rows and the text around the table says whom each is for; the brief names the row as the table
+writes it.
+
+**Rated `hard`, whatever the label:** a money path, authentication or security, data that can be lost, or a contract
 between repositories. Only the planning agent takes `planner/architect`.
+
+Where the table has the row `coding`, a brief on a rating is refused unless it says `Deliver: report only`; one without
+a `Deliver:` line counts as delivering files.
 
 A row is a rating of the work, not a promise about the agent. A team may put the same model on several rows, so never
 assume that harder work gets another model: the card, the checks and the review stay as strict on every row.
@@ -30,7 +38,9 @@ assume that harder work gets another model: the card, the checks and the review 
 ## When the table does not answer
 
 - **No table, a missing row or an unfilled cell:** stop and ask the owner. There is no built-in default, and another
-  row is not a substitute. `agent_table.py` exits 1 and says what is missing.
+  row is not a substitute. `agent_table.py` exits 1 and says what is missing. A fault in one row stops only that row.
+- **The brief is at fault** (two `Row:` lines, a `Run on:` that is not the row's, a rating for an agent that delivers
+  files): the message says what to write. Correct the brief; the owner has nothing to decide.
 - **The row's agent cannot start, is out of quota, or Orca cannot give it the row's model or effort:** report
   `BLOCKED`. Never swap the model, the effort or the row to get it started.
 - **Screens must be looked at and the row's agent cannot see them:** report `BLOCKED`.

@@ -104,7 +104,7 @@ does. Before a run it reads the project's `README.md`, `ARCHITECTURE.md` and ope
 
 ```bash
 @PLUGIN@-cli doctor
-@PLUGIN@-cli agents check          # every row of the agent table is there and filled
+@PLUGIN@-cli agents check          # the agent table is filled; names the team's own rows
 ```
 
 Issues are written with `write-issue`, comments with `write-comment`, PRs with `work-package`. Anything built or merged
@@ -132,11 +132,10 @@ gives a project its proof, `correct` turns a repeated mistake into a check. For 
 
 ## Subagents
 
-- **Pick a row, never a model:** `simple`, `medium`, `hard` or `planner/architect` of the team's agent table
-  ([which row](../bot-orchestration/references/routing.md)); [harness](references/harness.md) says how in this harness. A
-  missing row means stop and ask.
-- The row is the issue's difficulty. Money paths, authentication or security, data loss and cross-repo contracts are
-  always `hard`; `planner/architect` is only for planning.
+- **Pick a row of the team's agent table, never a model:** `coding` for an agent that delivers files when the table has
+  that row, else the issue's difficulty (`simple`, `medium`, `hard`); `planner/architect` only for planning; a row of the
+  team's own for the agents it is made for. [Which row](../bot-orchestration/references/routing.md) also says what is
+  always rated `hard`; [harness](references/harness.md) says how in this harness. A missing row means stop and ask.
 - **You own every subagent's work.** Read its diff before you report it.
 
 ## Asking and reporting
