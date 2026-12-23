@@ -16,7 +16,7 @@ ORCA bot list                       # the bots you can reach, here and on paired
 ## bot → bot: delegate
 
 ```bash
-# the first delegation from this chat to this bot: it opens the child chat
+# the first message from this chat to this bot, also a question: it opens the child chat
 ORCA orchestration send --to "bot:<name>" --chat new --type handoff --subject "<job>" --body-file delegate.md
 ORCA bot chats --bot "<name>"       # the new chat, '<your bot name>: <job>': record its id
 ORCA chat rename --session <child chat id> --name "<job> · <your short name>"    # here the id goes in without 'chat:'
@@ -52,6 +52,7 @@ ORCA chat rename --environment <computer> --session <child chat id> --name "<job
 
 - **A good name** says the job in plain words, with no issue ID (one chat takes many jobs), and the sender in one word;
   spaces count in the 25 letters. A name that is neither Orca's title nor one you gave is a person's: leave it.
+  A child chat of yours that still has Orca's title: rename it with your next message to it.
 - **Record** one line per parent chat and receiving bot, `<parent chat id> <bot> <child chat id>`, in your bot's memory
   or in a file outside every repository. A resumed run reads it before it sends anything.
 - **Find the new id** with `ORCA bot chats --bot "<name>"`: each row starts with the id, the only thing `--chat` takes.
