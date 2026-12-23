@@ -938,7 +938,7 @@ def chatless(text):
 # sender's short name, on the computer the send went to; one outside a code block has no rename behind it
 def unnamed(text):
     found, waiting, fenced = [], None, False
-    for line in [*re.sub(r"\\\n\s*", " ", text).splitlines(), "orchestration send"]:
+    for line in re.sub(r"\\\n\s*", " ", text).splitlines():
         fence = line.lstrip().startswith("```")
         rename = re.match(r"\s*ORCA chat rename\s([^#]*)", line)
         if waiting and rename and "--session <child chat id>" in rename[1] and '--name "<job> · <your short name>"' in rename[1] \
