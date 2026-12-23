@@ -10,9 +10,9 @@ for a brief. `make cli` links it into `~/.local/bin`, `make cli REMOVE=1` takes 
 swe-cli update [harness...] [--dir <skills folder>] [--no-pull] [--dry-run]
                                       # pull, rebuild, refresh the harnesses that have the plugin
 swe-cli playbooks                     # list the playbooks and their slash commands
-swe-cli agents [check]                # every row of the team's agent table is there and filled
+swe-cli agents [check]                # the team's agent table is filled; names the rows the team added
 swe-cli agents path                   # where the team's table is looked for
-swe-cli agents row <row>              # simple | medium | hard | planner/architect
+swe-cli agents row "<row>"            # what a row runs on: any row the table has
 swe-cli agents init [file]            # copy the empty template; never overwrites
 swe-cli delegate --brief <file> [--row <row>] [--repo <repo>] [--name <name>] [--worktree <where>] [--dry-run]
                                       # start one Orca worker for a brief, on a row of the agent table
@@ -47,7 +47,8 @@ the working directory.
 
 The agent table is, first match: `--table`, `$AGENT_TABLE`, the `agent_table` key of `config.json`, then
 `agent-table.md` beside the default `config.json`. A named file that does not exist stops the search. There is no
-default agent: a missing table, row or cell stops with a message to ask the owner.
+default agent: a missing table, row or cell stops with a message to ask the owner. A fault in one row stops only that
+row and `agents check`.
 
 The `mobile-build` skill reads `mobile_mac_host` (an SSH host alias, never a user, address or option) when a task needs
 an iOS build. It is not in `config.example.json`: it names a machine, so it stays in the user's own file. With none
@@ -57,5 +58,7 @@ set the skill stops and says so.
 
 `swe-cli delegate` (the script of the [`delegate`](../src/skills/delegate/SKILL.md) skill) reads the row named by
 `--row` or by the brief's `Row:` line and runs `orca orchestration worker-start` with that row's harness, model and
-reasoning effort. It has no option that chooses any of them. Run it with `--dry-run` first: it prints the command and
-starts nothing. It checks nothing for you afterwards: read the diff and run the check before anything lands.
+reasoning effort. It has no option that chooses any of them. A brief that is at fault, such as a rating for a coding
+agent where the table has the row `coding`, is refused with the lines to write
+([which row](../src/skills/bot-orchestration/references/routing.md#which-row)). Run it with `--dry-run` first: it prints
+the command and starts nothing. It checks nothing for you afterwards: read the diff and run the check before anything lands.

@@ -4,8 +4,8 @@ This rule covers orders, fills, executions, positions, balances, margin, risk li
 tables that carry them. Such code is held to a higher bar than the rest of the stack, because a wrong answer there is a
 loss, not a bug report.
 
-- **Always row `hard`.** Money-path work and its review run on row `hard` of the team's agent table, never on
-  `simple` or `medium`; an agent doing mechanical work (documents, change logs, running checks) neither writes nor
+- **Always row `hard`.** The review runs on row `hard` of the team's agent table. The work runs on `coding` when the table
+  has [that row](../../bot-orchestration/references/routing.md), else on `hard`. Never `simple` or `medium`; an agent doing mechanical work (documents, change logs, running checks) neither writes nor
   reviews it.
 - **Prove it on a replay, not only on unit tests.** When a stream of events (orders, fills, messages) goes
   through the changed code, also when that code is only called on the way, replay a recorded stream of market data,

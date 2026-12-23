@@ -72,6 +72,6 @@ Router rule: Go unless the task is ML or data (Python) or a measured hot path (R
 | Orca | the one place agents run: workspaces, one git worktree per task, orchestration between bots and workers |
 | Orca bots | standing role holders (CTO/CEO, architect, designer, developer, tester, devops, reviewer) that orchestrate and never do the task themselves |
 | Harnesses | the coding CLIs Orca runs agents in; the plugin installs into each (`make harness` lists them) |
-| Which agent | one agent table per team: harness, model and reasoning effort for `simple`, `medium`, `hard` and `planner/architect`; no default |
+| Which agent | one agent table per team: harness, model and reasoning effort for `simple`, `medium`, `hard` and `planner/architect`, and where the team wants them `coding` and rows of its own; no default |
 
 Change this file in the same PR as the choice it describes.

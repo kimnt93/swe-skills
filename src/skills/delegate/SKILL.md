@@ -28,7 +28,8 @@ An agent that a bot runs in a playbook gets the
 task whose change you land yourself, use the [brief templates](examples/brief-templates.md): objective, files, the
 check command and **no commits**.
 
-Every brief names its **row** (`Row: medium`). [Which row](../bot-orchestration/references/routing.md).
+Every brief names its **row** (`Row: medium`, or `Row: coding` when the table has it).
+[Which row](../bot-orchestration/references/routing.md).
 
 ## 2. Start the worker
 
@@ -40,7 +41,8 @@ python3 <this skill>/scripts/delegate.py --brief brief.md --repo <repo> --name <
 The script reads the row from the team's
 [agent table](../bot-orchestration/assets/agent-table.template.md) and runs `orca orchestration worker-start` with
 that row's harness, model and effort. It has no option to choose any of them. **A missing table or row stops it: ask
-the owner.** It never falls back to another row, a default or another way of starting an agent.
+the owner.** It never falls back to another row, a default or another way of starting an agent. A brief that is at fault
+is refused with what to write instead.
 
 `--worktree current` is only for a worker that edits no tracked file, or when your workspace is the task's own. The
 commands by hand, steering and cleanup: [the Orca worker](references/orca-session.md). Which harness CLIs this machine

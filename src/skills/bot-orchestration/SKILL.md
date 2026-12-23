@@ -73,8 +73,9 @@ The **parent chat** is the chat you delegate from. Each bot you delegate to from
 ## One agent table
 
 The CTO/CEO holds the team's [agent table](assets/agent-table.template.md): the rows `simple`, `medium`, `hard` and
-`planner/architect`, each with a harness, a model and a reasoning effort. It is the only place that sets them; a missing
-row means **stop and ask**. Every handoff tells the receiving bot to start its agents from the table.
+`planner/architect`, each with a harness, a model and a reasoning effort, and where the team wants them `coding` and
+rows of its own. It is the only place that sets them; a missing row means **stop and ask**. Every handoff tells the
+receiving bot to start its agents from the table.
 [Which row](references/routing.md).
 
 ## Start an agent
@@ -87,9 +88,9 @@ Write the [agent brief](assets/agent-brief.template.md) so that it stands alone:
 ```
 
 It checks the brief, reads the row the brief names from the agent table and starts the agent on exactly that harness,
-model and effort. It has no option to choose anything else, and a missing table or row stops it: ask the owner. By
-default the agent gets a new worktree; `--worktree current` is only for one that edits no tracked file, or when your own
-workspace is the task's.
+model and effort. It has no option to choose anything else, and a missing table or row stops it: ask the owner. A brief
+that is at fault is refused with what to write instead. By default the agent gets a new worktree; `--worktree current`
+is only for one that edits no tracked file, or when your own workspace is the task's.
 
 A **one-off task** whose change you land yourself uses the same brief with `Deliver: commit only`, for a person or a bot.
 Nothing lands because the agent said so: read its diff (`git diff origin/main...HEAD`) and run its evidence command in

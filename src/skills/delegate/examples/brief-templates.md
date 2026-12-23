@@ -13,7 +13,8 @@ the [agent brief](../../bot-orchestration/assets/agent-brief.template.md) instea
 
 The `Row:` line is the row of the team's
 [agent table](../../bot-orchestration/assets/agent-table.template.md) the worker runs on;
-[which row](../../bot-orchestration/references/routing.md).
+[which row](../../bot-orchestration/references/routing.md). These three are coding tasks: in a table that has the row
+`coding`, write `Row: coding`. A task that changes no file keeps its rating and says `Deliver: report only`.
 
 ## 1. Feature Implementation
 
