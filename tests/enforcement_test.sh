@@ -1127,7 +1127,7 @@ root = Path(sys.argv[1]); skills = root / "src/skills"; bad = []
 sys.path.insert(0, str(skills / "bot-orchestration/scripts"))
 import agent_table as T
 template = T.parse((skills / "bot-orchestration/assets/agent-table.template.md").read_text(encoding="utf-8"))
-if tuple(template) != T.ROWS or any(x != ["<harness>", "<model>", "<effort>"] for x in template.values()):
+if tuple(template) != T.ROWS or any([x[1:] for x in lines] != [["<harness>", "<model>", "<effort>"]] for lines in template.values()):
     bad.append("the shipped agent table must have the four rows, all unfilled (no harness, model or effort)")
 starts = delegated = 0
 for doc in sorted(skills.rglob("*.md")):
