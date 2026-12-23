@@ -16,11 +16,13 @@ chat.
 | you stopped it | CTO/CEO → developer | `STOPPED <ID>: stop and remove your worktree` | [message](../assets/example/cleanup-stopped.md) |
 | the worktree goes | developer → CTO/CEO | `DONE <ID>` | [report](../assets/example/cleanup-report.md) |
 
-The first message from your chat to a bot goes to `--chat new`, with your chat's name as its subject; record the new
-chat's id and use it for every later one ([the child chat](../../bot-orchestration/references/commands.md#the-child-chat)):
+The first message from your chat to a bot goes to `--chat new`, with the job as its subject; record the new chat's id,
+rename the chat, and use the id for every later one
+([the child chat](../../bot-orchestration/references/commands.md#the-child-chat)):
 
 ```bash
-ORCA orchestration send --to "bot:<developer>" --chat new --type handoff --subject "<parent chat name>" --body-file delegate-<id>.md
+ORCA orchestration send --to "bot:<developer>" --chat new --type handoff --subject "<job>" --body-file delegate-<id>.md
+ORCA chat rename --session <child chat id> --name "<job> · <your short name>"    # the id without 'chat:'
 ORCA orchestration send --to "bot:<developer>" --chat <child chat id> --type handoff --subject "BUILD <ID>: <outcome>" --body-file delegate-<id>.md
 ```
 

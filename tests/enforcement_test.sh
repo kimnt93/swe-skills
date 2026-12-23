@@ -912,7 +912,7 @@ for doc in sorted(skills.glob("playbook*/**/*.md")):
         if re.search(r'--to "bot:.*--type question\b.*--subject "(PLAN|BUILD|REVIEW|PR|MERGED|STOPPED|<ID)', line):
             bad.append(f"{doc.relative_to(skills)}: delegates with a question; use handoff, and report with status: {line.strip()}")
 # one child chat per parent chat and receiving bot: every documented send to a bot names the chat it goes to, a new chat
-# is opened only to hand over or ask, and a full command opens it under the parent chat's name
+# is opened only to hand over or ask, and a full command opens it under the job's name
 def chatless(text):
     found = []
     for line in re.sub(r"\\\n\s*", " ", text).splitlines():
@@ -927,44 +927,92 @@ def chatless(text):
                 why = "a send to a bot is a handoff, a question or a status"
             elif (kind[1] == "status") != (chat[1] == "<return chat id>"):
                 why = "a status goes to the <return chat id>; delegated work goes to new or the <child chat id>"
-            elif chat[1] == "new" and "orchestration send" in send and '--subject "<parent chat name>"' not in send:
-                why = 'a new chat takes --subject "<parent chat name>"'
+            elif chat[1] == "new" and "orchestration send" in send and '--subject "<job>"' not in send:
+                why = 'a new chat takes --subject "<job>"'
             else:
                 why = ""
             found.append(f"{why}: {send.strip()}" if why else "")
     return found
 
+# a full command that opens a chat is followed, before the next send of its code block, by the rename to the job and the
+# sender's short name, on the computer the send went to; one outside a code block has no rename behind it
+def unnamed(text):
+    found, waiting, fenced = [], None, False
+    for line in [*re.sub(r"\\\n\s*", " ", text).splitlines(), "orchestration send"]:
+        fence = line.lstrip().startswith("```")
+        rename = re.match(r"\s*ORCA chat rename\s([^#]*)", line)
+        if waiting and rename and "--session <child chat id>" in rename[1] and '--name "<job> · <your short name>"' in rename[1] \
+                and ("--environment <computer>" in rename[1]) == bool(re.search(r"--on[ =]", waiting)):
+            found[-1] = ""
+        if fence or "orchestration send" in line:
+            waiting = None
+        fenced ^= fence
+        if re.search(r"orchestration send\b.*--chat[ =]new\b", line):
+            found.append('a new chat is renamed next, in the same code block, with --session <child chat id> --name "<job> · '
+                         f'<your short name>", and --environment <computer> after a send --on <computer>: {line.strip()}')
+            waiting = line if fenced else None
+    return found
+
 full = 'ORCA orchestration send --to "bot:<x>" '
 for wrong in ('--type handoff --subject "<ID>: fix" --body-file f.md', '--chat <id> --type handoff --body-file f.md',
               '--chat <its chat id> --type handoff', '--chat new --type handoff --subject "BUILD <ID>: x"',
-              '--chat new --type status --subject "<parent chat name>"', '--chat <child chat id> --type status',
-              '--chat <return chat id> --type handoff', '--chat <child chat id> --body-file f.md', '\\\n    --type handoff'):
+              '--chat new --type handoff --subject "<parent chat name>"', '--chat new --type status --subject "<job>"',
+              '--chat <child chat id> --type status', '--chat <return chat id> --type handoff', '--chat <child chat id> --body-file f.md', '\\\n    --type handoff'):
     if not any(chatless(full + wrong)):
         bad.append(f"the child chat check accepts: {wrong!r}")
 if not any(chatless("| bot | `send --to bot:<name> --type handoff` |")):
     bad.append("the child chat check misses an unquoted send in a table")
-for right in ('--chat new --type handoff --subject "<parent chat name>"', '--chat <child chat id> \\\n    --type question',
+for right in ('--chat new --type handoff --subject "<job>"', '--chat <child chat id> \\\n    --type question',
               '--chat <return chat id> --type status'):
     if chatless(full + right) != [""]:
         bad.append(f"the child chat check refuses: {right!r}")
-sends = 0
+opened = 'ORCA orchestration send --to "bot:<x>" --chat new --type handoff --subject "<job>"\n'
+away = opened.replace("send ", "send --on <computer> ")
+later = 'ORCA orchestration send --to "bot:<x>" --chat <child chat id> --type handoff\n'
+named = 'ORCA chat rename --session <child chat id> --name "<job> · <your short name>"\n'
+there = named.replace("rename ", "rename --environment <computer> ")
+for wrong in (opened, opened + later + named, named + opened, opened + "```\n```bash\n" + named, opened + "# " + named,
+              opened + opened + named, opened + named.replace("<child", "chat:<child"),
+              opened + named.replace("child chat id", "id"), opened + named.replace("<job> · <your short name>", "<your short name>: <job>"),
+              opened + there, away + named):
+    if not any(unnamed(f"```bash\n{wrong}```\n")):
+        bad.append(f"the chat name check accepts: {wrong!r}")
+if not any(unnamed(f"Run `{opened.strip()}`.\n{named}")):
+    bad.append("the chat name check accepts a new chat outside a code block")
+for right in (opened + named + later, opened + "ORCA bot chats\n" + named, away + there,
+              opened.replace(" --type", " \\\n    --type") + named):
+    if unnamed(f"```bash\n{right}```\n") != [""]:
+        bad.append(f"the chat name check refuses: {right!r}")
+sends = opens = 0
 for doc in sorted([*skills.rglob("*.md"), root / "README.md", *(root / "docs").rglob("*.md")]):
     for why in chatless(doc.read_text(encoding="utf-8")):
         sends += 1
         if why:
             bad.append(f"{doc.relative_to(root)}: {why}")
+    for why in unnamed(doc.read_text(encoding="utf-8")):
+        opens += 1
+        if why:
+            bad.append(f"{doc.relative_to(root)}: {why}")
 if sends < 15:
     bad.append(f"the child chat check found only {sends} documented sends to a bot: it no longer sees them")
+if opens < 6:
+    bad.append(f"the chat name check found only {opens} full commands that open a chat: it no longer sees them")
 rules = {
     "bot-orchestration/SKILL.md": [
         "## One child chat per parent chat and bot", "Each bot you delegate to from it has **one child chat** for it.",
-        "with the **parent chat's name as the subject**", "**Record the child chat's id**, by parent chat and receiving bot",
+        "with **the job as the subject**", "**Record the child chat's id**, by parent chat and receiving bot",
+        "**Rename the chat right away** to `<job> · <sender>`", "**at most 25 letters**", "Rename it again when you send a job",
+        "A name that a person gave it stays.", "The id is the address; the name is only for people.",
         "**Never send delegated work to a bot with no `--chat`:**", "**A different parent chat gets its own child chat.**",
-        "keeps the same subject", "**The child chat is gone, unknown, or more than one matches:**", "**Never guess a chat.**",
+        "with the name of the job **it** hands over",
+        "**The child chat is gone, unknown, or more than one matches:**", "**Never guess a chat.**",
         "A status still goes to the parent's return address."],
     "bot-orchestration/references/commands.md": ["## The child chat", "A resumed run reads it before it sends anything.",
-                                                 "**Not tried:** sending while the child chat is busy"],
-    "bot-orchestration/assets/delegate.template.md": ["Delegating further: one child chat per receiving bot from this chat"],
+                                                 "**Not tried:** sending while the child chat is busy",
+                                                 "the id goes in without 'chat:'", "with no issue ID"],
+    "bot-orchestration/assets/delegate.template.md": [
+        "Delegating further: one child chat per receiving bot from this chat, opened with --chat new and the job as its subject, "
+        "then renamed to the job and your short name, at most 25 letters; every later message to that bot uses --chat"],
 }
 for name, needles in rules.items():
     body = " ".join((skills / name).read_text(encoding="utf-8").split())

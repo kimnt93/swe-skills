@@ -12,11 +12,13 @@ planning this card already (`ORCA bot chats --bot "<name>"`, `ORCA worktree ps -
 | step 4 | architect → CTO/CEO | `PLAN READY <ID>` or `PLAN BLOCKED <ID>` | [report](../assets/example/return-report.md) |
 | step 5, changes | CTO/CEO → architect | `PLAN <ID> v2: changes required`, with the decision comment's link | |
 
-The first message from your chat to a bot goes to `--chat new`, with your chat's name as its subject; record the new
-chat's id and use it for every later one ([the child chat](../../bot-orchestration/references/commands.md#the-child-chat)):
+The first message from your chat to a bot goes to `--chat new`, with the job as its subject; record the new chat's id,
+rename the chat, and use the id for every later one
+([the child chat](../../bot-orchestration/references/commands.md#the-child-chat)):
 
 ```bash
-ORCA orchestration send --to "bot:<architect>" --chat new --type handoff --subject "<parent chat name>" --body-file delegate.md
+ORCA orchestration send --to "bot:<architect>" --chat new --type handoff --subject "<job>" --body-file delegate.md
+ORCA chat rename --session <child chat id> --name "<job> · <your short name>"    # the id without 'chat:'
 ORCA orchestration send --to "bot:<architect>" --chat <child chat id> --type handoff --subject "PLAN <ID>: <outcome>" --body-file delegate.md
 ```
 
