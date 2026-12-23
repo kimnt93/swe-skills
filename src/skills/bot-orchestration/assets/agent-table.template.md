@@ -10,7 +10,7 @@ reasoning effort. Every brief and handoff takes them from it.
 
 Rows may name the same harness and model. A row that is missing or not filled means **stop and ask**.
 
-A team may add the row `coding`, which every agent that delivers files then runs on, whatever the rating, and rows of
+A team may add the row `coding`, which every agent that changes files then runs on, whatever the rating, and rows of
 its own under any name. The tools read only the rows: a rule that stands only in the text around the table reaches no
 agent, so give it a row.
 

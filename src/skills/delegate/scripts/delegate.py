@@ -93,16 +93,16 @@ def pick(brief: str, row: str | None, table: str | None) -> dict[str, str]:
 
 
 def refuse_rating(brief: str, rating: str, table: str | None) -> None:
-    """Stop a rating for an agent that delivers files when the table has the row 'coding'. No 'Deliver:' line counts as
-    delivering files; a row 'coding' with a fault stops as well, because the rating is not a substitute for it."""
+    """Stop a rating for an agent that changes files when the table has the row 'coding'. No 'Deliver:' line counts as
+    changing files; a row 'coding' with a fault stops as well, because the rating is not a substitute for it."""
     path, rows = TABLE.load(table)
     if TABLE.CODING not in rows or (line_of(brief, "Deliver") or "").split(" (")[0] == "report only":
         return
     try:
         coding = TABLE.pick(rows, TABLE.CODING)
     except TABLE.Stop as stop:
-        raise TABLE.Stop(f"{path}: {stop}, and an agent that delivers files runs on that row, not on '{rating}'")
-    raise TABLE.Fix(f"the row is '{rating}', but the agent delivers files, and with this table such an agent runs on the row "
+        raise TABLE.Stop(f"{path}: {stop}, and an agent that changes files runs on that row, not on '{rating}'")
+    raise TABLE.Fix(f"the row is '{rating}', but the agent changes files, and with this table such an agent runs on the row "
                     f"'{TABLE.CODING}'. Write these two lines in the brief:\nRow: {TABLE.CODING}\nRun on: {run_on(coding)}\n"
                     "Only a brief whose agent changes no file keeps its row, and says 'Deliver: report only'")
 

@@ -1129,13 +1129,13 @@ import agent_table as T
 template = T.parse((skills / "bot-orchestration/assets/agent-table.template.md").read_text(encoding="utf-8"))
 if tuple(template) != T.ROWS or any([x[1:] for x in lines] != [["<harness>", "<model>", "<effort>"]] for lines in template.values()):
     bad.append("the shipped agent table must have the four rows, all unfilled (no harness, model or effort)")
-# the pages say what the tools do: any row, and the row `coding` for an agent that delivers files
-says = {"bot-orchestration/references/routing.md": ["in a table that has the row `coding` | `coding`, whatever the rating |",
-                                                    "**A row of the team's own**", "**Rated `hard`, whatever the label:**"],
+# the pages say what the tools do: any row, and the row `coding` for an agent that changes files
+says = {"bot-orchestration/references/routing.md": ["| changes files (every brief that does not say `Deliver: report only`), in a table that has the row `coding` | `coding`, whatever the rating |",
+                                                    "**A row of the team's own**", "**Always rated `hard`, whatever the label says:**"],
         "bot-orchestration/assets/agent-table.template.md": ["The tools read only the rows", "the row `coding`"],
         "bot-orchestration/assets/agent-brief.template.md": ["Row: <a row of the team's agent table"],
-        "bot-orchestration/SKILL.md": ["`coding` and rows of its own"], "router/SKILL.md": ["`coding` for an agent that delivers files"],
-        "principles/references/money-path.md": ["The review runs on row `hard`", "The work runs on `coding` when the table has"],
+        "bot-orchestration/SKILL.md": ["`coding` and rows of its own"], "router/SKILL.md": ["`coding` for an agent that changes files"],
+        "principles/references/money-path.md": ["**Always rated `hard`, whatever the label says.** The review runs on row `hard`", "The work runs on `coding` when the table has"],
         "delegate/SKILL.md": ["`Row: coding` when the table has it"], "delegate/examples/brief-templates.md": ["write `Row: coding`"]}
 for page, needles in says.items():
     text = " ".join((skills / page).read_text(encoding="utf-8").split())

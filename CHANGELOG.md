@@ -70,7 +70,7 @@ Working with issues and pull requests:
 
 - The playbooks use `swe-work start`, `submit`, `merge` and `delegate`.
 - The agent table takes rows of your own, and a fault in one row stops only that row. Where it has the optional row
-  `coding`, every agent that delivers files runs on it: a brief on a difficulty is refused with the lines to write.
+  `coding`, every agent that changes files runs on it: a brief on a difficulty is refused with the lines to write.
 - One lint checks a pull request in every script, its issue's owned files included (`pr_lint.py --issue <n>`). Both
   branch forms are accepted, and an error is one line with the right call.
 - A developer resolves merge conflicts in the files that its issue owns.

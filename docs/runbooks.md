@@ -26,7 +26,7 @@ on. Do this before the first agent starts, and again when a model ships or is re
 2. Log in to each harness the table names (interactive, once each), and `gh auth login`.
 3. Fill the rows `simple`, `medium`, `hard` and `planner/architect`: the Orca agent id, the model id that harness takes
    and the reasoning effort (`none` when you set none). `orca orchestration worker-start --help` says what it accepts.
-   Rows may name the same harness and model. Add the row `coding` when every agent that delivers files must run on one
+   Rows may name the same harness and model. Add the row `coding` when every agent that changes files must run on one
    choice, whatever the rating, and rows of your own under any name; say in the text around the table whom each is for.
    The tools read only the rows.
 4. To change a model later, edit the row. Nothing else sets a model. Before you change it for real work, compare old and
