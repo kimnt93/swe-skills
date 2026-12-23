@@ -132,7 +132,7 @@ gives a project its proof, `correct` turns a repeated mistake into a check. For 
 
 ## Subagents
 
-- **Pick a row of the team's agent table, never a model:** `coding` for an agent that delivers files when the table has
+- **Pick a row of the team's agent table, never a model:** `coding` for an agent that changes files when the table has
   that row, else the issue's difficulty (`simple`, `medium`, `hard`); `planner/architect` only for planning; a row of the
   team's own for the agents it is made for. [Which row](../bot-orchestration/references/routing.md) also says what is
   always rated `hard`; [harness](references/harness.md) says how in this harness. A missing row means stop and ask.
