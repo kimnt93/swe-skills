@@ -855,7 +855,7 @@ class Delegate(Case):
         self.assertIn(self.OWNER, self.go(1, "its rows are medium, coding, Night research (loop), data desk", self.on("nite research", "x")))
         self.assertFalse(self.started.exists())
 
-    def test_an_agent_that_delivers_files_runs_on_the_row_coding(self) -> None:
+    def test_an_agent_that_changes_files_runs_on_the_row_coding(self) -> None:
         self.assertEqual(self.starts("ok row: medium", self.BRIEF), ["example-harness", "example-model", "high"], "a table without it")
         self.started.unlink()
         self.table.write_text(self.TABLE + "| coding | harness-a | model-a | max |\n")
@@ -870,6 +870,15 @@ class Delegate(Case):
         self.table.write_text(self.TABLE + "| coding | harness-a | | max |\n")
         self.assertIn(self.OWNER, self.go(1, "'coding' has no model", self.BRIEF))
         self.assertFalse(self.started.exists(), "the rating is no substitute")
+
+    def test_a_row_that_is_commented_out(self) -> None:
+        old, new = "<!--\n| coding | harness-a | old-model | low |\n-->\n", "| coding | harness-a | model-a | max |\n"
+        coding = re.sub(r"(?m)^Row: .*\nRun on: .*$", self.CODING, self.BRIEF)
+        self.table.write_text(self.TABLE + old)
+        self.assertEqual(self.starts("ok row: medium", self.BRIEF), ["example-harness", "example-model", "high"])
+        for rows in (old + new, new + old):
+            self.table.write_text(self.TABLE + rows)
+            self.assertEqual(self.starts("ok row: coding", coding), ["harness-a", "model-a", "max"])
 
     def test_who_can_correct_the_stop(self) -> None:
         self.assertNotIn(self.OWNER, self.go(1, "reasoning effort high", self.BRIEF.replace("model example-model", "model another")))

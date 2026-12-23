@@ -10,10 +10,12 @@
 The table is the only place that sets harness, model and reasoning effort. There is **no default**: a table, a row
 or a cell that is missing or unfilled stops with 'STOP ... ask the owner'. A fault in one row stops only that row and
 'check'. The standard rows are simple, medium, hard and planner/architect. A team may add 'coding', which delegate.py
-then asks for whenever an agent delivers files, and any rows of its own; text around the table is not read. The team's copy is, first match:
---table, $AGENT_TABLE, the 'agent_table' key of the user's config.json ($SWE_CONFIG, else
-~/.config/@PLUGIN@/config.json), then ~/.config/@PLUGIN@/agent-table.md. A named file that does not exist stops the
-search. Nothing is read from the working directory, so a repository cannot choose the agents that work on it.
+then asks for whenever an agent changes files, and any rows of its own; text around the table, and a row inside
+'<!-- ... -->', is not read.
+
+The team's copy is, first match: --table, $AGENT_TABLE, the 'agent_table' key of the user's config.json ($SWE_CONFIG,
+else ~/.config/@PLUGIN@/config.json), then ~/.config/@PLUGIN@/agent-table.md. A named file that does not exist stops
+the search. Nothing is read from the working directory, so a repository cannot choose the agents that work on it.
 Exit 0 = ok, 1 = stop and ask, 2 = usage. Standard library only.
 """
 
@@ -31,10 +33,11 @@ from pathlib import Path
 
 ROWS = ("simple", "medium", "hard", "planner/architect")
 RATINGS = ROWS[:3]  # how hard the work is
-CODING = "coding"  # optional: where the table has it, every agent that delivers files runs on it, whatever the rating
+CODING = "coding"  # optional: where the table has it, every agent that changes files runs on it, whatever the rating
 HEADER = ["role or difficulty", "harness", "model", "reasoning effort"]
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "agent-table.template.md"
 SEPARATOR_RE = re.compile(r"(?=.*\|)[\s|:-]+")
+COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 # a value goes to a command line: it starts with a letter, digit or '@' (a harness's model role), never with '-'
 VALUE_RE = {"harness": re.compile(r"[a-z0-9][a-z0-9._-]*"),
             "model": re.compile(r"[A-Za-z0-9@][A-Za-z0-9@._:/\[\]-]*"),
@@ -101,7 +104,11 @@ def key_of(name: str) -> str:
 def parse(text: str) -> dict[str, list[list[str]]]:
     """key_of(name) -> every line of the table with that name, as cells. Exactly one table with the four columns.
     A bad line is kept for pick() to judge, so it stops only its own row. A blank line, text or a missing outer '|'
-    does not end the table: a row that is dropped without a word is a rule that nobody follows."""
+    does not end the table: a row that is dropped without a word is a rule that nobody follows. A row inside
+    '<!-- ... -->' is switched off and does not count."""
+    text = COMMENT_RE.sub("", text)
+    if re.search(r"<!--.*^\s*\|", text, re.DOTALL | re.MULTILINE):
+        raise Stop("a comment '<!--' has no '-->', so it is not clear which rows below it count")
     tables: list[list[list[str]]] = []
     inside, fenced = False, False
     lines = [x.strip() for x in text.splitlines()]
@@ -169,7 +176,7 @@ def check(rows: dict[str, list[list[str]]]) -> str:
     return f"all {len(ROWS)} standard rows are filled; " + (f"the team's own rows, filled too: {own}" if own else "no other rows")
 
 
-def load(explicit: str | None = None) -> tuple[Path, dict[str, list[str]]]:
+def load(explicit: str | None = None) -> tuple[Path, dict[str, list[list[str]]]]:
     path = table_path(explicit)
     if not path.is_file():
         raise Stop(f"there is no agent table at {path}: the team copies the template there and fills it "
@@ -276,6 +283,16 @@ def self_test() -> int:
     for between in ("", "\n", "<!-- ours -->\n", "\nOurs:\n\n", "|---|---|---|---|\n", "own | harness-a | model-a | high |\n"):
         for line in (late, late[1:], late.replace("coding", "**Coding**")):
             assert pick(parse(filled + between + line + "\n"), "coding")["model"] == "model-b", (between, line)
+    # a row that somebody commented out is off, also beside the real one, and the rows after the comment still count
+    old = late.replace("model-b", "model-y")
+    for off in (f"<!--\n{old}\n-->\n", f"<!-- {old} -->\n", f"<!-- off:\n\n{old}-->\n"):
+        assert check(parse(filled + off)).endswith("no other rows"), off
+        for both in (off + late, late + "\n" + off):
+            assert pick(parse(filled + both), "coding")["model"] == "model-b", both
+    noted = parse(filled + late.replace("model-b", "model-b <!-- was model-y -->"))
+    assert pick(noted, "coding")["model"] == "model-b", "a note in a cell"
+    stops(lambda: parse(filled + "<!--\n" + late), "has no '-->'")
+    assert parse(filled + "Never leave a `<!--` open.\n") == rows, "no row below it is in doubt"
     other_table = filled + "\n| Bot | Job |\n|---|---|\n| coding | none |\n"
     assert check(parse(other_table)).endswith("no other rows"), "another table holds no rows"
     stops(lambda: parse("no table here"), "exactly one table")
