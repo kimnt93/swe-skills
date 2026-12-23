@@ -22,6 +22,7 @@ merge     the judgment on the head (or the quick or solo rules); issue gate; req
           conflict; rebase merge of exactly that head, which deletes the remote branch; confirms MERGED and the issues
           closed; prints the Gate lines for the merge comment.
 delegate  lints the agent brief, reads its Row and starts one Orca worker on that row of the team's agent table.
+          A table with the row 'coding' refuses a rating for an agent that delivers files, with the lines to write.
 
 Each gate prints its own line, 'ok <gate>: ...' or 'REFUSED <gate>: ...'. No option, variable or answer switches one off,
 and anything that cannot be read refuses. The gates are the functions of issue_gate.py, pr_loop.py, pr_lint.py,
@@ -455,7 +456,7 @@ def delegate(args: argparse.Namespace) -> int:
     try:
         row, why = worker.pick(brief, None, None), []
     except worker.TABLE.Stop as stop:
-        row, why = {}, [f"{stop}. Ask the owner; never use a default or another row"]
+        row, why = {}, [stop.told()]
     if not gates.answer("row", why, f"{row.get('row')}: {worker.run_on(row) if row else ''}"):
         say("NOT started: no worker was started.")
         return 1

@@ -57,6 +57,13 @@ sed -i -e 's/<harness>/harness-a/' -e 's/<model>/model-a/' -e 's/<effort>/high/'
 "$cli" agents check --table "$tmp/table.md" >/dev/null || fail "a filled table"
 "$cli" agents row medium --table "$tmp/table.md" | grep -qx "Run on: harness harness-a, model model-a, reasoning effort high" \
   || fail "agents row"
+printf '| coding | harness-c | model-c | max |\n| Night research (loop) | harness-d | model-d | none |\n| data desk | harness-d |\n' >>"$tmp/table.md"
+"$cli" agents row "night research (loop)" --table "$tmp/table.md" | grep -qx "Row: Night research (loop)" || fail "a row of the team's own"
+"$cli" agents row Medium --table "$tmp/table.md" | grep -qx "Row: medium" || fail "one broken row stops another row"
+! "$cli" agents check --table "$tmp/table.md" >/dev/null 2>"$tmp/stop.txt" || fail "agents check passes a broken row"
+grep -q "'data desk' has 2 cells" "$tmp/stop.txt" || fail "agents check does not name the broken row"
+sed -i '/^| data desk/d' "$tmp/table.md"
+"$cli" agents check --table "$tmp/table.md" | grep -q "own rows.*: coding, Night research (loop)$" || fail "agents check does not name the team's rows"
 ! "$cli" models show >/dev/null 2>&1 || fail "the removed models command still answers"
 pass "cli: agents reads only the team's table and stops without it"
 
@@ -67,10 +74,15 @@ pass "cli: doctor executes environment and tool discovery"
 
 # 6. Delegate command
 "$cli" delegate --self-test >/dev/null || fail "delegate --self-test"
-printf 'Row: medium\nbuild it\n' >"$tmp/brief.md"
+printf 'Row: coding\nbuild it\n' >"$tmp/brief.md"
 printf '#!/bin/sh\nexit 99\n' >"$tmp/orca-shim" && chmod +x "$tmp/orca-shim"  # a dry run starts nothing
 plan="$(ORCA_CLI_COMMAND="$tmp/orca-shim" "$cli" delegate --brief "$tmp/brief.md" --table "$tmp/table.md" --dry-run)"
-grep -q "orchestration worker-start .*--agent harness-a --model model-a --effort high" <<<"$plan" || fail "delegate dry-run"
+grep -q "orchestration worker-start .*--agent harness-c --model model-c --effort max" <<<"$plan" || fail "delegate dry-run"
+printf 'Row: medium\nbuild it\n' >"$tmp/brief.md"
+! ORCA_CLI_COMMAND="$tmp/orca-shim" "$cli" delegate --brief "$tmp/brief.md" --table "$tmp/table.md" --dry-run >/dev/null 2>"$tmp/stop.txt" \
+  || fail "delegate takes a rating for a coding brief though the table has the row coding"
+grep -qx "Row: coding" "$tmp/stop.txt" && grep -qx "Run on: harness harness-c, model model-c, reasoning effort max" "$tmp/stop.txt" \
+  || fail "delegate does not give the lines to write"
 ! ORCA_CLI_COMMAND="$tmp/orca-shim" "$cli" delegate --brief "$tmp/brief.md" --table "$tmp/none.md" --dry-run >/dev/null 2>&1 \
   || fail "delegate ran without a table"
 pass "cli: delegate starts one Orca worker from the table's row, and nothing without a table"

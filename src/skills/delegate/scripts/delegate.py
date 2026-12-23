@@ -8,8 +8,10 @@
 It runs `orca orchestration worker-start` and nothing else. There is no option to pick a harness, a model or an
 effort: they come from the table (bot-orchestration/scripts/agent_table.py), and a missing table or row stops. The
 row is --row or the brief's 'Row:' line; when the brief names both, or has a 'Run on:' line, they must agree with
-the table. A playbook's agent brief is linted first by `work.py delegate` (the github skill), which then calls this
-script. Exit 0 = started (or the dry run), 1 = stopped, 2 = usage, or a brief that cannot be read.
+the table. In a table with the row 'coding', a brief that names simple, medium or hard is refused with the lines to
+write, unless it says 'Deliver: report only'; it is never switched. A playbook's agent brief is linted first by
+`work.py delegate` (the github skill), which then calls this script.
+Exit 0 = started (or the dry run), 1 = stopped, 2 = usage, or a brief that cannot be read.
 """
 
 from __future__ import annotations
@@ -51,7 +53,7 @@ def orca_command(env: dict[str, str] | None = None, which=shutil.which) -> str:
         found = which(named)
         if found:
             return found
-        raise TABLE.Stop(f"ORCA_CLI_COMMAND names {named!r}, which cannot be run")
+        raise TABLE.Fix(f"ORCA_CLI_COMMAND names {named!r}, which cannot be run")
     names = ["orca-dev"] if env.get("ORCA_DEV_REPO_ROOT") else ["orca-ide"]
     if env.get("TERM_PROGRAM") == "Orca" or env.get("ORCA_AGENT_PANE"):
         names.append("orca")
@@ -59,13 +61,13 @@ def orca_command(env: dict[str, str] | None = None, which=shutil.which) -> str:
         found = which(name)
         if found:
             return found
-    raise TABLE.Stop(f"no Orca CLI ({', '.join(names)}): run this in Orca, or set ORCA_CLI_COMMAND")
+    raise TABLE.Fix(f"no Orca CLI ({', '.join(names)}): run this in Orca, or set ORCA_CLI_COMMAND")
 
 
 def line_of(brief: str, key: str) -> str | None:
     found = [x[len(key) + 1:].strip() for x in brief.splitlines() if x.startswith(f"{key}:")]
     if len(found) > 1:
-        raise TABLE.Stop(f"the brief has {len(found)} '{key}:' lines: keep one")
+        raise TABLE.Fix(f"the brief has {len(found)} '{key}:' lines: keep one")
     return found[0] if found else None
 
 
@@ -76,16 +78,33 @@ def run_on(found: dict[str, str]) -> str:
 def pick(brief: str, row: str | None, table: str | None) -> dict[str, str]:
     """The table's row for this brief: --row or the brief's own Row line, and they may not disagree."""
     written = line_of(brief, "Row")
-    if row and written and row != written:
-        raise TABLE.Stop(f"--row is {row!r} but the brief says 'Row: {written}'")
+    if row and written and TABLE.key_of(row) != TABLE.key_of(written):
+        raise TABLE.Fix(f"--row is {row!r} but the brief says 'Row: {written}': correct the one that is wrong, or leave --row out")
     if not (row or written):
-        raise TABLE.Stop("no row: give --row, or write the 'Row:' line in the brief")
+        raise TABLE.Fix("no row: give --row, or write the 'Row:' line in the brief")
+    if TABLE.key_of(row or written) in TABLE.RATINGS:
+        refuse_rating(brief, row or written, table)
     found = TABLE.row_of(row or written, table)
     stated = line_of(brief, "Run on")
     if stated is not None and stated.rstrip(".") != run_on(found):
-        raise TABLE.Stop(f"the brief says 'Run on: {stated}' but the table's row {found['row']!r} is "
-                         f"'{run_on(found)}': take the line from the table")
+        raise TABLE.Fix(f"the brief says 'Run on: {stated}' but the table's row {found['row']!r} is on other values. "
+                        f"Write this line in the brief:\nRun on: {run_on(found)}\nThe row decides the values, not the brief")
     return found
+
+
+def refuse_rating(brief: str, rating: str, table: str | None) -> None:
+    """Stop a rating for an agent that delivers files when the table has the row 'coding'. No 'Deliver:' line counts as
+    delivering files; a row 'coding' with a fault stops as well, because the rating is not a substitute for it."""
+    path, rows = TABLE.load(table)
+    if TABLE.CODING not in rows or (line_of(brief, "Deliver") or "").split(" (")[0] == "report only":
+        return
+    try:
+        coding = TABLE.pick(rows, TABLE.CODING)
+    except TABLE.Stop as stop:
+        raise TABLE.Stop(f"{path}: {stop}, and an agent that delivers files runs on that row, not on '{rating}'")
+    raise TABLE.Fix(f"the row is '{rating}', but the agent delivers files, and with this table such an agent runs on the row "
+                    f"'{TABLE.CODING}'. Write these two lines in the brief:\nRow: {TABLE.CODING}\nRun on: {run_on(coding)}\n"
+                    "Only a brief whose agent changes no file keeps its row, and says 'Deliver: report only'")
 
 
 def command(orca: str, spec: str, found: dict[str, str], args: argparse.Namespace) -> list[str]:
@@ -103,7 +122,7 @@ def command(orca: str, spec: str, found: dict[str, str], args: argparse.Namespac
 def parser() -> argparse.ArgumentParser:
     out = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     out.add_argument("--brief", "--body-file", help="the brief file Orca gives the worker")
-    out.add_argument("--row", help=" | ".join(TABLE.ROWS) + " (default: the brief's 'Row:' line)")
+    out.add_argument("--row", help="a row of the table (default: the brief's 'Row:' line)")
     out.add_argument("--table", help="the team's agent table (default: see agent_table.py)")
     out.add_argument("--worktree", default="new-child", help="current, new-child, new-top-level or a selector")
     out.add_argument("--repo", help="Orca repository selector, for a new worktree")
@@ -128,11 +147,11 @@ def run(argv: list[str], resolve=orca_command, call=subprocess.run) -> int:
         return 2
     try:
         if not text.strip():
-            raise TABLE.Stop(f"the brief {brief} is empty: write it first")
+            raise TABLE.Fix(f"the brief {brief} is empty: write it first")
         found = pick(text, args.row, args.table)
         cmd = command(resolve(), str(brief), found, args)
     except TABLE.Stop as stop:
-        print(f"STOP: {stop}. Nothing was started.", file=sys.stderr)
+        print(f"STOP: {stop.told()} Nothing was started.", file=sys.stderr)
         return 1
     if args.dry_run:
         print(f"Row: {found['row']}\nRun on: {run_on(found)}\n{shlex.join(cmd)}")
@@ -197,6 +216,32 @@ def self_test() -> int:
                             ("Row: medium\nRow: simple\n", ()), ("Row: huge\n", ()), ("", ("--row", "medium")),
                             (f"Row: medium\n{line.replace('model-a', 'model-z')}\n", ())):
             assert go(text, *extra) == 1 and len(started) == count, (text, extra)
+
+        def said(text: str, *extra: str) -> str:
+            quiet.seek(0), quiet.truncate()
+            assert go(text, *extra) == 1 and len(started) == count, (text, extra)
+            return quiet.getvalue()
+
+        for text, extra, owner in (("Row: hard\nbuild it\n", (), True), ("Row: medium\nRow: simple\n", (), False),
+                                   ("Row: medium\n", ("--row", "simple"), False), ("build it\n", (), False), ("", (), False),
+                                   (f"Row: medium\n{line.replace('model-a', 'model-z')}\n", (), False)):
+            assert ("Ask the owner" in said(text, *extra)) is owner, (text, extra)
+        four = table.read_text(encoding="utf-8")
+        table.write_text(four + "| coding | harness-c | model-c | max |\n| Night research (loop) | harness-d | model-d | none |\n",
+                         encoding="utf-8")
+        lines = "Row: coding\nRun on: harness harness-c, model model-c, reasoning effort max\n"
+        for text, extra in (("Row: medium\nbuild it\n", ()), ("build it\n", ("--row", "simple")), ("Row: Hard\nbuild it\n", ()),
+                            (f"Row: medium\n{line}\nDeliver: commit only\n", ()), ("Row: medium\nDeliver: open the PR\n", ())):
+            answer = said(text, *extra)
+            assert f"\n{lines}" in answer and "'Deliver: report only'" in answer and "owner" not in answer, answer
+        assert go(lines + "build it\n") == 0 and started[-1][5:11] == ["--agent", "harness-c", "--model", "model-c", "--effort", "max"]
+        for text, model in (("Row: medium\nDeliver: report only\n", "model-a"), ("Row: planner/architect\nplan it\n", "model-b"),
+                            ("Row: medium\nDeliver: report only (one comment)\n", "model-a"), ("Row: night research (loop)\n", "model-d")):
+            assert go(text) == 0 and started[-1][8] == model, text
+        count = len(started)
+        table.write_text(four + "| coding | harness-c | | max |\n", encoding="utf-8")
+        answer = said("Row: medium\nbuild it\n")
+        assert "'coding' has no model" in answer and "Ask the owner" in answer, answer
         table.unlink()
         assert go("Row: medium\nbuild it\n") == 1 and len(started) == count, "no table, no worker"
         assert run([], shim, call) == 2
