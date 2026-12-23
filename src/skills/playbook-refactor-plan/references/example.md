@@ -15,7 +15,8 @@ The owner asks the CTO bot for one rule for filtering orders across two reposito
 
 ```bash
 ORCA orchestration send --to "bot:<architect>" --chat new --type handoff \
-    --subject "<parent chat name>" --body-file architect-brief.md      # opens the child chat; record its id
+    --subject "<job>" --body-file architect-brief.md      # opens the child chat; record its id
+ORCA chat rename --session <child chat id> --name "<job> · <your short name>"    # the id without 'chat:'
 # the status arrives; then, with the directory and digest it names:
 python3 <this skill>/scripts/refactor_bundle.py plan <bundle dir>
 python3 <this skill>/scripts/refactor_bundle.py post <bundle dir> --digest <digest>

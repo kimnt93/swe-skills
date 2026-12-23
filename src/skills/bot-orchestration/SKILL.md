@@ -57,15 +57,19 @@ Commands: [commands](references/commands.md). A full run: [example](references/e
 
 The **parent chat** is the chat you delegate from. Each bot you delegate to from it has **one child chat** for it.
 
-- **First delegation** from a parent chat to a bot: `--chat new`, with the **parent chat's name as the subject**. Orca
-  titles the new chat `<sender bot name>: <subject>`; the title is fixed then.
+- **First delegation** from a parent chat to a bot: `--chat new`, with **the job as the subject**, in two or three words.
+  Orca titles the new chat `<sender bot name>: <subject>`.
 - **Record the child chat's id**, by parent chat and receiving bot, where a resumed run can read it
   ([how](references/commands.md#the-child-chat)).
+- **Rename the chat right away** to `<job> · <sender>`, such as `Staging disk space · CEO`: the job first, your short name
+  last, **at most 25 letters**. The owner finds a chat by its name, and a phone shows no more of it. Rename it again when
+  you send a job about something else. A name that a person gave it stays. The id is the address; the name is only for
+  people.
 - **Every later message** from that parent chat to that bot (the next job, a follow-up, changes, merged, stopped, a
   question) uses `--chat` with that id. **Never send delegated work to a bot with no `--chat`:** it lands in the
   receiver's Home Chat, which knows nothing about the job.
-- **A different parent chat gets its own child chat.** A bot that delegates further does the same from its own chat and
-  keeps the same subject (its chat's title without the sender's name), so the chain is easy to follow.
+- **A different parent chat gets its own child chat.** A bot that delegates further does the same from its own chat,
+  with the name of the job **it** hands over.
 - **The child chat is gone, unknown, or more than one matches:** open a new one with `--chat new`, record the new id and
   put the context the receiver needs in that message. **Never guess a chat.**
 - A status still goes to the parent's return address.
