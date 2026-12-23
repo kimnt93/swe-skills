@@ -790,19 +790,23 @@ class Remove(Checkout):
 
 class Delegate(Case):
     BRIEF = (SKILLS / "bot-orchestration" / "assets" / "example" / "agent-brief.md").read_text()
+    REPORT = BRIEF.replace("Deliver: open the PR", "Deliver: report only")
+    TABLE = ("| Role or difficulty | Harness | Model | Reasoning effort |\n|---|---|---|---|\n"
+             "| medium | example-harness | example-model | high |\n")
+    CODING = "Row: coding\nRun on: harness harness-a, model model-a, reasoning effort max"
+    OWNER = "Ask the owner"
 
     def setUp(self) -> None:
         self.host = Host()
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder)
-        self.brief, table, orca = self.folder / "brief.md", self.folder / "table.md", self.folder / "orca-ide"
-        table.write_text("| Role or difficulty | Harness | Model | Reasoning effort |\n|---|---|---|---|\n"
-                         "| medium | example-harness | example-model | high |\n")
+        self.brief, self.table, orca = self.folder / "brief.md", self.folder / "table.md", self.folder / "orca-ide"
+        self.table.write_text(self.TABLE)
         self.started = self.folder / "started"
         orca.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >>"{self.started}"\n')
         orca.chmod(0o755)
         env = {k: v for k, v in os.environ.items() if not k.startswith("ORCA_") and k not in ("AGENT_TEMPLATES", "TERM_PROGRAM")}
-        patch = mock.patch.dict(os.environ, {**env, "AGENT_TABLE": str(table), "PATH": f"{self.folder}:{os.environ['PATH']}"}, clear=True)
+        patch = mock.patch.dict(os.environ, {**env, "AGENT_TABLE": str(self.table), "PATH": f"{self.folder}:{os.environ['PATH']}"}, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -826,6 +830,52 @@ class Delegate(Case):
                 self.assertIn("no worker was started", self.go(1, words, text))
         self.expect(2, "No such file", "delegate", "--brief", str(self.folder / "gone.md"))
         self.assertFalse(self.started.exists())
+
+    def on(self, row: str, values: str, text: str | None = None) -> str:
+        """The brief with another Row and Run on line."""
+        return re.sub(r"(?m)^Row: .*\nRun on: .*$", f"Row: {row}\nRun on: {values}", text or self.BRIEF)
+
+    def starts(self, words: str, text: str) -> list[str]:
+        """Exactly one worker starts: its harness, model and effort."""
+        self.started.unlink(missing_ok=True)
+        self.go(0, words, text)
+        said = self.started.read_text().split("\n")
+        self.assertEqual(said.count("worker-start"), 1)
+        return [said[said.index(x) + 1] for x in ("--agent", "--model", "--effort") if x in said]
+
+    def test_a_table_like_a_real_one(self) -> None:
+        """A row of the team's own starts, and a broken one stops only itself."""
+        self.table.write_text(self.TABLE + "| coding | harness-a | model-a | max |\n| Night research (loop) | harness-b | model-b | none |\n"
+                              "| data desk | harness-b | | high |\n\n- Agents that write code run on `model-z`, effort low.\n")
+        self.assertEqual(self.starts("ok row: Night research (loop)", self.on("night research (loop)", "harness harness-b, model model-b, "
+                                                                              "reasoning effort none")), ["harness-b", "model-b"])
+        self.assertEqual(self.starts("ok row: medium", self.REPORT), ["example-harness", "example-model", "high"])
+        self.started.unlink()
+        self.assertIn(self.OWNER, self.go(1, "'data desk' has no model", self.on("data desk", "harness harness-b")))
+        self.assertIn(self.OWNER, self.go(1, "its rows are medium, coding, Night research (loop), data desk", self.on("nite research", "x")))
+        self.assertFalse(self.started.exists())
+
+    def test_an_agent_that_delivers_files_runs_on_the_row_coding(self) -> None:
+        self.assertEqual(self.starts("ok row: medium", self.BRIEF), ["example-harness", "example-model", "high"], "a table without it")
+        self.started.unlink()
+        self.table.write_text(self.TABLE + "| coding | harness-a | model-a | max |\n")
+        for text in (self.BRIEF, self.BRIEF.replace("open the PR", "commit only"), self.BRIEF.replace("Row: medium", "Row: hard")):
+            out = self.go(1, f"\n{self.CODING}\n", text)
+            self.assertIn("'Deliver: report only'", out)
+            self.assertNotIn(self.OWNER, out)
+        self.assertFalse(self.started.exists())
+        self.assertEqual(self.starts("ok row: coding", self.BRIEF.replace("\n".join(self.BRIEF.splitlines()[2:4]), self.CODING)),
+                         ["harness-a", "model-a", "max"])
+        self.started.unlink()
+        self.table.write_text(self.TABLE + "| coding | harness-a | | max |\n")
+        self.assertIn(self.OWNER, self.go(1, "'coding' has no model", self.BRIEF))
+        self.assertFalse(self.started.exists(), "the rating is no substitute")
+
+    def test_who_can_correct_the_stop(self) -> None:
+        self.assertNotIn(self.OWNER, self.go(1, "reasoning effort high", self.BRIEF.replace("model example-model", "model another")))
+        self.assertIn(self.OWNER, self.go(1, "its rows are medium", self.BRIEF.replace("Row: medium", "Row: hard")))
+        self.table.unlink()
+        self.assertIn(self.OWNER, self.go(1, "there is no agent table", self.BRIEF))
 
 
 class Command(unittest.TestCase):
