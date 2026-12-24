@@ -6,7 +6,7 @@
     @PLUGIN@-work merge <pr>                              (playbook-build, -ship, -design: a reviewer's PASS on the head)
     @PLUGIN@-work merge <pr> --unreviewed --head <sha>    (playbook-quick only: the head the builder reported)
     @PLUGIN@-work merge <pr> --self --head <sha>          (playbook-solo only: your own work, the head you checked)
-    @PLUGIN@-work delegate --brief <file> [--worktree <where>] [--repo-selector <repo>] [--worktree-name <name>]
+    @PLUGIN@-work delegate --brief <file> [--on <computer>] [--worktree <where>] [--repo-selector <repo>] [--worktree-name <name>]
 
 Every form takes --repo <owner>/<name> (default: the checkout's origin), --name "<agent name>" for the signature
 (default: AGENT_NAME) and --dry-run (runs the checks, says what it would do and changes nothing; it still fetches).
@@ -22,6 +22,7 @@ merge     the judgment on the head (or the quick or solo rules); issue gate; req
           conflict; rebase merge of exactly that head, which deletes the remote branch; confirms MERGED and the issues
           closed; prints the Gate lines for the merge comment.
 delegate  lints the agent brief, reads its Row and starts one Orca worker on that row of the team's agent table.
+          --on starts it on a paired computer, in a repository of that computer; without it, here.
           A table with the row 'coding' refuses a rating for an agent that changes files, with the lines to write.
 
 Each gate prints its own line, 'ok <gate>: ...' or 'REFUSED <gate>: ...'. No option, variable or answer switches one off,
@@ -461,6 +462,15 @@ def delegate(args: argparse.Namespace) -> int:
         say("NOT started: no worker was started.")
         return 1
     options = ["--brief", args.brief, "--worktree", args.worktree]
+    if args.on is not None:
+        try:
+            worker.check_place(worker.orca_command(), args.on, args.worktree, args.repo_selector, "--repo-selector")
+        except worker.TABLE.Stop as stop:
+            why = [stop.told()]
+        if not gates.answer("computer", why, args.on):
+            say("NOT started: no worker was started.")
+            return 1
+        options += ["--on", args.on]
     for flag, value in (("--repo", args.repo_selector), ("--name", args.worktree_name)):
         options += [flag, value] if value else []
     if worker.run(options + (["--dry-run"] if args.dry_run else [])):
@@ -492,6 +502,7 @@ def main(argv: list[str]) -> int:
     made["merge"].add_argument("--self", dest="own", action="store_true", help="playbook-solo only: your own work, checked by you")
     made["merge"].add_argument("--head", help="with --unreviewed: the head the builder reported; with --self: the head you checked")
     made["delegate"].add_argument("--brief", "--body-file", required=True, help="the agent brief")
+    made["delegate"].add_argument("--on", help="a paired computer to start it on (default: this one)")
     made["delegate"].add_argument("--worktree", default="new-child", help="current, new-child, new-top-level or a selector")
     made["delegate"].add_argument("--repo-selector", help="Orca's name of the repository, for a new worktree")
     made["delegate"].add_argument("--worktree-name", help="the name of a new worktree")
