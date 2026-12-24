@@ -68,7 +68,8 @@ class WrapperTest(unittest.TestCase):
         self.queue = self.tmp / "queue"
         self.procs: list[subprocess.Popen] = []
         self.releases: list[Path] = []
-        own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "CARGO_BUILD_", "RUSTC_WRAPPER", "CMAKE_BUILD_PARALLEL_LEVEL", "GOFLAGS", "PLUGIN_")
+        own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "CARGO_BUILD_", "RUSTC_WRAPPER", "SCCACHE_", "CMAKE_BUILD_PARALLEL_LEVEL", "GOFLAGS",
+               "PLUGIN_")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(own)}
         self.env["GOENV"] = "off"  # never the user's `go env -w` settings
         self.env["SWE_BUILD_SLOT_DIR"] = str(self.queue)
@@ -874,6 +875,15 @@ class SliceTest(BuildSlotTest):
             with self.subTest(**own):
                 server = self.first_server(**self.OWN, **own)
                 self.assertEqual({name: server.get(name) for name in {**self.OWN, **own}}, {**self.OWN, **own})
+
+    def test_the_sccache_server_of_all_builds_never_ends_by_itself(self) -> None:
+        """When it did, the next compile of a job that still ran started one with the environment of that job."""
+        for job in ({}, {"SCCACHE_IDLE_TIMEOUT": "30"}):
+            its_own = job.get("SCCACHE_IDLE_TIMEOUT")
+            for place, expected in (({}, "0"), ({"SCCACHE_SERVER_PORT": "4226"}, "0"),
+                                    ({"SCCACHE_SERVER_PORT": "4227"}, its_own), ({"SCCACHE_SERVER_UDS": "/job/socket"}, its_own)):
+                with self.subTest(**job, **place):
+                    self.assertEqual(self.first_server(**job, **place).get("SCCACHE_IDLE_TIMEOUT"), expected)
 
 
 class BuildTest(unittest.TestCase):
