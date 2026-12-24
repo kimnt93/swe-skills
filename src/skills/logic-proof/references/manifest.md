@@ -109,7 +109,9 @@ on several lines, still one JSON array.
 A run works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
 planted faults leave no trace. The first line on stderr names the folder with the full output of each step. A `prepare` or `compile` step
 waits for a slot of the `build-slot` skill, when that is installed, only if it builds: it calls `cargo`, `cmake`, `go`, `make` or `maturin`, or an
-input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Only one TLC runs at a time, with a small heap. It starts for a model only when no rule of it is broken, but for those marked
+input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Where the user's
+systemd has a memory limit for all jobs (that skill's page), each check runs under it by itself, beside its own limit: do not wrap the gate. A
+check that is ended for memory is "not proved", and the others go on. Only one TLC runs at a time, with a small heap. It starts for a model only when no rule of it is broken, but for those marked
 `known_broken`. Without Java `run`, `save` and `changed` work as usual, and `run --full` says "not proved: the final check needs Java" for the
 rules with a model, exit 2. In CI run it nightly, or by hand; it is not a required check.
 
