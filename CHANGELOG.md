@@ -76,6 +76,8 @@ Working with issues and pull requests:
 - A developer resolves merge conflicts in the files that its issue owns.
 - The reviewer lists a finding it could not prove as "not proven" instead of dropping it.
 - A bot can delegate to a bot on another computer.
+- A bot can start its agent on another computer: `swe-work delegate --on <computer>`, on the same row of the agent table
+  and with the same checks.
 - A chat that one bot opens at another is named after the job, then the sender, in at most 25 letters
   (`Staging disk space · CEO`), so you recognize it in the list on a phone.
 - Every rebase in the skills keeps the agent's name as committer.

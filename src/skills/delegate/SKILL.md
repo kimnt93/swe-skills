@@ -44,7 +44,9 @@ that row's harness, model and effort. It has no option to choose any of them. **
 the owner.** It never falls back to another row, a default or another way of starting an agent. A brief that is at fault
 is refused with what to write instead.
 
-`--worktree current` is only for a worker that edits no tracked file, or when your workspace is the task's own. The
+`--worktree current` is only for a worker that edits no tracked file, or when your workspace is the task's own.
+`--on <computer>` starts it on a paired computer, and
+[you check it there](../bot-orchestration/references/commands.md#an-agent-on-another-computer). The
 commands by hand, steering and cleanup: [the Orca worker](references/orca-session.md). Which harness CLIs this machine
 has: `python3 <this skill>/scripts/discover_agents.py`.
 

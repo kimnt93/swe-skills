@@ -14,7 +14,7 @@ swe-cli agents [check]                # the team's agent table is filled; names 
 swe-cli agents path                   # where the team's table is looked for
 swe-cli agents row "<row>"            # what a row runs on: any row the table has
 swe-cli agents init [file]            # copy the empty template; never overwrites
-swe-cli delegate --brief <file> [--row <row>] [--repo <repo>] [--name <name>] [--worktree <where>] [--dry-run]
+swe-cli delegate --brief <file> [--row <row>] [--on <computer>] [--repo <repo>] [--name <name>] [--worktree <where>] [--dry-run]
                                       # start one Orca worker for a brief, on a row of the agent table
 swe-cli config [show|path|init]       # show config.json, print its path, or create it (never overwrites)
 swe-cli doctor                        # check git, gh, python3, Orca, the harness CLIs and the agent table

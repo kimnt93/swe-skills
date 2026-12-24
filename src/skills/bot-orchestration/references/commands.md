@@ -77,12 +77,30 @@ with the three cells of the brief's row in the [agent table](routing.md), and le
 `none`. `--dry-run` prints the full command.
 
 - **You track the job as an item:** run the command `--dry-run` printed with `--item <n>` added, so Orca links the agent
-  to it.
+  to it. Orca does not take it together with `--on`.
 - **A harness that cannot take a model in a new worktree** (OpenCode needs an existing one;
   `ORCA orchestration worker-start --help` says which): create the worktree first and give it with
   `--worktree path:<path>`.
 - **Orca cannot give the agent the row's model or effort:** report `BLOCKED`; never start it on something else.
 - Start independent agents together, up to about 4.
+
+## An agent on another computer
+
+```bash
+ORCA repo list --environment <computer>      # the id, name and path of each repository there
+@PLUGIN@-work delegate --brief agent-brief.md --on <computer> --repo-selector id:<id> --worktree-name <id-lowercase>
+```
+
+You read, steer, answer and release it by its dispatch id with the same commands as here, without `--on`. The receipt's
+`workspace` is `<repository id>::<path>`: the part after `::` is the worktree's path there. Run the evidence command in it:
+
+```bash
+ORCA terminal create --environment <computer> --worktree "id:<workspace>" --command '<evidence command>; exit'
+ORCA terminal wait --environment <computer> --terminal <handle> --for exit --timeout-ms <ms>    # exitCode 0: it passed
+ORCA terminal show --environment <computer> --terminal <handle>                                 # its last lines
+```
+
+`ORCA worktree ps` and `ORCA worktree rm` see that computer's worktrees with `--environment <computer>`.
 
 ## agent → bot: report
 
