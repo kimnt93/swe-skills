@@ -840,6 +840,41 @@ class SliceTest(BuildSlotTest):
         self.assertIn(f"the sccache server (pid {other}) runs outside {self.slice}", result.stderr)
         self.assertEqual(len(pids.read_text().split()), 2)
 
+    def first_server(self, **env: str) -> dict[str, str]:
+        """The environment that the sccache server gets from the first build. The user of this machine may have a server on
+        the shared port: the command does not see it here, so the test neither finds nor touches it."""
+        tools, seen = self.tmp / "tools", self.tmp / "seen"
+        tools.mkdir(exist_ok=True)
+        (tools / "sccache").write_text(f'#!/bin/sh\n[ "$1" = --start-server ] && env -0 >"{seen}"\n')
+        (tools / "sccache").chmod(0o755)
+        alone = ("import pathlib, runpy, sys\nglob = pathlib.Path.glob\n"
+                 "pathlib.Path.glob = lambda path, name: [] if str(path) == '/proc' else glob(path, name)\n"
+                 "sys.argv.pop(0)\nrunpy.run_path(sys.argv[0], run_name='__main__')")
+        env = {**self.env, "PATH": f"{tools}{os.pathsep}{self.env['PATH']}", "RUSTC_WRAPPER": "sccache", **env}
+        run = subprocess.run([sys.executable, "-c", alone, str(SCRIPT), "--no-slot", *py("pass")], env=env, capture_output=True,
+                             text=True, timeout=WAIT)
+        self.assertEqual((run.returncode, run.stderr), (0, ""))
+        return dict(x.split("=", 1) for x in seen.read_text().split("\0") if x)
+
+    # a job that keeps everything to itself, as a test with a home of its own does
+    OWN = {"HOME": "/job/home", "XDG_CACHE_HOME": "/job/cache", "XDG_CONFIG_HOME": "/job/config", "TMPDIR": "/job/tmp",
+           "SCCACHE_CONF": "/job/sccache.toml", "SCCACHE_DIR": "/job/store", "SCCACHE_CACHE_SIZE": "1G", "SCCACHE_DIRECT": "true",
+           "SCCACHE_LOCAL_RW_MODE": "READ_ONLY"}
+
+    def test_the_sccache_server_of_all_builds_keeps_the_store_of_the_user(self) -> None:
+        import pwd
+        home = {"HOME": pwd.getpwuid(os.getuid()).pw_dir}
+        for port in ({}, {"SCCACHE_SERVER_PORT": ""}, {"SCCACHE_SERVER_PORT": "4226"}):  # three ways to say its own port
+            with self.subTest(**port):
+                server = self.first_server(**self.OWN, **port)
+                self.assertEqual({name: server[name] for name in self.OWN if name in server}, home)
+
+    def test_an_sccache_server_of_its_own_keeps_the_environment_of_its_job(self) -> None:
+        for own in ({"SCCACHE_SERVER_PORT": "4227"}, {"SCCACHE_SERVER_UDS": "/job/socket"}):
+            with self.subTest(**own):
+                server = self.first_server(**self.OWN, **own)
+                self.assertEqual({name: server.get(name) for name in {**self.OWN, **own}}, {**self.OWN, **own})
+
 
 class BuildTest(unittest.TestCase):
     def test_build_keeps_line_endings(self) -> None:
