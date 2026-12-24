@@ -25,7 +25,10 @@ and one line that says so), never what started it. Without the slice the command
 the highest oom_score_adj, so a machine without memory ends it before anything else.
 A daemon that the command leaves behind stays in that scope: it is not ended with the command, and its memory counts
 until it exits (--status names it). The server of sccache, when Cargo is set to use it, gets a scope of its own before
-the command starts, so it holds no slot and does not end with a job.
+the command starts, so it holds no slot and does not end with a job. All builds share the one on sccache's own port, so it
+keeps the store of the user, whatever HOME, XDG_CACHE_HOME or SCCACHE_DIR a job has: ~/.cache/sccache, or the dir that
+[cache.disk] in ~/.config/sccache/config names. A job that sets SCCACHE_SERVER_PORT or SCCACHE_SERVER_UDS gets a server of
+its own, with the job's environment.
 
 Cancel (Linux, macOS): SIGTERM or SIGHUP to this command while it waits leaves the queue; while it builds, the
 signal goes to the build and the processes below it (nothing else), SIGKILL follows after the grace period, and the
@@ -83,6 +86,7 @@ if WINDOWS:
     import msvcrt
 else:
     import fcntl
+    import pwd
 
 EXIT_TIMEOUT = 75
 EXIT_USAGE = 2
@@ -551,32 +555,48 @@ def sccache_program(env: dict[str, str]) -> str | None:
     return shutil.which(wrapper, path=env.get("PATH")) if os.path.basename(wrapper) == "sccache" else None
 
 
+SCCACHE_PORT = "4226"  # sccache's default: the server there works for all builds of the user
+# What a job may set for itself and that server must not get: the places of its store, settings and temporary files. Each of
+# the last four makes sccache ignore [cache.disk] in the user's settings file.
+SCCACHE_PLACES = ("XDG_CACHE_HOME", "XDG_CONFIG_HOME", "SCCACHE_CONF", "TMPDIR",
+                  "SCCACHE_DIR", "SCCACHE_CACHE_SIZE", "SCCACHE_DIRECT", "SCCACHE_LOCAL_RW_MODE")
+
+
+def sccache_address(env: dict[str, str]) -> str:
+    """Where a program with this environment looks for its server."""
+    return env.get("SCCACHE_SERVER_UDS") or env.get("SCCACHE_SERVER_PORT") or SCCACHE_PORT
+
+
 def start_sccache(jobs: Slice, env: dict[str, str]) -> None:
     """Its server does the compiling for every build of the user. Started by a build it would hold that build's slot, end
-    with that job when memory runs out, and count wherever the first build ran."""
+    with that job when memory runs out, and count wherever the first build ran. It also outlives that job: with the job's
+    places, all builds would lose their store when the job is cleaned up, and fail without the folder for temporary files."""
     program = sccache_program(env)
     if not program:
         return
-    port = f"SCCACHE_SERVER_PORT={env.get('SCCACHE_SERVER_PORT', '')}".encode()
+    address = sccache_address(env)
     for proc in Path("/proc").glob("[0-9]*"):
         try:
             words = (proc / "cmdline").read_bytes().split(b"\0")
             if os.path.basename(words[0]) != b"sccache" or len(words) != 2:  # a client has arguments
                 continue
-            has = [x for x in (proc / "environ").read_bytes().split(b"\0") if x.startswith(b"SCCACHE_SERVER_PORT=")]
+            has = dict(x.partition("=")[::2] for x in (proc / "environ").read_text("utf-8", "replace").split("\0"))
         except OSError:
             continue
-        if (has or [b"SCCACHE_SERVER_PORT="])[0] != port:
+        if sccache_address(has) != address:
             continue
         if f"/{jobs.name}/" not in cgroup(proc.name):
             say(f"the sccache server (pid {proc.name}) runs outside {jobs.name}, so what it compiles has no memory limit; "
                 "`sccache --stop-server` when nobody builds, and the next build starts it inside")
         return
     try:
+        if address == SCCACHE_PORT:
+            env = {name: value for name, value in env.items() if name not in SCCACHE_PLACES}
+            env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
         subprocess.run([*scope_command(jobs, "sccache", "continue"), program, "--start-server"], env=bus_env(env),
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
                        preexec_fn=first_to_go)
-    except (OSError, subprocess.SubprocessError):
+    except (KeyError, OSError, subprocess.SubprocessError):  # KeyError: this user is not in the password database
         pass  # the build starts it, as it does without this
 
 
