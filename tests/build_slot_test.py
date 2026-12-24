@@ -6,10 +6,14 @@ install by scripts/install.py, on Linux, macOS and Windows.
 
 It builds dist/<name> first. Each test uses its own temporary queue directory, home and tiny Python commands,
 never a real build, and never touches the user's own queue, bin directory or Go settings. Standard library only.
+
+On Linux with a systemd for the user, SliceTest runs all of it again inside a small slice of its own (300 MB, no swap), which
+it makes and stops; never in the user's jobs.slice. SLICE_REQUIRED=1 makes a machine without one a failure, not a skip.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -56,17 +60,21 @@ def py(code: str) -> list[str]:
     return [sys.executable, "-c", code]
 
 
-class BuildSlotTest(unittest.TestCase):
+class WrapperTest(unittest.TestCase):
+    """What the tests of the command share."""
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="build-slot-test-"))
         self.queue = self.tmp / "queue"
         self.procs: list[subprocess.Popen] = []
         self.releases: list[Path] = []
-        own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL", "GOFLAGS", "PLUGIN_")
+        own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "CARGO_BUILD_", "RUSTC_WRAPPER", "CMAKE_BUILD_PARALLEL_LEVEL", "GOFLAGS", "PLUGIN_")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(own)}
         self.env["GOENV"] = "off"  # never the user's `go env -w` settings
         self.env["SWE_BUILD_SLOT_DIR"] = str(self.queue)
         self.env["SWE_BUILD_SLOT_MAX"] = "1"
+        self.env["SWE_JOBS_SLICE"] = ""  # never the user's own slice, nor their sccache
+        self.env["CARGO_HOME"] = str(self.tmp / "cargo")
         self.count = 0
 
     def tearDown(self) -> None:
@@ -132,7 +140,8 @@ class BuildSlotTest(unittest.TestCase):
     def wait_ok(self, proc, code: int = 0) -> None:
         self.assertEqual(proc.wait(timeout=WAIT), code, proc.log.read_text())
 
-    # --- tests --------------------------------------------------------------------------------------
+
+class BuildSlotTest(WrapperTest):
 
     def test_exit_code_is_the_commands(self) -> None:
         self.assertEqual(self.run_wrapper(py("raise SystemExit(3)")).returncode, 3)
@@ -143,6 +152,9 @@ class BuildSlotTest(unittest.TestCase):
         self.assertEqual(self.run_wrapper(["--bogus"]).returncode, 2)
         self.assertEqual(self.run_wrapper(["--", *py("raise SystemExit(4)")]).returncode, 4)
         if not WINDOWS:
+            plain = self.tmp / "not-executable"
+            plain.write_text("x")
+            self.assertEqual(self.run_wrapper([str(plain)]).returncode, 126)
             killed = self.run_wrapper(py("import os, signal; os.kill(os.getpid(), signal.SIGTERM)"))
             self.assertEqual(killed.returncode, 128 + signal.SIGTERM)
 
@@ -339,7 +351,7 @@ class BuildSlotTest(unittest.TestCase):
 
     # --- cancel: what an agent's stop does (SIGTERM, SIGHUP, SIGKILL; to the wrapper or its process group) ---------
 
-    def build_tree(self, name: str, ignore_term: bool = False, session: bool = True):
+    def build_tree(self, name: str, ignore_term: bool = False, session: bool = True, options: list[str] = ()):
         """A wrapper in its own session running a build that starts a child; returns (wrapper, build pid, child pid)."""
         pids = self.tmp / f"{name}.pids"
         code = ("import os, signal, subprocess, sys, time\n"
@@ -347,7 +359,7 @@ class BuildSlotTest(unittest.TestCase):
                 + "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
                 + f"open({str(pids)!r}, 'w').write(f'{{os.getpid()}} {{child.pid}}')\n"
                 + "time.sleep(60)\n")
-        wrapper = subprocess.Popen([sys.executable, str(SCRIPT)] + py(code), env=self.env, start_new_session=session,
+        wrapper = subprocess.Popen([sys.executable, str(SCRIPT), *options] + py(code), env=self.env, start_new_session=session,
                                    preexec_fn=None if session else os.setpgrp,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         self.procs.append(wrapper)
@@ -510,6 +522,28 @@ class BuildSlotTest(unittest.TestCase):
         self.assertEqual(self.run_wrapper(py("pass"), SWE_BUILD_SLOT_DIR=str(other)).returncode, 0)
         self.assertEqual(other.stat().st_mode & 0o777, 0o755)
 
+    # --- without a slot ------------------------------------------------------------------------------------------
+
+    def test_no_slot_runs_at_once_and_changes_nothing(self) -> None:
+        h, started, release, _ = self.holder("h")
+        wait_until(started.exists, what="the holder")
+        show = py("import os, sys; print('CARGO_BUILD_JOBS' in os.environ, 'BUILD_SLOT_HOLDER' in os.environ); sys.exit(6)")
+        for argv in (["--no-slot", *show], ["--no-slot", "--", *show]):
+            result = self.run_wrapper(argv, SWE_BUILD_SLOT_TIMEOUT="1")
+            self.assertEqual((result.returncode, result.stdout.split(), result.stderr), (6, ["False", "False"], ""))
+        self.assertEqual(self.run_wrapper(["--no-slot"]).returncode, 2)
+        self.assertEqual(self.run_wrapper(["--no-slot", "--status"]).returncode, 2)
+        release.touch()
+        self.wait_ok(h)
+
+    @unittest.skipIf(WINDOWS, "POSIX signals")
+    def test_sigterm_stops_a_command_without_a_slot(self) -> None:
+        wrapper, build, child = self.build_tree("free", options=["--no-slot"])
+        wrapper.terminate()
+        self.assertEqual(wrapper.wait(timeout=WAIT), 128 + signal.SIGTERM)
+        self.assertIn("stopped by SIGTERM: the command is gone\n", wrapper.stderr.read())
+        wait_until(lambda: self.gone(build) and self.gone(child), what="the command and its child to stop")
+
     # --- make: the BUILD_SLOT prefix variable of a project's Makefile --------------------------------------
 
     def makefile(self) -> Path:
@@ -585,6 +619,210 @@ class BuildSlotTest(unittest.TestCase):
         self.assertEqual((tools / "arg.txt").read_text().strip(), "hello")
 
 
+FACTS = """
+import json, os, resource
+fields = dict(line.split(":", 1) for line in open("/proc/self/status"))
+print(json.dumps({"pid": os.getpid(), "cwd": os.getcwd(), "env": dict(os.environ), "umask": os.umask(0),
+    "signals": [fields[x].strip() for x in ("SigBlk", "SigIgn")], "group": os.getpgrp(), "session": os.getsid(0),
+    "limits": [resource.getrlimit(x) for x in range(16)], "fds": sorted(os.listdir("/proc/self/fd")), "nice": os.nice(0),
+    "oom": open("/proc/self/oom_score_adj").read().strip(), "cgroup": open("/proc/self/cgroup").read()}))
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux", "a systemd slice is a thing of Linux")
+class NoSliceTest(WrapperTest):
+    """What a machine without a usable slice does, tried with stand-ins for systemctl and systemd-run."""
+
+    def programs(self, answer: str, systemd_run: str = "exit 1") -> dict[str, str]:
+        folder = self.tmp / "programs"
+        folder.mkdir(exist_ok=True)
+        for name, body in (("systemctl", f"echo \"$*\" >>{self.tmp}/asked\nprintf '{answer}'"),
+                           ("systemd-run", f"echo called >>{self.tmp}/called\n{systemd_run}")):
+            (folder / name).write_text(f"#!/bin/sh\n{body}\n")
+            (folder / name).chmod(0o755)
+        return {"PATH": f"{folder}{os.pathsep}{self.env['PATH']}"}
+
+    def test_it_looks_for_jobs_slice_or_the_name_it_is_given(self) -> None:
+        del self.env["SWE_JOBS_SLICE"]
+        for more, name in (({}, "jobs.slice"), ({"SWE_JOBS_SLICE": "other"}, "other.slice"), ({"SWE_JOBS_SLICE": "a.slice"}, "a.slice")):
+            self.run_wrapper(["--no-slot", *py("pass")], **self.programs(""), **more)
+            self.assertTrue((self.tmp / "asked").read_text().splitlines()[-1].endswith(f" -- {name}"), name)
+        (self.tmp / "asked").unlink()
+        self.run_wrapper(["--no-slot", *py("pass")], **self.programs(""), SWE_JOBS_SLICE="")
+        self.assertFalse((self.tmp / "asked").exists(), "an empty name turns it off")
+
+    def test_without_a_limit_it_runs_as_before_and_says_nothing(self) -> None:
+        for answer in ("", "LoadState=not-found\\nMemoryMax=infinity\\n", "LoadState=loaded\\nMemoryMax=infinity\\n"):
+            result = self.run_wrapper(py("raise SystemExit(3)"), **self.programs(answer), SWE_JOBS_SLICE="mine")
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (3, "", ""), answer)
+            status = self.run_wrapper(["--status"], **self.programs(answer), SWE_JOBS_SLICE="mine").stdout
+            self.assertIn("memory limit: none (this user's systemd has no slice mine.slice with a MemoryMax)\n", status)
+        self.assertFalse((self.tmp / "called").exists())
+        self.assertIn("memory limit: none (SWE_JOBS_SLICE is empty)\n", self.run_wrapper(["--status"]).stdout)
+
+    def test_a_scope_that_cannot_be_made_is_said_and_the_command_runs_once(self) -> None:
+        ready = self.programs("LoadState=loaded\\nMemoryMax=1048576\\nMemorySwapMax=0\\nControlGroup=/x\\n")
+        result = self.run_wrapper(self.appender("ran"), **ready, SWE_JOBS_SLICE="mine")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.order(), ["ran"])
+        self.assertEqual(result.stderr, f"{COMMAND}: cannot start the command in mine.slice: it runs without a memory limit\n")
+
+    def test_the_kernel_ends_the_command_before_other_programs(self) -> None:
+        self.assertEqual(json.loads(self.run_wrapper(py(FACTS)).stdout)["oom"], "1000")
+
+
+def systemd_slice(name: str, limit: int) -> str:
+    """'' when the slice is there now, else why not. A transient unit: no file, and nothing is loaded again."""
+    try:
+        run = subprocess.run(["busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                              "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", name, "fail",
+                              "2", "MemoryMax", "t", str(limit), "MemorySwapMax", "t", "0", "0"],
+                             capture_output=True, text=True, timeout=WAIT)
+    except (OSError, subprocess.SubprocessError) as error:
+        return str(error)
+    return run.stderr.strip() if run.returncode else ""
+
+
+class SliceTest(BuildSlotTest):
+    """Every test above once more inside a slice, and what only a slice does."""
+    slice = f"slottest{os.getpid()}.slice"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        problem = systemd_slice(cls.slice, 300 << 20) if sys.platform == "linux" else "not Linux"
+        if problem and os.environ.get("SLICE_REQUIRED"):
+            raise AssertionError(f"no slice to test in: {problem}")
+        if problem:
+            raise unittest.SkipTest(f"no slice to test in: {problem}")
+        cls.addClassCleanup(subprocess.run, ["systemctl", "--user", "stop", cls.slice], capture_output=True)
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.env["SWE_JOBS_SLICE"] = self.slice
+
+    def hog(self, megabytes: int = 400) -> list[str]:
+        """A job whose child takes too much, and that would go on without it."""
+        child = f"x = bytearray({megabytes} << 20)"
+        return py(f"import subprocess, sys, time\nsubprocess.run([sys.executable, '-c', {child!r}])\n"
+                  f"open({str(self.tmp / 'went-on')!r}, 'w').close()\ntime.sleep(20)")
+
+    def test_the_command_is_the_same_but_for_its_cgroup(self) -> None:
+        work = self.tmp / "work"
+        work.mkdir()
+
+        def facts(name: str, *options: str) -> dict:
+            run = subprocess.run([sys.executable, str(SCRIPT), *options, *py(FACTS)], cwd=work, capture_output=True, text=True,
+                                 env={**self.env, "SWE_JOBS_SLICE": name, "A": "a b\n$c"}, timeout=WAIT,
+                                 preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+            self.assertEqual((run.returncode, run.stderr), (0, ""))
+            return json.loads(run.stdout)
+        for options in ([], ["--no-slot"]):
+            plain, inside = facts("", *options), facts(self.slice, *options)
+            if not options:
+                self.assertEqual((self.queue / "slot-0.owner").read_text().split("\n")[3], str(inside["pid"]))
+                for run in (plain, inside):
+                    self.assertRegex(run["env"].pop("BUILD_SLOT_HOLDER"), "^0:")
+            self.assertIn(f"/{self.slice}/", inside["cgroup"])
+            self.assertNotIn(self.slice, plain["cgroup"])
+            for run in (plain, inside):
+                del run["cgroup"], run["pid"], run["group"], run["env"]["SWE_JOBS_SLICE"]
+            self.assertEqual(inside, plain)
+
+    def test_without_the_variables_of_a_login_it_finds_systemd_and_adds_none(self) -> None:
+        for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "INVOCATION_ID"):
+            self.env.pop(name, None)
+        facts = json.loads(self.run_wrapper(py(FACTS)).stdout)
+        self.assertIn(self.slice, facts["cgroup"])
+        self.assertFalse({"XDG_RUNTIME_DIR", "INVOCATION_ID"} & set(facts["env"]))
+
+    def test_a_job_that_takes_too_much_ends_alone_and_says_so(self) -> None:
+        good, started, release, _ = self.holder("good")
+        bad_started, bad_release = self.tmp / "bad.started", self.tmp / "bad.release"
+        self.releases.append(bad_release)
+        bad = self.start(["--no-slot", *py(f"import os, sys, time\nopen({str(bad_started)!r}, 'w').close()\n"
+                                           f"while not os.path.exists({str(bad_release)!r}): time.sleep(0.05)\nsys.exit(3)")])
+        wait_until(lambda: started.exists() and bad_started.exists(), what="two jobs in the slice")
+        result = self.run_wrapper(["--no-slot", *self.hog()])
+        self.assertEqual(result.returncode, 137, result.stderr)
+        self.assertEqual(result.stderr, f"{COMMAND}: the command was ended for memory (exit code 137): the jobs in {self.slice} share 300 MB\n")
+        self.assertFalse((self.tmp / "went-on").exists(), "a part of the job ran on")
+        self.assertIsNone(good.poll(), "a neighbour in the slice was ended")
+        release.touch()
+        self.wait_ok(good)
+        self.assertEqual(good.log.read_text(), "")
+        bad_release.touch()
+        self.wait_ok(bad, 3)  # it cannot know whose process that was
+        self.assertIn(f"a process in {self.slice} was ended for memory while the command ran, which may be why it failed",
+                      bad.log.read_text())
+
+    def test_a_call_inside_a_job_stays_in_its_scope(self) -> None:
+        inner = [sys.executable, str(SCRIPT), "--no-slot", *py(FACTS)]
+        code = f"import subprocess\nprint(open('/proc/self/cgroup').read().strip(), flush=True)\nsubprocess.run({inner!r})"
+        outer, facts = self.run_wrapper(["--no-slot", *py(code)]).stdout.split("\n", 1)
+        self.assertIn(self.slice, outer)
+        self.assertEqual(json.loads(facts)["cgroup"].strip(), outer)
+
+    def test_systemd_never_gets_the_arguments(self) -> None:
+        started, release = self.tmp / "s.started", self.tmp / "s.release"
+        self.releases.append(release)
+        proc = self.start(["--no-slot", *py(f"import os, time\nopen({str(started)!r}, 'w').close()\n"
+                                            f"while not os.path.exists({str(release)!r}): time.sleep(0.05)"), "tok-secret"])
+        wait_until(started.exists, what="the job")
+        unit = Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()[0]
+        unit = Path(f"/proc/{unit}/cgroup").read_text().strip().rsplit("/", 1)[1]
+        shown = subprocess.run(["systemctl", "--user", "show", unit], capture_output=True, text=True, timeout=WAIT).stdout
+        self.assertIn(f"Description={COMMAND}: {os.path.basename(sys.executable)}\n", shown)
+        self.assertNotIn("tok-secret", shown)
+
+    def test_a_daemon_outlives_its_job_and_status_names_it(self) -> None:
+        pid_file = self.tmp / "daemon.pid"
+        code = ("import subprocess\np = subprocess.Popen(['sleep', '60'], start_new_session=True, stdin=-3, stdout=-3, stderr=-3)\n"
+                f"open({str(pid_file)!r}, 'w').write(str(p.pid))")
+        self.assertEqual(self.run_wrapper(py(code)).returncode, 0)
+        daemon = int(pid_file.read_text())
+        try:
+            self.assertFalse(self.gone(daemon), "the daemon ended with its job")
+            self.assertTrue(self.slot_free(), "a daemon that closes what it inherited holds no slot")
+            status = self.run_wrapper(["--status"]).stdout
+            self.assertRegex(status, rf"memory limit: {self.slice}, \d+ MB of 300 MB used, 0 MB of 0 MB swap\n")
+            self.assertRegex(status, rf"  sleep, pid {daemon}: \d+ MB, 1 processes\n")
+            self.assertRegex(status, r"memory available on this machine: \d+(\.\d)? [GM]B\n")
+        finally:
+            os.kill(daemon, signal.SIGKILL)
+
+    def test_the_sccache_server_gets_a_scope_of_its_own(self) -> None:
+        tools, pids = self.tmp / "tools", self.tmp / "server.pids"
+        tools.mkdir()
+        hold = self.tmp / "hold"
+        os.mkfifo(hold)
+        # the server is a process with that name and no argument, as the real one
+        (tools / "sccache").write_text(f'#!/bin/bash\n[ "$1" = --start-server ] || exit 9\n'
+                                       f'setsid bash -c \'exec -a sccache cat <>"{hold}"\' >/dev/null 2>&1 &\necho $! >>"{pids}"\nsleep 0.5\n')
+        (tools / "sccache").chmod(0o755)
+        self.env.update(PATH=f"{tools}{os.pathsep}{self.env['PATH']}", SCCACHE_SERVER_PORT="1")
+        self.assertEqual(self.run_wrapper(py("pass")).returncode, 0)
+        self.assertFalse(pids.exists(), "Cargo does not use sccache here")
+        (self.tmp / "cargo").mkdir()
+        (self.tmp / "cargo" / "config.toml").write_text('[build]\nrustc-wrapper = "sccache"\n')
+        self.assertEqual(self.run_wrapper(self.hog()).returncode, 137)
+        server = int(pids.read_text())
+        self.addCleanup(lambda: self.gone(server) or os.kill(server, signal.SIGKILL))
+        self.assertFalse(self.gone(server), "the server ended with the job")
+        self.assertIn(self.slice, Path(f"/proc/{server}/cgroup").read_text())
+        self.assertTrue(self.slot_free(), "the server holds the slot")
+        self.assertEqual(self.run_wrapper(py("pass"), RUSTC_WRAPPER="").stderr, "")
+        self.assertEqual(len(pids.read_text().split()), 1, "one server is enough")
+        # one that somebody started elsewhere is left alone, and named
+        os.kill(server, signal.SIGKILL)
+        wait_until(lambda: self.gone(server), what="the server to end")
+        subprocess.run([str(tools / "sccache"), "--start-server"], env=self.env, check=True)
+        other = int(pids.read_text().split()[1])
+        self.addCleanup(os.kill, other, signal.SIGKILL)
+        result = self.run_wrapper(py("pass"))
+        self.assertIn(f"the sccache server (pid {other}) runs outside {self.slice}", result.stderr)
+        self.assertEqual(len(pids.read_text().split()), 2)
+
+
 class BuildTest(unittest.TestCase):
     def test_build_keeps_line_endings(self) -> None:
         """A Windows checkout has CRLF files; the build must not turn them into CR CR LF (it broke the script)."""
@@ -610,7 +848,8 @@ class InstallTest(unittest.TestCase):
         self.home.mkdir()
         own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "PLUGIN_", "BIN_DIR")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(own)}
-        self.env.update(PLUGIN_HOME=str(self.home), SWE_BUILD_SLOT_DIR=str(self.tmp / "queue"), GOENV="off")
+        self.env.update(PLUGIN_HOME=str(self.home), SWE_BUILD_SLOT_DIR=str(self.tmp / "queue"), GOENV="off",
+                        SWE_JOBS_SLICE="")
         self.bin = self.home / ".local" / "bin"
         self.files = [f"{COMMAND}.cmd", f"{COMMAND}.py"] if WINDOWS else [COMMAND]
         if (DIST / "skills" / "github" / "scripts" / "work.py").exists():  # the installer's second command

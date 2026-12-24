@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """@PLUGIN@-build-slot: run a heavy build command of any language in one of a few shared build slots.
 
-    @PLUGIN@-build-slot <command> [args...]    run the command (as given, no shell) when a slot is free
-    @PLUGIN@-build-slot --status               print the slots and who waits
-    @PLUGIN@-build-slot --help                 print this help
+    @PLUGIN@-build-slot <command> [args...]              run the command (as given, no shell) when a slot is free
+    @PLUGIN@-build-slot --no-slot <command> [args...]    run it now, without a slot, under the memory limit below: tests
+    @PLUGIN@-build-slot --status                         print the slots, who waits, and the memory limit and its use
+    @PLUGIN@-build-slot --help                           print this help
 
 Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user.
 
@@ -15,6 +16,16 @@ Environment (exported by the caller):
     SWE_BUILD_SLOT_TIMEOUT  seconds to wait for a slot, then exit 75 without running (default: no limit)
     SWE_BUILD_SLOT_DIR      the queue directory (default ~/.cache/build-slot)
     SWE_BUILD_SLOT_GRACE    seconds a cancelled build gets after SIGTERM before SIGKILL (default 10)
+    SWE_JOBS_SLICE          the systemd slice that limits the memory of all jobs (default jobs.slice; empty: none)
+
+Memory (Linux): when the user's systemd knows that slice and it has a MemoryMax, the command runs in it, in a scope of
+its own; its pid, signals, exit code, working directory, environment and slot stay as they are. All jobs in the slice
+share the limit. When it is reached the kernel ends the largest process there and the rest of its job (exit code 137,
+and one line that says so), never what started it. Without the slice the command runs as it is. On every Linux it gets
+the highest oom_score_adj, so a machine without memory ends it before anything else.
+A daemon that the command leaves behind stays in that scope: it is not ended with the command, and its memory counts
+until it exits (--status names it). The server of sccache, when Cargo is set to use it, gets a scope of its own before
+the command starts, so it holds no slot and does not end with a job.
 
 Cancel (Linux, macOS): SIGTERM or SIGHUP to this command while it waits leaves the queue; while it builds, the
 signal goes to the build and the processes below it (nothing else), SIGKILL follows after the grace period, and the
@@ -54,14 +65,18 @@ when the wrapper's handle closes, so the build cannot outlive its slot. Standard
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import secrets
+import select
 import shutil
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 WINDOWS = os.name == "nt"
 if WINDOWS:
@@ -73,6 +88,7 @@ EXIT_TIMEOUT = 75
 EXIT_USAGE = 2
 HOLDER_ENV = "BUILD_SLOT_HOLDER"  # shared with older copies, so a nested call of either reuses the slot
 PROG = "@PLUGIN@-build-slot"
+SLICE_ENV = "SWE_JOBS_SLICE"
 MAX_ENV, JOBS_ENV, TIMEOUT_ENV, DIR_ENV, GRACE_ENV = (
     f"SWE_BUILD_SLOT_{k}" for k in ("MAX", "JOBS", "TIMEOUT", "DIR", "GRACE"))
 RENAMED = {"BUILD_SLOT_SLOTS": MAX_ENV, "BUILD_SLOT_JOBS": JOBS_ENV, "BUILD_SLOT_TIMEOUT": TIMEOUT_ENV,
@@ -406,6 +422,171 @@ def windows_job() -> object | None:
     return job
 
 
+# --- the memory limit of all jobs: a systemd slice (Linux) --------------------------------------------
+
+CGROUPS = Path("/sys/fs/cgroup")
+# Runs in the new scope, as the pid that the command gets. systemd-run changes the two variables; Python ignores the two
+# signals; the pipe tells the wrapper which cgroup this is and why the command could not start, and closes when it did.
+JOIN = """
+import json, os, signal, sys
+pipe, argv = int(sys.argv[1]), sys.argv[3:]
+for name, value in json.loads(sys.argv[2]).items():
+    os.environ.pop(name, None)
+    if value is not None:
+        os.environ[name] = value
+os.set_inheritable(pipe, False)
+with open("/proc/self/cgroup") as file:
+    os.write(pipe, next((x[3:] for x in file if x.startswith("0::")), "\\n").encode())
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+try:
+    os.execvp(argv[0], argv)
+except OSError as error:
+    os.write(pipe, str(error.errno).encode())
+"""
+
+
+class Slice(NamedTuple):
+    name: str
+    limit: int
+    swap: int | None  # None: no limit of its own
+    folder: Path  # its cgroup; not there before its first job
+
+    def says(self) -> str:
+        return f"the jobs in {self.name} share {size(self.limit)}" + (f" and {size(self.swap)} of swap" if self.swap else "")
+
+
+def size(count: int) -> str:
+    return f"{count / 2**30:.1f}".removesuffix(".0") + " GB" if count >= 2**30 else f"{count / 2**20:.0f} MB"
+
+
+def number(path: Path, key: str = "") -> int:
+    """The number in a cgroup file, or the one behind `key`; 0 when it cannot be read."""
+    try:
+        words = path.read_text(encoding="ascii").split()
+        return int(words[words.index(key) + 1] if key else words[0])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def slice_name() -> str:
+    name = os.environ.get(SLICE_ENV, "jobs.slice").strip()
+    return name + ".slice" if name and not name.endswith(".slice") else name
+
+
+def bus_env(env: dict[str, str]) -> dict[str, str]:
+    """env with the way to the user's systemd, which a service or a login without a session does not have."""
+    folder = f"/run/user/{os.getuid()}"
+    return env if env.get("XDG_RUNTIME_DIR") or not os.path.isdir(folder) else {**env, "XDG_RUNTIME_DIR": folder}
+
+
+def find_slice() -> Slice | None:
+    """The slice, when this user's systemd knows it and it has a memory limit."""
+    name = slice_name()
+    if not name or sys.platform != "linux" or not shutil.which("systemd-run"):
+        return None
+    asked = [f"--property={x}" for x in ("LoadState", "MemoryMax", "MemorySwapMax", "ControlGroup")]
+    try:
+        out = subprocess.run(["systemctl", "--user", "show", *asked, "--", name], env=bus_env(dict(os.environ)),
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30).stdout
+    except subprocess.TimeoutExpired:
+        say(f"systemd does not answer: no memory limit from {name}")
+        return None
+    except OSError:
+        return None
+    has = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    if has.get("LoadState") != "loaded" or not has.get("MemoryMax", "").isdigit():
+        return None
+    swap = has.get("MemorySwapMax", "")
+    return Slice(name, int(has["MemoryMax"]), int(swap) if swap.isdigit() else None,
+                 CGROUPS / has.get("ControlGroup", "").lstrip("/"))
+
+
+def cgroup(pid: int | str) -> str:
+    try:
+        lines = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    return next((line[3:] for line in lines if line.startswith("0::")), "")
+
+
+def slice_to_join() -> Slice | None:
+    """The slice for a new job; None also for a call inside a job, which stays in the scope of that job."""
+    return None if f"/{slice_name()}/" in cgroup("self") else find_slice()
+
+
+def scope_command(jobs: Slice, program: str, on_memory: str) -> list[str]:
+    """The start of a command line that runs in a scope of the slice. The description replaces the default, which is the
+    whole command line and would put its arguments into the journal."""
+    command = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--slice={jobs.name}",
+               f"--description={PROG}: {program}"]
+    try:
+        version = subprocess.run(["systemd-run", "--version"], capture_output=True, text=True, timeout=10).stdout.split()[1]
+        if int(re.match(r"\d+", version).group()) >= 253:  # the first with this setting for a scope
+            command.append(f"--property=OOMPolicy={on_memory}")
+    except (OSError, subprocess.SubprocessError, IndexError, AttributeError):
+        pass
+    return [*command, "--"]
+
+
+def first_to_go() -> None:
+    """Between fork and exec: when memory runs out the kernel ends this process and those below it first."""
+    try:
+        with open("/proc/self/oom_score_adj", "w", encoding="ascii") as file:
+            file.write("1000")
+    except OSError:
+        pass
+
+
+def sccache_program(env: dict[str, str]) -> str | None:
+    """sccache's path when Cargo compiles through it: the environment, else Cargo's own config file."""
+    wrapper = env.get("RUSTC_WRAPPER", env.get("CARGO_BUILD_RUSTC_WRAPPER"))
+    if wrapper is None:
+        try:
+            text = (Path(env.get("CARGO_HOME") or Path.home() / ".cargo") / "config.toml").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            text = ""
+        found = re.search(r"""^\s*rustc-wrapper\s*=\s*["'](.+?)["']""", text, re.M)
+        wrapper = found.group(1) if found else ""
+    return shutil.which(wrapper, path=env.get("PATH")) if os.path.basename(wrapper) == "sccache" else None
+
+
+def start_sccache(jobs: Slice, env: dict[str, str]) -> None:
+    """Its server does the compiling for every build of the user. Started by a build it would hold that build's slot, end
+    with that job when memory runs out, and count wherever the first build ran."""
+    program = sccache_program(env)
+    if not program:
+        return
+    port = f"SCCACHE_SERVER_PORT={env.get('SCCACHE_SERVER_PORT', '')}".encode()
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            words = (proc / "cmdline").read_bytes().split(b"\0")
+            if os.path.basename(words[0]) != b"sccache" or len(words) != 2:  # a client has arguments
+                continue
+            has = [x for x in (proc / "environ").read_bytes().split(b"\0") if x.startswith(b"SCCACHE_SERVER_PORT=")]
+        except OSError:
+            continue
+        if (has or [b"SCCACHE_SERVER_PORT="])[0] != port:
+            continue
+        if f"/{jobs.name}/" not in cgroup(proc.name):
+            say(f"the sccache server (pid {proc.name}) runs outside {jobs.name}, so what it compiles has no memory limit; "
+                "`sccache --stop-server` when nobody builds, and the next build starts it inside")
+        return
+    try:
+        subprocess.run([*scope_command(jobs, "sccache", "continue"), program, "--start-server"], env=bus_env(env),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
+                       preexec_fn=first_to_go)
+    except (OSError, subprocess.SubprocessError):
+        pass  # the build starts it, as it does without this
+
+
+def say_memory(jobs: Slice, code: int) -> None:
+    if code == 137:
+        say(f"the command was ended for memory (exit code 137): {jobs.says()}")
+    else:
+        say(f"a process in {jobs.name} was ended for memory while the command ran, which may be why it failed: {jobs.says()}")
+
+
 # --- running the command ----------------------------------------------------------------------------
 
 def resolve(argv: list[str]) -> list[str]:
@@ -457,9 +638,10 @@ class Build:
     its pid).
     """
 
-    def __init__(self, child: subprocess.Popen, grace: int) -> None:
+    def __init__(self, child: subprocess.Popen, grace: int, slot: bool) -> None:
         self.child = child
         self.grace = grace
+        self.slot = slot
         self.cancelled = 0
         self.started: set[int] = set()
 
@@ -505,37 +687,94 @@ class Build:
                 self.signal(signal.SIGKILL)
                 deadline = time.monotonic() + self.grace
         if self.cancelled:
-            say(f"stopped by {signal.Signals(self.cancelled).name}: the build is gone and its slot is free")
+            say(f"stopped by {signal.Signals(self.cancelled).name}: "
+                + ("the build is gone and its slot is free" if self.slot else "the command is gone"))
             return 128 + self.cancelled
         return 128 - code if code < 0 else code
 
 
 def run(argv: list[str], env: dict[str, str], slot_fd: int | None, started=None) -> int:
-    kwargs = {}
-    if slot_fd is not None and not WINDOWS:
-        kwargs["pass_fds"] = (slot_fd,)
+    jobs = slice_to_join()
+    if jobs:
+        start_sccache(jobs, env)
+        code = run_in(jobs, argv, env, slot_fd, started)
+        if code is not None:
+            return code
+        say(f"cannot start the command in {jobs.name}: it runs without a memory limit")
+    return run_in(None, argv, env, slot_fd, started)
+
+
+def run_in(jobs: Slice | None, argv: list[str], env: dict[str, str], slot_fd: int | None, started=None) -> int | None:
+    """The exit code. None: systemd did not make the scope, and the command did not run."""
+    command, fds, report = resolve(argv), [] if slot_fd is None else [slot_fd], None
+    program, kwargs = argv[0], {}
+    if jobs:
+        report, pipe = os.pipe()
+        fds.append(pipe)
+        back = json.dumps({name: env.get(name) for name in ("INVOCATION_ID", "XDG_RUNTIME_DIR")})
+        command = [*scope_command(jobs, os.path.basename(program), "kill"), sys.executable, "-I", "-S", "-c", JOIN,
+                   str(pipe), back, *command]
+        env = bus_env(env)
+    if not WINDOWS:
+        kwargs["pass_fds"] = fds
+    if sys.platform == "linux":
+        kwargs["preexec_fn"] = first_to_go
     try:
-        child = subprocess.Popen(resolve(argv), env=env, **kwargs)
-    except FileNotFoundError:
-        say(f"command not found: {argv[0]}")
-        return 127
-    except PermissionError:
-        say(f"command not executable: {argv[0]}")
-        return 126
+        child = subprocess.Popen(command, env=env, **kwargs)
     except OSError as exc:
-        say(f"cannot start {argv[0]}: {exc}")
-        return 126
-    if started:
-        started(child.pid)
+        return cannot_start(program, exc)
+    finally:
+        if jobs:
+            os.close(pipe)
     # Ctrl+C at a terminal reaches the build itself (same process group or console); the wrapper only waits for it.
-    signal.signal(signal.SIGINT, lambda *_: None)
+    before = {signal.SIGINT: signal.signal(signal.SIGINT, lambda *_: None)}
     if WINDOWS:  # the Job Object ends the build with this process
+        if started:
+            started(child.pid)
         code = child.wait()
         return 128 - code if code < 0 else code
-    build = Build(child, env_int(GRACE_ENV, 10, 0))
-    for name in ("SIGTERM", "SIGHUP"):
-        signal.signal(getattr(signal, name), build.cancel)
-    return build.wait()
+    build = Build(child, env_int(GRACE_ENV, 10, 0), slot_fd is not None)
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        before[signum] = signal.signal(signum, build.cancel)
+    kills = 0
+    if jobs:
+        place, _, error = joined(report, build).partition("\n")
+        if not place and not build.cancelled and child.wait() >= 0:  # by a signal it was stopped, not refused
+            for signum, handler in before.items():
+                signal.signal(signum, handler)
+            return None
+        if error:
+            child.wait()
+            return cannot_start(program, OSError(int(error), os.strerror(int(error))))
+        events = CGROUPS / place.partition(f"/{jobs.name}/")[0].lstrip("/") / jobs.name / "memory.events"
+        kills = number(events, "oom_kill")
+    if started:
+        started(child.pid)
+    code = build.wait()
+    if jobs and code and not build.cancelled and number(events, "oom_kill") > kills:
+        say_memory(jobs, code)
+    return code
+
+
+def cannot_start(program: str, error: OSError) -> int:
+    if isinstance(error, FileNotFoundError):
+        say(f"command not found: {program}")
+        return 127
+    say(f"command not executable: {program}" if isinstance(error, PermissionError) else f"cannot start {program}: {error}")
+    return 126
+
+
+def joined(report: int, build: Build) -> str:
+    """What JOIN wrote; the end of the pipe is the start of the command. Empty when it never ran."""
+    text = b""
+    with os.fdopen(report, "rb", buffering=0) as pipe:
+        while not build.cancelled:
+            if select.select([pipe], [], [], 0.2)[0]:
+                more = pipe.read(4096)
+                if not more:
+                    break
+                text += more
+    return text.decode("utf-8", "replace")
 
 
 def go_env_file() -> Path | None:
@@ -635,6 +874,12 @@ def main_run(argv: list[str]) -> int:
         os.close(slot_fd)
 
 
+def main_no_slot(argv: list[str]) -> int:
+    if WINDOWS:
+        windows_job()
+    return run(argv, dict(os.environ), None)
+
+
 def running(pid: int) -> bool:
     if WINDOWS:
         return True  # only shown as gone where that can be told
@@ -670,21 +915,48 @@ def main_status() -> int:
     print(f"{len(waiting)} waiting")
     for position, path in enumerate(waiting, 1):
         print(f"  {position}. ticket {ticket_number(path)}, pid {path.stem.split('-', 1)[1]}")
+    print_memory()
     return 0
 
 
+def print_memory() -> None:
+    jobs, name = find_slice(), slice_name()
+    if not jobs:
+        why = f"{SLICE_ENV} is empty" if not name else "only Linux with systemd has one" if sys.platform != "linux" \
+            else f"this user's systemd has no slice {name} with a MemoryMax"
+        print(f"memory limit: none ({why})")
+    else:
+        used, swap = number(jobs.folder / "memory.current"), number(jobs.folder / "memory.swap.current")
+        print(f"memory limit: {jobs.name}, {size(used)} of {size(jobs.limit)} used"
+              + ("" if jobs.swap is None else f", {size(swap)} of {size(jobs.swap)} swap"))
+        for scope in sorted(jobs.folder.glob("*.scope")):  # also a daemon that a job left behind
+            try:
+                pids = (scope / "cgroup.procs").read_text(encoding="ascii").split()
+                first = Path(f"/proc/{pids[0]}/comm").read_text(encoding="utf-8", errors="replace").strip()
+            except (OSError, IndexError):
+                continue
+            print(f"  {first}, pid {pids[0]}: {size(number(scope / 'memory.current'))}, {len(pids)} processes")
+    if sys.platform == "linux":
+        print(f"memory available on this machine: {size(number(Path('/proc/meminfo'), 'MemAvailable:') * 1024)}")
+
+
 def main(argv: list[str]) -> int:
+    no_slot = argv[:1] == ["--no-slot"]
+    if no_slot:
+        argv = argv[1:]
     if argv[:1] == ["--"]:
         argv = argv[1:]
+    elif no_slot:
+        pass
     elif argv[:1] == ["--status"]:
         return main_status()
     elif argv[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
         return 0
     if not argv or argv[0].startswith("-"):
-        say(f"usage: {PROG} <command> [args...]   or   {PROG} --status | --help")
+        say(f"usage: {PROG} [--no-slot] <command> [args...]   or   {PROG} --status | --help")
         return EXIT_USAGE
-    return main_run(argv)
+    return main_no_slot(argv) if no_slot else main_run(argv)
 
 
 if __name__ == "__main__":
