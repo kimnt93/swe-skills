@@ -53,7 +53,8 @@ them. `make publish` refuses a version without an entry.
   after a refusal. A solo merge is checked by it too (`merge <pr> --self --head <sha>`).
 - **`swe-build-slot`** limits how many heavy builds run at once on a shared machine. With `--no-slot` it takes heavy tests
   too, and where the user's systemd has a `jobs.slice` with a `MemoryMax`, all of them share that limit: when memory runs
-  out a job ends, not the program that runs the agents.
+  out a job ends, not the program that runs the agents. The `sccache` server of all builds keeps the user's store, whatever
+  `HOME` or `SCCACHE_DIR` a job has; name another one in `~/.config/sccache/config`.
 - Agents decide what can be undone and ask only about the rest. Your own business rules, such as a blocked merge window,
   stand in your project's `AGENTS.md`.
 

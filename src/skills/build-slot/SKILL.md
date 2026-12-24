@@ -110,5 +110,8 @@ code is the command's own. Every caller on a machine uses the same `SWE_BUILD_SL
   until it exits: start such a daemon before the build, with `--no-slot`.
 - **In the slice** such a daemon outlives its job, and its memory counts until it exits: `--status` names it; stop one that
   you started. It ends with the job when that is ended for memory. The server of `sccache` is started beside the jobs for you.
+- **That server works for all builds,** so it keeps the user's store, not one of the job that came first. Another folder
+  stands in `~/.config/sccache/config` (`dir` under `[cache.disk]`): `SCCACHE_DIR` does not move it. A job that needs a cache
+  of its own sets `SCCACHE_SERVER_PORT` to a free port.
 - **Windows:** the command is the `@PLUGIN@-build-slot.cmd` launcher. `.cmd` and `.bat` tools such as `npm` are run by
   `cmd.exe`, which reads `& | < > ^ %` in their arguments: pass plain arguments only.
