@@ -29,7 +29,7 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 | [architect](../src/skills/architect/SKILL.md) | Sketch types and module shape twice, pick one, then implement against it |
 | [blast-radius](../src/skills/blast-radius/SKILL.md) | Find what a change could break elsewhere, and prove why it is safe |
 | [bot-orchestration](../src/skills/bot-orchestration/SKILL.md) | Bots delegate to bots and run their own agents; agents report only to their bot |
-| [build-slot](../src/skills/build-slot/SKILL.md) | Limit concurrent heavy builds of any language on a shared machine: swe-build-slot <command> |
+| [build-slot](../src/skills/build-slot/SKILL.md) | Limit heavy builds and the memory of all jobs on a shared machine: swe-build-slot <command> |
 | [changelog](../src/skills/changelog/SKILL.md) | Change logs: a CHANGELOG.md entry in every PR that changes behaviour, and the release steps |
 | [correct](../src/skills/correct/SKILL.md) | Make a repeated mistake impossible, or a task's lesson last, with a check before a sentence |
 | [delegate](../src/skills/delegate/SKILL.md) | One task to one Orca worker, on a row of the team's agent table; check before landing |

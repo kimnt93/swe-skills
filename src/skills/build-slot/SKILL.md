@@ -1,33 +1,38 @@
 ---
 name: build-slot
-description: "Before a heavy compile, image build, make target or build script in any language, and when builds slow a shared machine: `@PLUGIN@-build-slot <command>` waits for one of 2 build slots, then runs it."
+description: "Before a heavy compile, image build, make target or test run in any language, and when jobs fill a shared machine: `@PLUGIN@-build-slot <command>` waits for one of 2 build slots; `--no-slot` is for tests."
 metadata:
   group: process
-  summary: "Limit concurrent heavy builds of any language on a shared machine: @PLUGIN@-build-slot <command>"
+  summary: "Limit heavy builds and the memory of all jobs on a shared machine: @PLUGIN@-build-slot <command>"
 ---
 
 # Build slot
 
-At most 2 heavy builds run at once on this machine (per user); the others wait in arrival order.
+At most 2 heavy builds run at once on this machine (per user); the others wait in arrival order. Builds and heavy tests
+share one [memory limit](#memory).
 
 ```bash
-@PLUGIN@-build-slot <command> [args...]
+@PLUGIN@-build-slot <command> [args...]              # a heavy build: waits for a slot
+@PLUGIN@-build-slot --no-slot <command> [args...]    # heavy tests: at once, under the memory limit
 ```
 
 The command runs as given, with no shell (for `&&` or a pipe, make one call per command), and its exit code is
-returned. `--status` prints the slots and who waits; `--help` prints the settings and the details. Not found? Run the
-script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` (`python` or `py` on Windows,
+returned. `--status` prints the slots, who waits and the memory in use; `--help` prints the settings and the details. Not
+found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` (`python` or `py` on Windows,
 `<skill-dir>` is this file's directory), and tell the user `make install` puts the command in `~/.local/bin`.
 
 ## Steps
 
 1. Before you run a build, a `make` target or a build script, decide whether it is heavy: read what it runs (its
    prerequisites and the scripts it calls).
-2. Heavy: run it through `@PLUGIN@-build-slot`, compiling inside the slot and running tests outside it (table below).
+2. Heavy: run it through `@PLUGIN@-build-slot`, compiling inside the slot and running heavy tests with `--no-slot` (table
+   below). At most two heavy jobs at once for you and the agents you started together; with less than 4 GB available in
+   `--status`, wait before you start another.
 3. Long, or it may wait for a slot: run it in the background (below). Waiting counts toward a command's timeout.
 4. While it waits: do not bypass the queue or start a second copy. A cancelled and rerun command goes to the back of
    the queue.
-5. Put the same rule in every brief to an agent you start: "run heavy builds through `@PLUGIN@-build-slot`".
+5. Put the same rule in every brief to an agent you start: "run heavy builds through `@PLUGIN@-build-slot`, heavy
+   tests through `@PLUGIN@-build-slot --no-slot`".
 
 ## Run in the background, check, cancel
 
@@ -44,9 +49,19 @@ script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` 
   `wrapper gone` with the build pid: `kill <build pid>` (only a build you started) frees the slot.
 - **Windows:** `Stop-Process -Id <wrapper pid>` or `taskkill /F /PID <wrapper pid>` ends the build and frees the slot.
 
+## Memory
+
+On Linux, when the user's systemd has a slice `jobs.slice` with a `MemoryMax` (`SWE_JOBS_SLICE` names another one, empty turns
+it off), every command runs in it. When the jobs together reach the limit, the kernel ends the largest one, and neither you
+nor the others. It exits `137` and says `the command was ended for memory`. Then do not just start it again: look at
+`--status`, wait for the others, or run it with fewer jobs or test workers. Without that slice nothing limits the memory:
+`--status` says so.
+
+What Docker runs, and an emulator, is not in the slice.
+
 ## What to run through a slot
 
-| Language / tool | Through a slot | Not through a slot |
+| Language / tool | Through a slot | Without: `--no-slot` when it is heavy |
 |---|---|---|
 | Rust | `cargo build`, `cargo check`, `cargo clippy`, `cargo test --workspace --no-run`, `maturin build --release`, `maturin develop` | then `cargo test --workspace` (may still compile a little, such as doctests); `cargo fmt` |
 | Go, when measured heavy | `go build ./...`, `go test -c -o <dir>/ ./...` (compiles the tests) | then `go test ./...`; `gofmt` |
@@ -65,13 +80,13 @@ the Docker daemon, which the slot does not limit.
 
 1. **It only builds** (heavy): wrap the whole call: `@PLUGIN@-build-slot make build`.
 2. **It mixes a build with tests or lint** (such as `verify`) **and the Makefile has the `BUILD_SLOT` prefix
-   variable:** do not wrap `make`; pass the command, so only the prefixed compile lines take a slot:
-   `BUILD_SLOT=@PLUGIN@-build-slot make verify`.
+   variable:** pass the command, so all of it is under the memory limit and only the prefixed compile lines take a slot:
+   `@PLUGIN@-build-slot --no-slot make verify BUILD_SLOT=@PLUGIN@-build-slot`.
 3. **It mixes them without the variable:** wrap the whole `make` call and accept that the slot is held during the
    tests. Edit the project's Makefile only when your task includes it.
 
-`make -n` shows a target's lines, but it still runs lines marked `+` or that call `$(MAKE)`. Never wrap `make` and also
-pass `BUILD_SLOT`: the inner calls reuse the outer slot. The Makefile convention, empty by default so people and CI run
+`make -n` shows a target's lines, but it still runs lines marked `+` or that call `$(MAKE)`. Never wrap `make` in a slot and
+also pass `BUILD_SLOT`: the inner calls reuse the outer slot. The Makefile convention, empty by default so people and CI run
 unchanged:
 
 ```make
@@ -85,13 +100,15 @@ verify:
 ## Settings and exit codes
 
 `@PLUGIN@-build-slot --help` lists them. The ones you meet: `SWE_BUILD_SLOT_TIMEOUT=<seconds>` gives up waiting and exits
-`75` without running the command; `143` means it was cancelled; every other code is the command's own. Every caller on a
-machine uses the same `SWE_BUILD_SLOT_MAX` (2).
+`75` without running the command; `143` means it was cancelled; `137` that it was ended for memory or killed; every other
+code is the command's own. Every caller on a machine uses the same `SWE_BUILD_SLOT_MAX` (2).
 
 ## Caveats
 
 - The queue keeps the program's name, never its arguments, readable by you only (Linux and macOS).
 - **Linux and macOS:** a background daemon the build starts (a compiler cache server, a build daemon) holds the slot
-  until it exits: start such a daemon before the build, outside the wrapper.
+  until it exits: start such a daemon before the build, with `--no-slot`.
+- **In the slice** such a daemon outlives its job, and its memory counts until it exits: `--status` names it; stop one that
+  you started. It ends with the job when that is ended for memory. The server of `sccache` is started beside the jobs for you.
 - **Windows:** the command is the `@PLUGIN@-build-slot.cmd` launcher. `.cmd` and `.bat` tools such as `npm` are run by
   `cmd.exe`, which reads `& | < > ^ %` in their arguments: pass plain arguments only.
