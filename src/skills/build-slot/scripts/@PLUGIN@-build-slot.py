@@ -27,8 +27,9 @@ A daemon that the command leaves behind stays in that scope: it is not ended wit
 until it exits (--status names it). The server of sccache, when Cargo is set to use it, gets a scope of its own before
 the command starts, so it holds no slot and does not end with a job. All builds share the one on sccache's own port, so it
 keeps the store of the user, whatever HOME, XDG_CACHE_HOME or SCCACHE_DIR a job has: ~/.cache/sccache, or the dir that
-[cache.disk] in ~/.config/sccache/config names. A job that sets SCCACHE_SERVER_PORT or SCCACHE_SERVER_UDS gets a server of
-its own, with the job's environment.
+[cache.disk] in ~/.config/sccache/config names. It never ends by itself: stop it once after a change of that file or an
+update of sccache. A job that sets SCCACHE_SERVER_PORT or SCCACHE_SERVER_UDS gets a server of its own, with the job's
+environment.
 
 Cancel (Linux, macOS): SIGTERM or SIGHUP to this command while it waits leaves the queue; while it builds, the
 signal goes to the build and the processes below it (nothing else), SIGKILL follows after the grace period, and the
@@ -593,6 +594,9 @@ def start_sccache(jobs: Slice, env: dict[str, str]) -> None:
         if address == SCCACHE_PORT:
             env = {name: value for name, value in env.items() if name not in SCCACHE_PLACES}
             env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
+            # 0: it never ends. By default it does after 10 idle minutes, and then the next compile of a job that still runs
+            # starts one with the environment of that job.
+            env["SCCACHE_IDLE_TIMEOUT"] = "0"
         subprocess.run([*scope_command(jobs, "sccache", "continue"), program, "--start-server"], env=bus_env(env),
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
                        preexec_fn=first_to_go)
