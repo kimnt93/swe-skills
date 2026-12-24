@@ -790,6 +790,24 @@ class SliceTest(BuildSlotTest):
         finally:
             os.kill(daemon, signal.SIGKILL)
 
+    def test_the_gate_of_logic_proof_goes_on_when_a_check_is_ended(self) -> None:
+        home = self.tmp / "project"
+        home.mkdir()
+        (home / "hog.py").write_text("import resource\nprint('own limit', resource.getrlimit(resource.RLIMIT_AS)[0], flush=True)\n"
+                                     "x = bytearray(400 << 20)\nprint('PASSED t::test_a')\n")
+        (home / "logic.json").write_text(json.dumps({
+            "covered": ["hog.py"], "compile": [["true"]],
+            "tests": [{"command": ["sh", "-c", f"ulimit -v 900000; exec '{sys.executable}' hog.py"], "results": "pytest", "files": ["hog.py"]}],
+            "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["test_a"]}],
+            "faults": [{"id": "A-F1", "file": "hog.py", "find": "400", "replace": "401", "noticed_by": ["A-R1"]}]}))
+        gate = DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py"
+        run = subprocess.run([sys.executable, str(gate), "run", "--root", str(home)], cwd=home, capture_output=True, text=True,
+                             env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools")}, timeout=WAIT)
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn(f"was ended for memory (exit code 137): the jobs in {self.slice} share 300 MB", run.stdout)
+        log = next((self.tmp / "tools").rglob("*tests-1.log")).read_text()
+        self.assertIn(f"own limit {900000 * 1024}\n", log, "the check lost its own limit")
+
     def test_the_sccache_server_gets_a_scope_of_its_own(self) -> None:
         tools, pids = self.tmp / "tools", self.tmp / "server.pids"
         tools.mkdir()

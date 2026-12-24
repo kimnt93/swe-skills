@@ -44,6 +44,7 @@ import json
 import os
 import platform
 import re
+import runpy
 import secrets
 import shutil
 import signal
@@ -90,6 +91,7 @@ FAST, FINAL = f"everystate {EVERYSTATE}", f"TLC {TLC}"  # the two TLA+ checkers,
 MEMORY = "1g"  # the most that one run of either may take
 MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
 SLOT = "@PLUGIN@-build-slot"
+NO_MEMORY = "was ended for memory"  # what that command says when the limit of all jobs ended this one
 SLOT_QUIET = 15  # seconds a build waits for its slot before the gate says so
 BUILDERS = {"cargo", "cmake", "go", "make", "maturin"}  # programs that build a whole project; a linter needs no slot
 NATIVE = re.compile(rb"maturin|setuptools[-_]rust|scikit[-_]build|meson-?py")  # what an input of `prepare` names when it builds
@@ -676,7 +678,7 @@ class Copy:
 
 @dataclass
 class Done:
-    code: int | None  # None: it ran out of time
+    code: int | None  # None: it ran out of time, or of memory
     out: str
     limit: int = 0
 
@@ -705,6 +707,16 @@ def builds(command) -> bool:
     return bool(words) and Path(words[0]).name in BUILDERS
 
 
+def limited() -> list[str]:
+    """The start of a command line for a check when the build-slot skill beside this one finds a memory limit for all jobs of
+    the user: the kernel then ends that check, and neither the gate nor what started it."""
+    own = Path(__file__).resolve().parents[1]
+    script = own.parent / own.name.replace("logic-proof", "build-slot") / "scripts" / f"{SLOT}.py"
+    if not script.is_file() or not runpy.run_path(str(script))["slice_to_join"]():
+        return []
+    return [sys.executable, str(script), "--no-slot"]
+
+
 class Runner:
     """Runs commands in the copy: a time limit each, a few at once, all stopped when the gate stops."""
 
@@ -714,6 +726,7 @@ class Runner:
         self.one_tlc = threading.Lock()  # each takes a core or two and up to a gigabyte, and other work runs on this machine
         self.running: set[subprocess.Popen] = set()
         self.slot = shutil.which(SLOT)
+        self.limited = limited()
         self.count = 0
         self.lock = threading.Lock()
         elan = cache() / "elan"
@@ -736,6 +749,8 @@ class Runner:
         began.unlink(missing_ok=True)
         if heavy and self.slot:  # the limit counts from the moment the build has its slot
             parts = [self.slot, "sh", "-c", 'touch "$0" && exec "$@"', str(began), *parts]
+        else:
+            parts = [*self.limited, *parts]
         with self.turns, open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
                 (open(stdout, "wb") if stdout else contextlib.nullcontext(err)) as out:
             err.write(f"$ {' '.join(parts)}\n".encode())
@@ -750,6 +765,8 @@ class Runner:
             code = self.wait(child, limit, began if heavy and self.slot else None)
             self.running.discard(child)
         text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
+        if code and NO_MEMORY in text[-1000:]:  # it gave no answer, like a check that ran out of time
+            code = None
         return Done(code, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text), limit)
 
     @staticmethod
@@ -795,7 +812,7 @@ class Result:
 
 
 def out_of_time(done: Done) -> Result:
-    return Result(UNFINISHED, f"time limit after {done.limit} s")
+    return Result(UNFINISHED, done.tail() if NO_MEMORY in done.tail() else f"time limit after {done.limit} s")
 
 
 def test_state(text: str, results, name: str) -> str:
@@ -2253,7 +2270,8 @@ class Case:
         for path in (*tools.glob("elan/bin/lake"), *tools.glob("everystate-*"), programs / "java", programs / SLOT):
             path.chmod(0o755)
         env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "LOGIC_TOOLS": str(tools),
-               "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": os.devnull}
+               "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": os.devnull,
+               "SWE_JOBS_SLICE": ""}
 
         def gate(*words: str) -> subprocess.CompletedProcess:
             return subprocess.run([sys.executable, os.path.abspath(__file__), *words], cwd=home, env=env, text=True,
@@ -2640,6 +2658,9 @@ def self_test() -> int:
         if builds(command) != slot:
             failures.append(f"{command}: whether it takes a build slot is misread")
     failures += waits_aloud()
+    ended = f"some output\n{SLOT}: the command {NO_MEMORY} (exit code 137): the jobs in x.slice share 12 GB"
+    if [out_of_time(Done(None, text, 9)).text for text in (ended, "some output")] != [ended.splitlines()[1], "time limit after 9 s"]:
+        failures.append("a check that was ended for memory is not reported as that")
     advice = 'Warning: Please run the Java VM with "-XX:+UseParallelGC"\nWarning: a setting is ignored\nno Warning: x\n'
     if warnings_in(advice) != ["a setting is ignored"]:
         failures.append(f"the warnings of a checker are misread: {warnings_in(advice)}")
