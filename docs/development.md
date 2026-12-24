@@ -40,6 +40,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | a test run: allowed targets, production approvals, secrets and evidence outside repositories | `web-testing/scripts/testkit.py`, `web_test.py`, `api-cli-testing/scripts/io_test.py`; their self-tests and `tests/testing_skills_test.sh` |
 | a mobile run: one virtual device per run by serial or UDID, claimed; stop and delete only what it made; only git's files go to the Mac, one folder per worktree under one parent; the Mac is never named in a file | `mobile-build/scripts/android.py`, `ios.py`, `mobile_common.py`, `mobile-testing/scripts/mobile_test.py`; their self-tests (fake `adb`, `ssh`, `xcrun`, `agent-device`) and `tests/enforcement_test.sh` |
 | heavy builds share one FIFO queue of build slots: order, MAX, job limits, dead waiters, nested calls, cancel (SIGTERM, SIGHUP, SIGKILL, process group), the installed command | `build-slot/scripts/@PLUGIN@-build-slot.py`, `scripts/install.py`; `tests/build_slot_test.py` (Linux, macOS and Windows in `.github/workflows/build-slot.yml`) |
+| all jobs share one memory limit: in the slice a command keeps its pid, signals, exit code, folder, environment and slot; one that takes too much ends alone and says so; without a slice nothing changes | the same script, and `logic_gate.py` for its checks; `SliceTest` and `NoSliceTest` in `tests/build_slot_test.py`, in a small slice of their own |
 
 ## Make targets
 
@@ -95,7 +96,7 @@ a 350 MB archive on a JVM, and analytics libraries that one variable has to swit
 | Workflow | When | What |
 |---|---|---|
 | `checks.yml` | every pull request, and `main` | `make validate`, also under another name and domain, and the light suites of `make test`, one job each; about 2 minutes |
-| `build-slot.yml` | a change to the build queue or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows |
+| `build-slot.yml` | a change to the build queue, the logic gate or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows |
 | `templates.yml` | every Monday, a pull request that changes a skill's `assets/`, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one; a pull request only prints it |
 
 A suite that you add to `make test` runs in `checks.yml` by itself. `python3 tests/template_check.py --list` names the

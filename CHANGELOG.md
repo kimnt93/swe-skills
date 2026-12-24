@@ -51,7 +51,9 @@ them. `make publish` refuses a version without an entry.
   three widths.
 - **`swe-work start`, `submit`, `merge` and `delegate`:** one command per job. It prints each gate, and writes nothing
   after a refusal. A solo merge is checked by it too (`merge <pr> --self --head <sha>`).
-- **`swe-build-slot`** limits how many heavy builds run at once on a shared machine.
+- **`swe-build-slot`** limits how many heavy builds run at once on a shared machine. With `--no-slot` it takes heavy tests
+  too, and where the user's systemd has a `jobs.slice` with a `MemoryMax`, all of them share that limit: when memory runs
+  out a job ends, not the program that runs the agents.
 - Agents decide what can be undone and ask only about the rest. Your own business rules, such as a blocked merge window,
   stand in your project's `AGENTS.md`.
 
