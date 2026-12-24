@@ -1092,7 +1092,7 @@ for doc in sorted(skills.rglob("*.md")):
 # gives the reported head, solo the head it checked. Nobody merges by hand, and nothing switches a gate off
 WORK = {"start": {"--slug"}, "submit": {"--title", "--body-file", "--allow", "--also-author"},
         "merge": {"--unreviewed", "--self", "--head"},
-        "delegate": {"--brief", "--worktree", "--repo-selector", "--worktree-name"}}
+        "delegate": {"--brief", "--on", "--worktree", "--repo-selector", "--worktree-name"}}
 def work_problems(page, text):
     found = []
     for line in re.sub(r"\\\n\s*", " ", text).splitlines():

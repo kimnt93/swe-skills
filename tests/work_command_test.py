@@ -822,6 +822,34 @@ class Delegate(Case):
             "orchestration", "worker-start", "--spec-file", str(self.brief), "--agent", "example-harness", "--model", "example-model",
             "--effort", "high", "--worktree", "new-child", "--repo", "id:r", "--name", "ord-02", "--json"])
 
+    def test_on_another_computer(self) -> None:
+        there = ("--on", "build box", "--repo-selector", "id:r", "--worktree-name", "ord-02")
+        plan = self.go(0, "ok computer: build box", self.BRIEF, *there, "--dry-run")
+        self.assertIn("--effort high --on 'build box' --worktree new-child --repo id:r --name ord-02 --json", plan)
+        self.assertFalse(self.started.exists())
+        self.go(0, "ok row: medium", self.BRIEF, *there)
+        self.assertEqual(self.started.read_text().splitlines(), [
+            "orchestration", "worker-start", "--spec-file", str(self.brief), "--agent", "example-harness", "--model", "example-model",
+            "--effort", "high", "--on", "build box", "--worktree", "new-child", "--repo", "id:r", "--name", "ord-02", "--json"])
+        self.go(0, "ok computer: box", self.BRIEF, "--on", "box", "--worktree", "path:/work/ord-02")
+        self.assertEqual(self.started.read_text().splitlines()[-5:], ["--on", "box", "--worktree", "path:/work/ord-02", "--json"])
+
+    def test_another_computer_is_refused(self) -> None:
+        for words, text, more in (
+                ("leave --worktree out", self.BRIEF, ("--on", "box", "--worktree", "current", "--repo-selector", "id:r")),
+                ("leave --worktree out", self.BRIEF, ("--on", "box", "--worktree", "active")),
+                ("orca-ide repo list --environment 'build box'", self.BRIEF, ("--on", "build box")),
+                ("needs --repo-selector id:<id>", self.BRIEF, ("--on", "box", "--worktree", "new-top-level", "--repo-selector", "")),
+                ("--on is empty", self.BRIEF, ("--on", "", "--repo-selector", "id:r")),
+                ("REFUSED brief: ", "", ("--on", "box", "--repo-selector", "id:r")),
+                ("REFUSED row: ", self.BRIEF.replace("Row: medium", "Row: hard"), ("--on", "box", "--repo-selector", "id:r"))):
+            for dry in ((), ("--dry-run",)):
+                with self.subTest(more=more, dry=dry):
+                    out = self.go(1, words, text, *more, *dry)
+                    self.assertIn("no worker was started", out)
+                    self.assertNotIn(self.OWNER, out if text == self.BRIEF else "")
+        self.assertFalse(self.started.exists())
+
     def test_nothing_is_started(self) -> None:
         for words, text in (("REFUSED brief: ", self.BRIEF.replace("Never merge", "Merge it when green")), ("REFUSED brief: ", ""),
                             ("REFUSED row: ", self.BRIEF.replace("Row: medium", "Row: hard")),

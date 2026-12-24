@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Start one Orca worker for a brief, on the harness, model and effort of a row of the team's agent table.
 
-    delegate.py --brief brief.md [--row medium] [--worktree new-child] [--repo R] [--name N] [--from HANDLE]
-                [--table FILE] [--dry-run]
+    delegate.py --brief brief.md [--row medium] [--on COMPUTER] [--worktree new-child] [--repo R] [--name N]
+                [--from HANDLE] [--table FILE] [--dry-run]
     delegate.py --self-test
 
 It runs `orca orchestration worker-start` and nothing else. There is no option to pick a harness, a model or an
@@ -11,6 +11,7 @@ row is --row or the brief's 'Row:' line; when the brief names both, or has a 'Ru
 the table. In a table with the row 'coding', a brief that names simple, medium or hard is refused with the lines to
 write, unless it says 'Deliver: report only'; it is never switched. A playbook's agent brief is linted first by
 `work.py delegate` (the github skill), which then calls this script.
+--on starts the worker on a paired computer: the brief and the table are read here, the repository is one of that computer.
 Exit 0 = started (or the dry run), 1 = stopped, 2 = usage, or a brief that cannot be read.
 """
 
@@ -107,11 +108,26 @@ def refuse_rating(brief: str, rating: str, table: str | None) -> None:
                     "Only a brief whose agent changes no file keeps its row, and says 'Deliver: report only'")
 
 
+def check_place(orca: str, on: str, worktree: str, repo: str | None, option: str = "--repo") -> None:
+    """--on takes only a worktree of that computer; `option` is what the caller calls the repository."""
+    if not on.strip():
+        raise TABLE.Fix("--on is empty: name the paired computer, or leave --on out to start here")
+    if worktree in ("current", "active"):
+        raise TABLE.Fix(f"--worktree {worktree} is a worktree of this computer, not of {on!r}: leave --worktree out and give "
+                        f"{option} for a new one there, or name one that is there: --worktree path:<path>")
+    if worktree in ("new-child", "new-top-level") and not (repo or "").strip():
+        raise TABLE.Fix(f"a new worktree on {on!r} needs {option} id:<id>, the id that the repository has there. List them: "
+                        f"{shlex.join([orca, 'repo', 'list', '--environment', on])}")
+
+
 def command(orca: str, spec: str, found: dict[str, str], args: argparse.Namespace) -> list[str]:
     cmd = [orca, "orchestration", "worker-start", "--spec-file", spec, "--agent", found["harness"],
            "--model", found["model"]]
     if found["effort"]:
         cmd += ["--effort", found["effort"]]
+    if args.on is not None:
+        check_place(orca, args.on, args.worktree, args.repo)
+        cmd += ["--on", args.on]
     cmd += ["--worktree", args.worktree]
     for flag, value in (("--repo", args.repo), ("--name", args.name), ("--from", args.sender)):
         if value:
@@ -124,6 +140,7 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--brief", "--body-file", help="the brief file Orca gives the worker")
     out.add_argument("--row", help="a row of the table (default: the brief's 'Row:' line)")
     out.add_argument("--table", help="the team's agent table (default: see agent_table.py)")
+    out.add_argument("--on", help="a paired computer to start it on (default: this one)")
     out.add_argument("--worktree", default="new-child", help="current, new-child, new-top-level or a selector")
     out.add_argument("--repo", help="Orca repository selector, for a new worktree")
     out.add_argument("--name", help="name of a new worktree")
@@ -207,7 +224,10 @@ def self_test() -> int:
                                "--agent", "harness-a", "--model", "model-a", "--effort", "high",
                                "--worktree", "new-child", "--repo", "id:r", "--name", "api-03", "--json"]
         assert go("build it\n", "--row", "simple", "--worktree", "current") == 0
-        assert "--effort" not in started[-1] and started[-1][-2:] == ["current", "--json"]
+        assert "--effort" not in started[-1] and "--on" not in started[-1] and started[-1][-2:] == ["current", "--json"]
+        assert go("Row: medium\nbuild it\n", "--on", "box", "--repo", "id:r") == 0
+        assert started[-1][7:] == ["--model", "model-a", "--effort", "high", "--on", "box", "--worktree", "new-child",
+                                   "--repo", "id:r", "--json"]
         assert go("Row: planner/architect\nplan it\n") == 0 and "model-b" in started[-1]
         count = len(started)
         assert go("Row: medium\nbuild it\n", "--dry-run") == 0 and len(started) == count
@@ -222,6 +242,10 @@ def self_test() -> int:
             assert go(text, *extra) == 1 and len(started) == count, (text, extra)
             return quiet.getvalue()
 
+        for extra, words in ((("--on", "box", "--worktree", "current", "--repo", "id:r"), "leave --worktree out"),
+                             (("--on", "box"), "needs --repo id:<id>"), (("--on", "box"), "/shim/orca repo list --environment box"),
+                             (("--on", " ", "--repo", "id:r"), "--on is empty")):
+            assert words in said("Row: medium\n", *extra), extra
         for text, extra, owner in (("Row: hard\nbuild it\n", (), True), ("Row: medium\nRow: simple\n", (), False),
                                    ("Row: medium\n", ("--row", "simple"), False), ("build it\n", (), False), ("", (), False),
                                    (f"Row: medium\n{line.replace('model-a', 'model-z')}\n", (), False)):
