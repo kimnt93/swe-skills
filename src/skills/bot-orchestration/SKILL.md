@@ -96,6 +96,10 @@ model and effort. It has no option to choose anything else, and a missing table 
 that is at fault is refused with what to write instead. By default the agent gets a new worktree; `--worktree current`
 is only for one that edits no tracked file, or when your own workspace is the task's.
 
+**On another computer** when the job, the project or the team names one, else here: the same command with
+`--on <computer>`. **Run its evidence command on that computer, in its worktree**, not in a copy here
+([how](references/commands.md#an-agent-on-another-computer)).
+
 A **one-off task** whose change you land yourself uses the same brief with `Deliver: commit only`, for a person or a bot.
 Nothing lands because the agent said so: read its diff (`git diff origin/main...HEAD`) and run its evidence command in
 its worktree first.
