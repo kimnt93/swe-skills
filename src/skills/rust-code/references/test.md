@@ -16,6 +16,22 @@ Reference: `assets/template` (`#[cfg(test)]` modules, `crates/svc-api/src/tests.
 - **Handlers:** `router().oneshot(Request)` (`tower::ServiceExt`): status, `error.code`, and every envelope field present.
 - **Async:** wait on a channel or future with `tokio::time::timeout`, never `sleep` for a result.
 
+## One test program per crate
+
+Cargo links every file directly in `tests/` as a program of its own, with all dependencies inside: 20 files are 20 links
+and 20 copies on the disk. A crate with more than one file puts them in `tests/it/`, with a `main.rs` that names each as a
+module (`mod orders;`), and runs one with `cargo test -p svc-infra --test it orders::`.
+
+- **A test that changes something for its whole process keeps a file of its own** directly in `tests/`: an environment
+  variable, the current folder, the global logger, a signal handler, the panic hook. The tests of one program share a
+  process and run at the same time.
+- **Snapshot and regression files move with their tests.** `insta` then looks for
+  `tests/it/snapshots/it__orders__<name>.snap` instead of `tests/snapshots/orders__<name>.snap`, and `proptest` for
+  `tests/proptest-regressions/orders.txt` instead of `tests/orders.proptest-regressions`. A snapshot left behind fails its
+  test; saved failing cases left behind are silently no longer tried.
+- The templates strip their test programs. For names in a backtrace: `--config 'profile.test.strip="none"'`. Keep no
+  `[profile]` in `~/.cargo/config.toml`: it wins over the repository's.
+
 ## Live tests (`#[ignore]`)
 
 Real PostgreSQL, Redis, Kafka and RustFS, ignored so that a plain `cargo test` needs nothing. The commands are in the

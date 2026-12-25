@@ -35,6 +35,7 @@ incremental = false
 
 [profile.test]
 debug = 0
+strip = "symbols"
 incremental = false
 
 [profile.release]
