@@ -116,6 +116,9 @@ Builds on a shared machine:
 
 - For a build or a test run of more than a minute, `swe-build-slot --there` is the first choice now and the queue on this
   computer the second. `build-slot` has a passage about it that a bot copies into every brief.
+- `swe-build-slot --memory 3G` gives one run a limit of its own inside the one that all jobs share, also with `--no-slot` and
+  `--there`, and says which of the two ended it. A `systemd-run --user --scope` as the command now stays in the shared limit, and
+  no longer fails with the newest systemd (`was already loaded`); with `--there` it is refused, with the right call.
 - `swe-build-slot` hands on the arguments of a command as they are. In the slice, a newer systemd put its own values for
   `${x}` and `$$` into them, so a shell script given as an argument did something else.
 - An `sccache` server that is just stopping no longer counts as running, so the next build starts one. A server that a

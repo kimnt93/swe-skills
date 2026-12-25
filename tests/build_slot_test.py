@@ -551,6 +551,30 @@ class BuildSlotTest(WrapperTest):
         release.touch()
         self.wait_ok(h)
 
+    def test_a_wrong_size_or_a_systemd_run_with_it_is_refused(self) -> None:
+        for size in ("3", "0G", "x", "50%", "3 apples", "-1G", ""):
+            for form in (["--memory", size], [f"--memory={size}"], ["--no-slot", "--memory", size]):
+                result = self.run_wrapper([*form, *self.appender("ran")])
+                self.assertEqual((result.returncode, result.stderr),
+                                 (2, f"{COMMAND}: --memory needs a size such as 3G or 500M, and not {size!r}\n"), form)
+        self.assertEqual(self.run_wrapper(["--memory"]).returncode, 2)
+        result = self.run_wrapper(["--memory", "3G", "/usr/bin/systemd-run", "--user", "--scope", *self.appender("ran")])
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("systemd-run would take the command out of the limit that --memory sets: leave it out\n", result.stderr)
+        self.assertEqual(self.order(), [])
+
+    def test_there_with_a_systemd_run_is_refused_and_shows_the_right_call(self) -> None:
+        scope = ["systemd-run", "--user", "--scope"]
+        for words, right in (
+                ([*scope, "-p", "MemoryMax=3G", "-p", "MemorySwapMax=0", "make", "a b"], "--there --memory 3G make 'a b'"),
+                (["-o", "r.txt", "--", *scope, "--property=MemoryMax=500M", "--", "make", "-j2"], "--there --memory 500M -o r.txt -- make -j2"),
+                (["--memory", "2G", *scope, "-qpMemoryMax=3G", "make"], "--there --memory 2G make"),
+                ([*scope, "-p", "MemoryMax=50%", "make"], "--there make"), ([*scope, "make", "-p", "MemoryMax=3G"], "--there make -p MemoryMax=3G"),
+                ([*scope, "--of-the-future", "make"], "--there <command>")):
+            result = self.run_wrapper(["--there", *words])
+            self.assertEqual((result.returncode, result.stderr), (64, f"{COMMAND}: systemd-run would take the command out of the "
+                                                                      f"memory limit over there. Instead: {COMMAND} {right}\n"))
+
     def test_there_without_another_computer_runs_here_and_says_so(self) -> None:
         """The rest of --there: tests/build_there_test.py."""
         why = "Windows cannot use another computer" if WINDOWS else f'no list of other computers ("computers" in {self.tmp / "config.json"})'
@@ -712,6 +736,20 @@ class NoSliceTest(WrapperTest):
         self.assertFalse((self.tmp / "called").exists())
         self.assertIn("memory limit: none (SWE_JOBS_SLICE is empty)\n", self.run_wrapper(["--status"]).stdout)
 
+    def test_a_limit_that_nothing_can_set_is_said_and_the_command_runs(self) -> None:
+        nothing = f"{COMMAND}: nothing limits this run to 3 GB: "
+        for options in ([], ["--no-slot"]):
+            for env, why in (({"SWE_JOBS_SLICE": ""}, "SWE_JOBS_SLICE is empty"),
+                             ({**self.programs(""), "SWE_JOBS_SLICE": "mine"}, "this user's systemd has no slice mine.slice with a MemoryMax"),
+                             ({"SWE_BUILD_SLOT_SENT": "1"}, "the job was sent here, and the limit for a whole job counts")):
+                result = self.run_wrapper([*options, "--memory", "3G", *py("raise SystemExit(3)")], **env)
+                self.assertEqual((result.returncode, result.stderr), (3, f"{nothing}{why}\n"))
+        self.assertFalse((self.tmp / "called").exists())
+
+    def test_a_systemd_run_stays_as_it_is_without_a_slice(self) -> None:
+        self.run_wrapper(["systemd-run", "--user", "--scope", "true"], **self.programs("", f'echo "$@" >{self.tmp}/options'), SWE_JOBS_SLICE="mine")
+        self.assertEqual((self.tmp / "options").read_text(), "--user --scope true\n")
+
     def test_a_scope_that_cannot_be_made_is_said_and_the_command_runs_once(self) -> None:
         ready = self.programs("LoadState=loaded\\nMemoryMax=1048576\\nMemorySwapMax=0\\nControlGroup=/x\\n")
         result = self.run_wrapper(self.appender("ran"), **ready, SWE_JOBS_SLICE="mine")
@@ -817,6 +855,78 @@ class SliceTest(BuildSlotTest):
         self.wait_ok(bad, 3)  # it cannot know whose process that was
         self.assertIn(f"a process in {self.slice} was ended for memory while the command ran, which may be why it failed",
                       bad.log.read_text())
+
+    def test_a_run_with_a_limit_of_its_own_ends_by_that_one(self) -> None:
+        good, started, release, _ = self.holder("good")
+        waits = self.tmp / "waits.release"
+        self.releases.append(waits)
+        other = self.start(["--no-slot", *py(f"import os, sys, time\nwhile not os.path.exists({str(waits)!r}): time.sleep(0.05)\nsys.exit(3)")])
+        wait_until(started.exists, what="another job in the slice")
+        for options in (["--memory", "80M", "--no-slot"], ["--no-slot", "--memory=80M"]):
+            result = self.run_wrapper([*options, *self.hog(150)])
+            self.assertEqual((result.returncode, result.stderr), (137, f"{COMMAND}: the command was ended for memory (exit code 137): "
+                             f"it reached its own limit of 80 MB, not the one of {self.slice}\n"))
+            self.assertFalse((self.tmp / "went-on").exists(), "a part of the run went on")
+        self.assertEqual(self.run_wrapper(["--memory", "250M", *py("x = bytearray(150 << 20)")], SWE_BUILD_SLOT_MAX="2").returncode, 0)
+        result = self.run_wrapper(["--no-slot", "--memory", "1G", *self.hog()])  # here the shared one comes first
+        self.assertEqual((result.returncode, result.stderr), (137, f"{COMMAND}: the command was ended for memory (exit code 137): "
+                                                                   f"the jobs in {self.slice} share 300 MB\n"))
+        release.touch()
+        self.wait_ok(good)
+        self.assertEqual(good.log.read_text(), "")
+        waits.touch()
+        self.wait_ok(other, 3)
+        self.assertEqual(other.log.read_text().count("which may be why it failed"), 1)
+
+    def test_another_run_that_reaches_its_own_limit_is_no_reason_for_this_one(self) -> None:
+        release = self.tmp / "fails.release"
+        self.releases.append(release)
+        fails = self.start(["--no-slot", *py(f"import os, sys, time\nprint('up', flush=True)\nwhile not os.path.exists({str(release)!r}): "
+                                             "time.sleep(0.05)\nsys.exit(3)")])
+        wait_until(lambda: "up" in fails.log.read_text(), what="the job")
+        self.assertEqual(self.run_wrapper(["--no-slot", "--memory", "80M", *self.hog(150)]).returncode, 137)
+        release.touch()
+        self.wait_ok(fails, 3)
+        self.assertEqual(fails.log.read_text(), "up\n")
+
+    def test_an_older_systemd_ends_the_whole_run_too(self) -> None:
+        """Before 253 it has no OOMPolicy for a scope, and the kernel alone ends only the largest process."""
+        folder, real = self.tmp / "older", shutil.which("systemd-run")
+        folder.mkdir()
+        (folder / "systemd-run").write_text(f'#!/bin/sh\n[ "$1" = --version ] && echo "systemd 249 (x)" && exit 0\n'
+                                            f'first=$1; shift; exec {real} "$first" --property=OOMPolicy=continue "$@"\n')
+        (folder / "systemd-run").chmod(0o755)
+        result = self.run_wrapper(["--no-slot", "--memory", "80M", *self.hog(150)], PATH=f"{folder}{os.pathsep}{self.env['PATH']}")
+        self.assertEqual(result.returncode, 137, result.stderr)
+        self.assertFalse((self.tmp / "went-on").exists(), "a part of the run went on")
+
+    def test_each_run_of_a_script_has_its_own_limit_in_the_slice(self) -> None:
+        """Also a script that is a job itself, and also with the `systemd-run` that briefs had before there was --memory."""
+        shows = ("import pathlib\ngroup = pathlib.Path('/sys/fs/cgroup' + open('/proc/self/cgroup').read().strip()[3:])\n"
+                 "print(group, *[(group / x).read_text().strip() for x in ('memory.max', 'memory.swap.max')], flush=True)")
+        call = [sys.executable, str(SCRIPT)]
+        scope = ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=80M"]
+        for how, swap in (([*call, "--no-slot", "--memory", "80M"], "0"), ([*call, "--memory", "80M"], "0"), ([*call, *scope], "max"),
+                          ([*call, "--no-slot", *scope, "--"], "max")):
+            code = (f"import subprocess\nexec({shows!r})\n"
+                    f"runs = [subprocess.Popen({[*how, *py(shows)]!r}) for _ in range(4)]\nraise SystemExit(sum(x.wait() for x in runs))")
+            for outer in (["--no-slot"], ["--memory", "200M"]):
+                result = self.run_wrapper([*outer, *py(code)], SWE_BUILD_SLOT_MAX="6")
+                self.assertEqual((result.returncode, result.stderr), (0, ""), how)
+                job, *runs = [line.split() for line in result.stdout.splitlines()]
+                self.assertEqual(job[1:], ["209715200", "0"] if "--memory" in outer else ["max", "max"])
+                self.assertEqual([run[1:] for run in runs], [["83886080", swap]] * 4)
+                self.assertEqual(len({job[0], *(run[0] for run in runs)}), 5, "some share a scope")
+                for group, *_ in (job, *runs):
+                    self.assertIn(f"/{self.slice}/", group)
+
+    def test_a_systemd_run_keeps_the_slice_that_it_names(self) -> None:
+        where = "print(open('/proc/self/cgroup').read())"
+        for words in (["--slice=app.slice"], ["--slice", "app.slice"], ["-p", "Slice=app.slice"]):
+            result = self.run_wrapper(["--no-slot", "systemd-run", "--user", "--scope", "--quiet", *words, *py(where)])
+            self.assertIn("/app.slice/", result.stdout, result.stderr)
+        result = self.run_wrapper(["--no-slot", "systemd-run", "--user", "--scope", "--quiet", *py(where), "--slice=x"])
+        self.assertIn(f"/{self.slice}/", result.stdout, "what is behind the command is not for systemd-run")
 
     def test_a_call_inside_a_job_stays_in_its_scope(self) -> None:
         inner = [sys.executable, str(SCRIPT), "--no-slot", *py(FACTS)]
