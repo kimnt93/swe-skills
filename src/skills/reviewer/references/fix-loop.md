@@ -105,5 +105,6 @@ ORCA worktree rm --worktree path:<path>
 Allowed: remove it at once; ignored files (build output, local settings) go with it, so copy out first what you still
 need. Refused: keep it, fix the reason (push what is missing), check again. Never `--force` or
 `--delete-branch`. A worker running inside the worktree reports first and removes it as its last command. A check
-directory (`git worktree remove <check dir>`) is removed the same way, without a question. Another agent's worktree is
-not covered: leave it.
+directory (`git worktree remove <check dir>`) is removed the same way, without a question. With the worktree goes every
+folder that you made for the same work elsewhere: a `CARGO_TARGET_DIR`, a `TMPDIR`, a check directory. Another agent's
+worktree is not covered: leave it.
