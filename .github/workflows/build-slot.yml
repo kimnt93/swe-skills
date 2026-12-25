@@ -7,6 +7,7 @@ on:
       - src/skills/build-slot/**
       - src/skills/logic-proof/scripts/**
       - tests/build_slot_test.py
+      - tests/build_there_test.py
       - scripts/build.py
       - scripts/install.py
       - Makefile
@@ -16,6 +17,7 @@ on:
       - src/skills/build-slot/**
       - src/skills/logic-proof/scripts/**
       - tests/build_slot_test.py
+      - tests/build_there_test.py
       - scripts/build.py
       - scripts/install.py
       - Makefile
@@ -45,3 +47,20 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >>"$GITHUB_ENV"
           echo "SLICE_REQUIRED=1" >>"$GITHUB_ENV"
       - run: python tests/build_slot_test.py -v
+
+  there:
+    name: another computer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - name: a systemd for the user, for the limit command
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >>"$GITHUB_ENV"
+      - run: python tests/build_there_test.py
+        env:
+          TWO_USERS: "1"
