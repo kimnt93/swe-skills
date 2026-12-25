@@ -41,8 +41,10 @@ Never start a new HTTP API in Python or Rust without a reason written in the PR.
    Beside it, `logic-proof` always applies to risky logic: amounts, limits, rounding, state changes, retries, duplicates,
    permissions. Its rules come before the code, in every pipeline that builds.
 5. **Done** only when `make verify` exits 0 on the committed head: [once, in CI](../build-slot/SKILL.md#steps), or here when
-   there is no CI. The link of that run or its tail is in your reply. Run every heavy build of any language, also one that
-   `make` or a script starts, as `@PLUGIN@-build-slot <command>` (the **build-slot** skill), and heavy tests with `--no-slot`.
+   there is no CI. The link of that run or its tail is in your reply. Run every heavy build and
+   test run of any language, also one that `make` or a script starts, as the **build-slot** skill says: for more than a minute
+   `@PLUGIN@-build-slot --there <command>`, which takes another computer when one has a place; else a build as
+   `@PLUGIN@-build-slot <command>`, and tests with `--no-slot`.
 6. **Before review**, run the `deslop` skill over the diff.
 7. **Respect the architecture.** Read the project's `ARCHITECTURE.md` before a structural change; never breach it
    (`make verify` runs the layering checks). A needed breach is a design change: the `architect` skill plus an ADR, in the
