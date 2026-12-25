@@ -18,7 +18,9 @@ from __future__ import annotations
 import ast
 import builtins
 import concurrent.futures
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pty
@@ -681,6 +683,22 @@ class ComputersTest(unittest.TestCase):
                       w.do("check", code=1, PAUSE=0.01))
         self.assertEqual(len(list(w.folder.glob("beta/shut-*"))), 89, "it does not go on for ever, and no job tries it, too")
 
+    def test_a_connection_that_is_closed_without_a_word_is_tried_again(self) -> None:
+        """With the real ssh, which says nothing when the reset comes before its own first line."""
+        if not shutil.which("ssh"):
+            self.skipTest("no ssh here")
+        spec = importlib.util.spec_from_file_location("computers_closed", World.script)
+        module = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.PAUSE, module.tool.LINES = 0, Path(self.enterContext(tempfile.TemporaryDirectory()))
+        port, closed = there.closing_server(self)
+        for number in range(1, 6):
+            with self.assertRaises(module.Away) as away, contextlib.redirect_stderr(io.StringIO()) as said:
+                module.reach(module.into({"name": "x", "ssh": "x@127.0.0.1", "port": port}), "look")
+            self.assertRegex(str(away.exception), "^(the connection was closed at once|.*: Connection reset by peer)$")
+            self.assertEqual(len(closed), 10 * number, "it gave up early")
+            self.assertEqual(said.getvalue().count("takes no connection just now"), 1)
+
     def test_a_computer_gets_another_address(self) -> None:
         w = World(self)
         w.do("add", "beta", "--ssh", "beta", "--takes", "some-org/*")
@@ -885,7 +903,8 @@ class ThrowawayTest(unittest.TestCase):
             run = subprocess.run(["bash", "-euc", command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT,
                                  env={**os.environ, "NAME": World.tool.stem, "SKILL": str(World.tool.parents[1])})
             print(f"{time.monotonic() - begun:5.1f} s  exit {run.returncode}  {command.strip().splitlines()[0][:150]}", flush=True)
-            if not command.startswith("ssh ") or "kex_exchange_identification" not in run.stderr:
+            shut = not run.stderr.strip() or re.search("kex_exchange_identification|Connection (reset|closed) by", run.stderr)
+            if not command.startswith("ssh ") or run.returncode != 255 or not shut:
                 break
             time.sleep(5)  # after some failed logins the sshd takes no connection for a while; the command waits by itself
         if code is not None:

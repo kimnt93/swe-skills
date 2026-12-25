@@ -29,9 +29,12 @@ import secrets
 import shlex
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -189,6 +192,28 @@ def build() -> Path:
         sys.exit(f"build failed:\n{run.stdout}{run.stderr}")
     name = re.search(r"built dist/(\S+):", run.stdout).group(1)
     return ROOT / "dist" / name / "skills" / "build-slot" / "scripts" / f"{name}-build-slot.py"
+
+
+def closing_server(case: unittest.TestCase) -> tuple[int, list[bool]]:
+    """The port of a server that takes no connection, as sshd after some failed logins, and one entry for each that it closed.
+    Every second one it closes at once. Then ssh says something only when it had already written its first line."""
+    server, closed = socket.create_server(("127.0.0.1", 0), backlog=50), []
+
+    def serve() -> None:
+        while True:
+            try:
+                line, _ = server.accept()
+            except OSError:
+                return
+            closed.append(len(closed) % 2 == 1)
+            if closed[-1]:
+                line.recv(100)
+            line.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # so that it is a reset
+            line.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    case.addCleanup(server.close)
+    return server.getsockname()[1], closed
 
 
 def wait_until(predicate, timeout: float = WAIT, what: str = "condition") -> None:
@@ -1490,6 +1515,18 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         run = self.there("--only-there", "true", ASK=0.01 if REAL else 3.0)
         self.assertSays(run, rf"{self.a['name']}: no answer in \d s\n")
         self.assertEqual(run.returncode, 75 if REAL else 0, run.stderr)
+
+    def test_a_connection_that_is_closed_at_once_is_called_so(self) -> None:
+        (self.tmp / "bin/ssh").unlink(missing_ok=True)  # the real one
+        if not shutil.which("ssh"):
+            self.skipTest("no ssh here")
+        port, closed = closing_server(self)
+        self.know(*({**self.a, "name": f"n{number}", "ssh": "x@127.0.0.1", "port": port} for number in range(40)))
+        said = [line.partition(": ")[2].partition("; takes")[0] for line in self.there("--status", ASK=40.0).stdout.splitlines()]
+        self.assertEqual((len(said), len(closed)), (40, 40))
+        self.assertIn("no: not reachable: the connection was closed at once", said)
+        self.assertEqual([text for text in said if not re.fullmatch("no: not reachable: (the connection was closed at once|"
+                                                                    ".*: Connection reset by peer)", text)], [])
 
     def test_all_are_asked_at_once(self) -> None:
         if REAL:

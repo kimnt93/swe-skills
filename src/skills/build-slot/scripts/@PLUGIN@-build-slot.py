@@ -2106,6 +2106,16 @@ def say_once(text: str) -> None:
     say(text)
 
 
+# After some failed logins sshd closes every connection from that address for a while. When it does so before ssh here has
+# written its first line, ssh prints nothing, and only its exit code tells.
+CLOSED = "the connection was closed at once"
+
+
+def ssh_says(code: int, text: bytes) -> str:
+    """Why ssh did not get through."""
+    return CLOSED if code == 255 and not text.strip() else last_line(text)
+
+
 def last_line(text: bytes) -> str:
     return (text.decode("utf-8", "replace").strip().splitlines() or ["it does not say why"])[-1][:200]
 
@@ -2138,7 +2148,7 @@ def ask(asked: list[dict], wanted: dict | None = None, thorough: bool = False) -
                 state["why"] = f"no answer in {ASK:.0f} s"
             except (ValueError, TypeError):  # TypeError: the login shell printed a number, and nothing else came
                 line.said.seek(0)
-                state["why"] = f"not reachable: {last_line(line.said.read())}"
+                state["why"] = f"not reachable: {ssh_says(line.returncode, line.said.read())}"
             states.append(state)
     finally:
         for line in lines:
