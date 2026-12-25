@@ -942,6 +942,8 @@ def run_cases(folder: Path) -> int:
             expect(f"{where}: {label} twice", lint(LOGIC.replace(line, line + "\n" + line)), "exactly once")
             expect(f"{where}: {label} unfilled", lint(LOGIC.replace(line, f"- **{label}:** <what `x` says>")), "placeholder")
         expect(f"{where}: two logic sections", lint(LOGIC + LOGIC), "one '## Logic proof'")
+        expect(f"{where}: with neighbours", lint(LOGIC.replace("- **Run:**", f"- **Neighbours:** `library` at {SHA} plus "
+                                                               "uncommitted changes\n- **Run:**")))
         expect(f"{where}: another command", lint(LOGIC.replace("logic_gate.py run", "make test")), "names `logic_gate.py run")
         expect(f"{where}: a short sha", lint(LOGIC.replace(SHA, SHA[:12])), "40-character SHA")
         expect(f"{where}: not committed", lint(LOGIC.replace(f"{SHA}:", f"{SHA} plus uncommitted changes:")), "uncommitted")

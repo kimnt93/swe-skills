@@ -105,6 +105,33 @@ class LogicThereTest(there.ThereTest):
         self.assertFalse(left.exists())
         self.assertEqual({path.name for path in (self.tmp / "a").iterdir()} - {self.gate.APPLE}, {"builds"}, "it left something at home")
 
+    def test_neighbours_go_along_and_the_report_is_the_same(self) -> None:
+        """Also those of a neighbour, also with a file in one that is never sent, and with changes that are not committed."""
+        library, far = self.worktree("library", "some-org/library"), self.worktree("far", "some-org/far")
+        (library / "go.mod").write_text(f"module x\nreplace far => ../{far.name}\n")
+        (library / ".env").write_text("not-a-real-secret\n")
+        for root in (library, far):
+            self.commit(root)
+        (self.root / "package.json").write_text(json.dumps({"dependencies": {"x": f"file:../{library.name}"}}))
+        tests = self.root / "t.py"
+        tests.write_text(f"import pathlib\nassert [pathlib.Path('..', x, 'a.txt').read_text() for x in ('{library.name}', '{far.name}', "
+                         f"'thing-{self.mark}')] == ['one\\n'] * 3\nassert not pathlib.Path('../{library.name}/.env').exists()\n"
+                         + tests.read_text())
+        self.commit(self.root)
+        for change in ("", " plus uncommitted changes"):
+            with self.subTest(change=change):
+                if change:
+                    (far / "new.txt").write_text("x")
+                here, far_away = self.check("--full"), self.check("--full", "--there")
+                self.assertEqual(here.returncode, 0, here.stdout + here.stderr)
+                self.assertEqual(self.gate.same_there(here, far_away), [])
+                self.assertRegex(far_away.stdout, rf"\n- \*\*Neighbours:\*\* `library-{self.mark}` at [0-9a-f]{{40}}, "
+                                                  rf"`far-{self.mark}` at [0-9a-f]{{40}}{change}\n")
+        left = next(self.work().glob("*/beside/*")) / "left"
+        left.touch()
+        self.assertEqual(self.check("--there").returncode, 0)
+        self.assertTrue(left.exists(), "the same worktree has to build all again")
+
     def test_as_many_checks_at_once_as_the_job_has_room_for(self) -> None:
         self.only_tests(6, "import os, time\nlog = open(os.path.expanduser('~/times'), 'a')\n"
                            "print(time.time(), 1, file=log, flush=True)\ntime.sleep(0.7)\nprint(time.time(), -1, file=log, flush=True)")
