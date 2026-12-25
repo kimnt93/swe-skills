@@ -50,7 +50,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | `make skills` | list the skills |
 | `make <harness> REMOVE=1` | uninstall (only what this tool installed) |
 | `make cli` | link the `swe-cli` command into `~/.local/bin` |
-| `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot, installer, disk clean-up and cli tests |
+| `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot (here and on another computer), installer, disk clean-up and cli tests |
 | `make docs` | write `docs/skills.md` and the `.github` copies of the issue and PR templates |
 | `make package` | `dist/swe-<version>.zip` |
 | `make publish` | release `dist/swe/` into a publish repo, commit and tag (`PUSH=1` pushes) |
@@ -92,7 +92,7 @@ a 350 MB archive on a JVM, and analytics libraries that one variable has to swit
 | Workflow | When | What |
 |---|---|---|
 | `checks.yml` | every pull request, and `main` | `make validate`, also with another domain, and the light suites of `make test`, one job each; about 2 minutes |
-| `build-slot.yml` | a change to the build queue, the logic gate or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows |
+| `build-slot.yml` | a change to the build queue, the logic gate or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows, and `tests/build_there_test.py` on Linux |
 | `templates.yml` | every Monday, a pull request that changes a skill's `assets/`, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one; a pull request only prints it |
 
 A suite that you add to `make test` runs in `checks.yml` by itself. `python3 tests/template_check.py --list` names the
@@ -103,7 +103,10 @@ These run only on a machine of yours, so run them before a pull request that tou
 
 - `bash tests/frontend_test.sh`, with `--docker` for the images;
 - `bash tests/logic_proof_test.sh`, with `LOGIC_TOOLS_REQUIRED=1` for the real Lean, everystate and TLC;
-- `bash tests/testing_skills_test.sh --browser`.
+- `bash tests/testing_skills_test.sh --browser`;
+- `python3 tests/build_there_test.py --list <file> -j 1` after a change of `--there`: every case against two entries of your own
+  [list](../src/skills/build-slot/references/another-computer.md#the-list), two users of one computer. It starts small commands
+  there and deletes what it sent.
 
 **A skill that goes away:** add its name to `RETIRED` in `scripts/validate_skills.py`, and no page can send an agent there
 again. A name that is also an ordinary word goes into the check of removed skills in `tests/enforcement_test.sh` instead.

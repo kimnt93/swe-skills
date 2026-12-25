@@ -61,6 +61,10 @@ them. `make publish` refuses a version without an entry.
   after a change of that file or an update of `sccache`.
 - **`disk-cleanup`:** frees the disk of a build computer: old build output and test runs, unused Docker things and package caches. It
   reports first, leaves everything that it does not know, and runs every night without an agent.
+- **`swe-build-slot --there`** runs a build or a test on another computer of the team: it copies the worktree, runs the
+  command within the places and the memory limit over there, and gives back its output, its exit code and the reports that
+  you name. Which computers these are stands in a list of your own, which `config.json` names (`"computers"`). Without a
+  list, or when none has a place, the command runs here.
 - Agents decide what can be undone and ask only about the rest. Your own business rules, such as a blocked merge window,
   stand in your project's `AGENTS.md`.
 
@@ -105,6 +109,9 @@ Builds on a shared machine:
 
 - `swe-build-slot` hands on the arguments of a command as they are. In the slice, a newer systemd put its own values for
   `${x}` and `$$` into them, so a shell script given as an argument did something else.
+- An `sccache` server that is just stopping no longer counts as running, so the next build starts one. A server that a
+  service of yours runs is used.
+- Where the list of computers names the places of a computer, its own builds and those that others send count together.
 
 Services, data and frontends:
 
