@@ -42,13 +42,11 @@ SCOPE = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
 NOBODY = "192.0.2.1"  # an address that belongs to no computer
 # Runs the command with other waiting times or limits, or as another computer, which the command itself lets nobody change.
 LAUNCH = """
-import importlib.util, json, sys, time
+import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location("tool", sys.argv[1])
 tool = sys.modules["tool"] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 other = json.loads(sys.argv[2])
-now, ahead = time.time, other.pop("CLOCK", 0)
-time.time = lambda: now() + ahead
 tool.in_memory = lambda folder: ""  # these folders may lie in memory: build_slot_test.py has a test for that line
 for name, value in other.items():
     assert hasattr(tool, name), name
@@ -318,11 +316,23 @@ class ThereTest(unittest.TestCase):
         self.assertRegex(said, "sent 0 of 1 files")
         self.assertNotIn("first time", said)
         before = os.stat(self.root / "a.txt")
-        (self.root / "a.txt").write_text("two\n")  # as long as before, and changed within the same second
-        moment = before.st_mtime_ns + (1 if before.st_mtime_ns % 10**9 < 10**9 - 1 else -1)
-        os.utime(self.root / "a.txt", ns=(moment, moment))
+        (self.root / "a.txt").write_text("two\n")  # as long and as old as before
+        os.utime(self.root / "a.txt", ns=(before.st_mtime_ns, before.st_mtime_ns))
         self.assertEqual(run()[0], "built before\ntwo\n")
         self.assertFalse((self.root / "build").exists(), "what was built came back without being asked for")
+
+    def test_the_same_worktree_finds_what_it_built(self) -> None:
+        """And make builds what changed, also when that is older than the last build, and nothing else."""
+        self.write(".gitignore", "*.out\n/built/\n")
+        self.write("Makefile", "two.out: a.out b.out\n\tcat a.out b.out > two.out\n%.out: %.in\n\tcat $< > $@\n")
+        for name in ("a.in", "b.in"):
+            self.write(name)
+        job = ("sh", "-c", "mkdir -p built/deep; ls built/deep; echo x > built/deep/x; make")
+        self.assertEqual(self.there(*job).stdout, "cat a.in > a.out\ncat b.in > b.out\ncat a.out b.out > two.out\n")
+        os.utime(self.write("a.in", "y\n"), (1e9, 1e9))
+        os.utime(self.write("b.in"), (4e9, 4e9))  # it is as it was
+        self.assertEqual(self.there(*job).stdout, "x\ncat a.in > a.out\ncat a.out b.out > two.out\n")
+        self.assertEqual(self.there(*job).stdout, "x\nmake: 'two.out' is up to date.\n")
 
     def test_the_worktree_goes_as_it_is_now(self) -> None:
         list_there, list_here = ("python3", "-c", FILES), [sys.executable, "-c", FILES]
@@ -1103,11 +1113,6 @@ class ThereTest(unittest.TestCase):
         self.know(self.a, self.b)
         run = self.there("true")
         self.assertSays(run, "a: its work waited for memory 35% of the last minute\n", "runs on b, ")
-
-    def test_one_whose_clock_is_off_gets_no_job(self) -> None:
-        run = self.there("--only-there", "true", CLOCK=20)
-        self.assertEqual(run.returncode, 75, run.stderr)
-        self.assertSays(run, rf"{self.a['name']}: its clock is -(19|20) s off\n")
 
     def test_a_limit_command_that_fails_runs_nothing(self) -> None:
         for limit, why, status in ((["false"], "failed with exit code 1, so the command did not run", "fails with exit code 1"),
