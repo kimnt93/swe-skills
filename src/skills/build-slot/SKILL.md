@@ -42,7 +42,8 @@ found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-b
    `--status`, wait before you start another.
 3. Long, or it may wait for a slot: run it in the background (below). Waiting counts toward a command's timeout.
 4. While it waits: do not bypass the queue or start a second copy. A cancelled and rerun command goes to the back of
-   the queue.
+   the queue. The one reason to cancel it is the line `a place is free on ...`, which comes after ten seconds when another
+   computer could run it: then start it with `--there`, unless it cannot go there.
 5. An agent does what its brief says, so copy this passage word for word into every brief for an agent that builds or tests:
 
    ```text

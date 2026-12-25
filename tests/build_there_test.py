@@ -66,7 +66,10 @@ import json, os, subprocess, sys, threading, time
 os.set_blocking(1, True)  # rsync gives it a socket that refuses what does not fit, and the real one tries again
 words = sys.argv[1:]
 while words[0].startswith("-"):
-    words.pop(0)
+    name, _, path = words.pop(0).partition("=")
+    if name == "-oControlPath":
+        with open(os.environ["STAND_IN"] + ".paths", "a") as file:
+            print(path, file=file)
 with open(os.environ["STAND_IN"] + ".calls", "a") as file:
     print(words[0], file=file)
 with open(os.environ["STAND_IN"]) as file:
@@ -1665,6 +1668,99 @@ class ThereTest(unittest.TestCase):
         holder.communicate(timeout=WAIT)
         self.assertEqual(run.returncode, 75, run.stderr)
         self.assertSays(run, "no slot after 1s")
+
+    def in_line(self, seconds: float = 0.5, **other: object) -> tuple[subprocess.Popen, subprocess.Popen]:
+        """A build that has the only slot here, and a call behind it that asks the others after so many seconds."""
+        self.env["SWE_BUILD_SLOT_MAX"] = "1"
+        holder = self.start("sleep", self.nap(), option=())
+        slot = self.tmp / "queue/slot-0.owner"
+        wait_until(lambda: slot.exists() and slot.read_text().count("\n") == 4, what="the build in the slot")
+        return holder, self.start("echo", "ran", option=(), ELSEWHERE=seconds, **other)
+
+    def test_who_waits_here_is_told_once_of_a_free_place(self) -> None:
+        holder, proc = self.in_line()
+        wait_until(lambda: "a place is free" in proc.log.read_text(), what="the word")
+        time.sleep(2)
+        holder.terminate()
+        self.assertEqual(proc.wait(WAIT), 0, proc.log.read_text())
+        self.assertRegex(proc.log.read_text(), rf"^\S+: waiting for a build slot: .*\n\S+: a place is free on {self.a['name']} and on "
+                         rf"{self.b['name']}: stop this call and start it with `\S+-build-slot --there <command>`, unless it needs the git "
+                         r"history, a secret or a service of this computer\n\S+: got slot 0 after \d+s\nran\n$")
+        self.assertEqual(self.open_lines(), [], "a connection stayed open")
+        for path in [] if REAL else (self.tmp / "hosts.json.paths").read_text().split():
+            self.assertFalse(Path(path).parent.exists(), "the folder of its connections stayed")
+
+    def open_lines(self) -> list[str]:
+        """What is left of the way to other computers; what is just ending gets a moment for it."""
+        def left() -> list[str]:
+            return [self.read(path).replace(b"\0", b" ").decode()[:200] for path in Path("/proc").glob("[0-9]*/cmdline")
+                    if str(self.tmp).encode() in self.read(path.with_name("environ")) and b"ControlPath" in self.read(path)]
+        for _ in range(50):
+            if not left():
+                break
+            time.sleep(0.1)
+        return left()
+
+    @staticmethod
+    def read(path: Path) -> bytes:
+        try:
+            return path.read_bytes()
+        except OSError:
+            return b""
+
+    def test_nothing_is_said_when_no_other_place_would_do(self) -> None:
+        """Not of its repository, all busy, too small for it, or no list at all: that is no news for a call that runs here."""
+        for name, entry, options in (("repository", {**self.a, "repositories": ["other-org/*"]}, ()),
+                                     ("busy", {**self.a, "memory_gb": 1e6}, ()), ("fault", {**self.a, "jobs": 0}, ()),
+                                     ("small", self.a, ("--memory", "4000G")), ("no list", None, ())):
+            with self.subTest(name):
+                self.know(entry)
+                if not entry:
+                    (self.tmp / "config.json").write_text("{}")
+                self.env["SWE_BUILD_SLOT_TIMEOUT"] = "4"
+                self.in_line(60)
+                calls = len(self.calls())
+                proc = self.start("true", option=options, ELSEWHERE=0.1)
+                self.assertEqual(proc.wait(WAIT), 75)
+                self.assertRegex(proc.log.read_text(), r"^(\S+: computer .* is not used: .*\n)?\S+: waiting for .*\n\S+: no slot after 4s .*\n$")
+                if not REAL:
+                    self.assertEqual(len(self.calls()) - calls, name == "busy", "it asked one that cannot take it, or nobody")
+                for one in self.procs:
+                    one.kill()
+                    one.wait()
+
+    def test_who_asks_the_others_still_takes_a_slot_at_once(self) -> None:
+        """And its question ends with the wait, also when that is cancelled."""
+        if REAL:
+            self.skipTest("the stand-in takes its time to answer")
+        for host in self.hosts.values():
+            host["delay"] = 30
+        self.know(self.a, self.b)
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel):
+                calls = len(self.calls())
+                holder, proc = self.in_line(ASK=40.0)
+                wait_until(lambda: len(self.calls()) == calls + 2, what="the question")
+                begun = time.monotonic()
+                (proc if cancel else holder).terminate()
+                self.assertEqual(proc.wait(WAIT), 143 if cancel else 0, proc.log.read_text())
+                self.assertLess(time.monotonic() - begun, 5)
+                self.assertNotIn("a place is free", proc.log.read_text())
+                self.assertEqual(self.open_lines(), [], "the question goes on")
+                holder.terminate()
+                holder.wait(WAIT)
+
+    def test_who_found_no_place_there_does_not_ask_again_at_once(self) -> None:
+        self.know({**self.a, "memory_gb": 1e6})
+        self.env["SWE_BUILD_SLOT_TIMEOUT"] = "3"
+        self.in_line(60)
+        for asked, count in ((300.0, 0), (0.1, 1)):  # much later it does
+            proc = self.start("true", ELSEWHERE=0.1, ASKED=asked)
+            wait_until(lambda: "it runs here" in proc.log.read_text(), what="the answer")
+            self.know(self.a)
+            self.assertEqual(proc.wait(WAIT), 75)
+            self.assertEqual(proc.log.read_text().count("a place is free"), count, proc.log.read_text())
+            self.know({**self.a, "memory_gb": 1e6})
 
     def test_an_entry_with_a_fault_is_named_and_not_used(self) -> None:
         good = {**self.a, "repositories": ["some-org/*"]}

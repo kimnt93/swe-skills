@@ -10,7 +10,7 @@
 
 Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user. Where the team's list of computers
 (--there, below) names a folder with the places of this one, these places are the slots: for all its users, and for the
-builds that other computers send.
+builds that other computers send. Who has waited for 10 seconds is told once when a computer of that list has a free place.
 
 Environment (exported by the caller):
     SWE_BUILD_SLOT_MAX      builds that run at once (default 2); every caller of one queue should use the same
@@ -148,6 +148,8 @@ JOB_LIMITS = ("CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL")
 POLL = 0.2
 REPORT_MIN = 5.0
 REPORT_EVERY = 60.0
+# Seconds that a call waits here before it asks whether another computer has a place; the second when --there has just asked.
+ELSEWHERE, ASKED = 10.0, 300.0
 
 
 class Interrupted(Exception):
@@ -398,12 +400,13 @@ def take_free_slot(base: Path, files: list[Path]) -> tuple[int, int] | None:
     return None
 
 
-def wait_for_slot(base: Path, files: list[Path], timeout: int) -> tuple[int, int]:
+def wait_for_slot(base: Path, files: list[Path], timeout: int, memory: int | None, patience: float) -> tuple[int, int]:
     queue = QueueLock(base)
     ticket = Ticket(base, queue)
     started = time.monotonic()
     reported_at = 0.0
     reported = None
+    asks = 0
     try:
         while True:
             with queue:
@@ -427,8 +430,13 @@ def wait_for_slot(base: Path, files: list[Path], timeout: int) -> tuple[int, int
                 say(f"waiting for a build slot: position {position} in the queue, {busy} of {len(files)} "
                     f"slots busy, {now - started:.0f}s so far ({files[0].parent})")
                 reported, reported_at = position, now
+            if not asks and now - started >= patience and hasattr(os, "fork"):
+                asks = look_elsewhere(ticket.path, memory)
             time.sleep(POLL)
     finally:
+        if asks:
+            os.kill(asks, signal.SIGTERM)  # it may have ended: nobody else gets its number before this process looks after it
+            os.waitpid(asks, os.WNOHANG)
         ticket.leave()
         queue.close()
 
@@ -1058,7 +1066,7 @@ def raise_interrupted(signum: int, _frame: object) -> None:
     raise Interrupted(128 + signum)
 
 
-def main_run(argv: list[str], memory: int | None) -> int:
+def main_run(argv: list[str], memory: int | None, patience: float) -> int:
     base = queue_dir()
     warn_renamed()
     timeout = env_int(TIMEOUT_ENV, 0, 0)
@@ -1072,7 +1080,7 @@ def main_run(argv: list[str], memory: int | None) -> int:
         if hasattr(signal, name):
             previous[name] = signal.signal(getattr(signal, name), raise_interrupted)
     try:
-        index, slot_fd = wait_for_slot(base, files, timeout)
+        index, slot_fd = wait_for_slot(base, files, timeout, memory, patience)
     except KeyboardInterrupt:
         say("interrupted while waiting; left the queue, the command did not run")
         return 130
@@ -1876,6 +1884,35 @@ def takers(known: list[dict], repositories: list[str], name: str | None, memory:
     return large
 
 
+def look_elsewhere(ticket: Path, memory: int | None) -> int:
+    """Says when another computer has a free place, once and only if this call still waits. A process of its own does it, so the
+    call takes a slot here as soon as there is one, however long the others need for an answer. Returns its number."""
+    global LINES
+    if child := os.fork():
+        return child
+    try:
+        try:
+            errors, nothing = os.dup(2), os.open(os.devnull, os.O_RDWR)
+            for fd in range(3):
+                os.dup2(nothing, fd)  # what is wrong with the list says --there
+            os.closerange(3, errors)  # the locks of the call
+            os.closerange(errors + 1, 1024)
+            root = Path(git(".", "rev-parse", "--show-toplevel").rstrip("\n"))
+            able = takers(computers(), [origin(root)], None, memory)
+            LINES = Path(tempfile.mkdtemp(prefix="there-", dir="/tmp"))
+            free = [state["computer"]["name"] for state in ask(able) if not state["why"]]
+            if free and ticket.exists():
+                os.dup2(errors, 2)
+                say(f"a place is free on {' and on '.join(free)}: stop this call and start it with `{PROG} --there <command>`, "
+                    "unless it needs the git history, a secret or a service of this computer")
+        finally:
+            for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):  # a second one must not end this before the end
+                signal.signal(signum, signal.SIG_IGN)
+            hang_up()
+    finally:
+        os._exit(0)
+
+
 def git(folder: Path | str, *arguments: str) -> str:
     """What git prints; nothing when it fails."""
     run = subprocess.run(["git", "-C", str(folder), *arguments], stdin=subprocess.DEVNULL, capture_output=True)
@@ -1985,6 +2022,8 @@ def ssh(computer: dict, first: bool = False) -> list[str]:
 
 def hang_up() -> None:
     """Else each connection would stay open for a minute."""
+    if not LINES.name:
+        return
     for socket in LINES.glob("????????"):
         try:
             subprocess.run(["ssh", f"-oControlPath={socket}", "-Oexit", "x"], stdin=subprocess.DEVNULL, capture_output=True,
@@ -2374,7 +2413,7 @@ def main_there(argv: list[str], memory: int | None = None) -> int:
         return EXIT_WRONG
     if command and SENT_ENV in os.environ:
         say("another computer sent this job here, and it goes no further: it runs here")
-        return main_run(command, memory)
+        return main_run(command, memory, ELSEWHERE)
     before = {}
     for signum in {signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)}:
         if signal.getsignal(signum) != signal.SIG_IGN:  # as under nohup
@@ -2396,8 +2435,7 @@ def main_there(argv: list[str], memory: int | None = None) -> int:
     finally:
         for signum, handler in before.items():
             signal.signal(signum, handler)
-        if LINES.name:
-            hang_up()
+        hang_up()
     if "--status" in given:
         print(why)
         return 0
@@ -2405,7 +2443,7 @@ def main_there(argv: list[str], memory: int | None = None) -> int:
         say(f"{why}; the command did not run")
         return EXIT_TIMEOUT
     say(f"{why}: it runs here")
-    return main_run(command, memory)
+    return main_run(command, memory, ASKED)
 
 
 def main(argv: list[str]) -> int:
@@ -2439,7 +2477,7 @@ def main(argv: list[str]) -> int:
     if memory and is_systemd_run(argv):
         say("systemd-run would take the command out of the limit that --memory sets: leave it out")
         return EXIT_USAGE
-    return main_no_slot(argv, memory) if no_slot else main_run(argv, memory)
+    return main_no_slot(argv, memory) if no_slot else main_run(argv, memory, ELSEWHERE)
 
 
 if __name__ == "__main__":
