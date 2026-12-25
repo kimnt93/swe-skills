@@ -8,6 +8,7 @@ on:
       - src/skills/logic-proof/scripts/**
       - tests/build_slot_test.py
       - tests/build_there_test.py
+      - tests/computers_test.py
       - scripts/build.py
       - scripts/install.py
       - Makefile
@@ -18,6 +19,7 @@ on:
       - src/skills/logic-proof/scripts/**
       - tests/build_slot_test.py
       - tests/build_there_test.py
+      - tests/computers_test.py
       - scripts/build.py
       - scripts/install.py
       - Makefile
@@ -64,3 +66,5 @@ jobs:
       - run: python tests/build_there_test.py
         env:
           TWO_USERS: "1"
+      - name: register two computers with the real sshd, sudo and systemd
+        run: python tests/computers_test.py --throwaway

@@ -995,6 +995,10 @@ class ThereTest(unittest.TestCase):
                            ({**good, "repositories": ["thing*"]}, "a repository is written as owner/name, and all of an owner as owner/*"),
                            ({**good, "limit": "nice"}, 'limit cannot be "nice"'), ({**good, "env": {"A": 1}}, 'env cannot be {"A": 1}'),
                            ({key: value for key, value in good.items() if key not in ("places", "locks")}, "it has no locks or places"),
+                           ({**good, "port": 0}, "port must be at least 1"), ({**good, "sends": "yes"}, 'sends cannot be "yes"'),
+                           ({**good, "host_key": ["AAAA"]}, "a host key is written as in /etc/ssh/ssh_host_ed25519_key.pub"),
+                           ({**good, "host_key": ["ssh-ed25519 AAAA\nssh-ed25519 BBBB"]}, "a host key is written as in"),
+                           ({"name": "x", "host": "x"}, "it has no ssh, folder, "), ({"name": "x", "sends": True}, "it has no host"),
                            ("x", "it is not an object")):
             with self.subTest(why=why):
                 self.know(entry)
@@ -1017,6 +1021,15 @@ class ThereTest(unittest.TestCase):
         self.assertHere(self.there("pwd"), f"off in the list: {self.a['name']}")
         self.know({**self.a, "on": False}, self.b)
         self.assertSays(self.there("true"), f"runs on {self.b['name']}")
+
+    def test_one_that_only_sends_gets_no_job(self) -> None:
+        sender = {"name": "sender", "host": self.a["host"], "sends": True, "repositories": ["some-org/*"]}
+        self.know(sender)
+        self.assertHere(self.there("pwd"), "no computer of the list takes some-org/thing")
+        self.assertHere(self.there("--on", "sender", "pwd"), "no computer of the list is called sender and takes some-org/thing")
+        self.assertEqual(self.there("--status").stdout, "sender: takes no builds, it only sends them\n")
+        self.know(sender, self.b)  # two entries of one computer: one for who sends there, one for who builds there
+        self.assertSays(self.there("--only-there", "true"), rf"runs on {self.b['name']}, ")
 
     def test_one_computer_can_be_asked_for(self) -> None:
         for computer in (self.a, self.b):
@@ -1083,23 +1096,13 @@ def run(case: unittest.TestCase) -> tuple[unittest.TestCase, unittest.TestResult
     return case, result, time.monotonic() - begun
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--list", type=Path, help="a real list of computers: the first two are used")
-    parser.add_argument("-j", "--jobs", type=int, default=8, help="tests that run at the same time")
-    parser.add_argument("names", nargs="*", help="only the tests with one of these in their name")
-    options = parser.parse_args()
-    if sys.platform != "linux":
-        print("build_there_test: skipped, the other computers run Linux")
-        return 0
-    if options.list:
-        REAL.extend(json.loads(options.list.read_text())["computers"][:2])
+def run_all(tests: type[unittest.TestCase], names: list[str], jobs: int) -> int:
+    """Runs the tests at the same time, and says of each how it went and how long it took."""
     signal.signal(signal.SIGINT, signal.default_int_handler)  # a shell that runs this in the background may have it ignored
-    ThereTest.script = build()
-    cases = [case for case in unittest.defaultTestLoader.loadTestsFromTestCase(ThereTest)
-             if not options.names or any(name in case.id() for name in options.names)]
+    cases = [case for case in unittest.defaultTestLoader.loadTestsFromTestCase(tests)
+             if not names or any(name in case.id() for name in names)]
     begun, bad = time.monotonic(), 0
-    with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for done in concurrent.futures.as_completed([pool.submit(run, case) for case in cases]):
             case, result, took = done.result()
             faults, name = [text for _, text in result.failures + result.errors], case.id().rpartition(".")[2]
@@ -1108,6 +1111,26 @@ def main() -> int:
             bad += bool(faults)
     print(f"{len(cases)} tests in {time.monotonic() - begun:.0f} s, {bad} failed")
     return 1 if bad or not cases else 0
+
+
+def options(about: str) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=about.split("\n", 1)[0])
+    parser.add_argument("-j", "--jobs", type=int, default=8, help="tests that run at the same time")
+    parser.add_argument("names", nargs="*", help="only the tests with one of these in their name")
+    return parser
+
+
+def main() -> int:
+    parser = options(__doc__)
+    parser.add_argument("--list", type=Path, help="a real list of computers: the first two are used")
+    given = parser.parse_args()
+    if sys.platform != "linux":
+        print("build_there_test: skipped, the other computers run Linux")
+        return 0
+    if given.list:
+        REAL.extend(json.loads(given.list.read_text())["computers"][:2])
+    ThereTest.script = build()
+    return run_all(ThereTest, given.names, given.jobs)
 
 
 if __name__ == "__main__":
