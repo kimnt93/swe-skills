@@ -74,6 +74,8 @@ with open(os.environ["STAND_IN"]) as file:
 if not host:
     sys.exit(f"ssh: connect to host {words[0]} port 22: Connection timed out" * (words[0] != "") or 255)
 time.sleep(host.get("delay", 0))
+while len(open(os.environ["STAND_IN"] + ".calls").readlines()) < host.get("together", 0):  # it waits until so many are asked
+    time.sleep(0.05)
 env = {"HOME": host["home"], "PATH": "/usr/local/bin:/usr/bin:/bin", "USER": "builder", "LANG": "C.UTF-8", "SSH_CONNECTION": "x"}
 machine = ("import os, pathlib, types; read = pathlib.Path.read_text; "  # how busy the real one is changes no test
            "pathlib.Path.read_text = lambda path, *a, **k: "
@@ -863,13 +865,11 @@ class ThereTest(unittest.TestCase):
 
     def test_all_are_asked_at_once(self) -> None:
         if REAL:
-            self.skipTest("the stand-in answers as late as this test needs")
+            self.skipTest("the stand-in answers only when all four are asked")
         for host in self.hosts.values():
-            host["delay"] = 2
+            host["together"] = 4
         self.know(self.a, self.b, {**self.a, "name": "c"}, {**self.a, "name": "d"})
-        begun = time.monotonic()
-        self.assertEqual(self.there("--status").stdout.count("places free"), 4)
-        self.assertLess(time.monotonic() - begun, 6)
+        self.assertEqual(self.there("--status", ASK=30).stdout.count("places free"), 4)
 
     def test_it_takes_the_one_with_the_most_free_places(self) -> None:
         if REAL:
