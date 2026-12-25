@@ -1248,13 +1248,14 @@ for name, text in files.items():
         hit = None if name in ("scripts/validate_skills.py", "tests/enforcement_test.sh") else model_id.search(line)
         if hit:
             bad.append(f"{name}:{number}: '{hit.group(0)}' names a model; only a team's own agent table does")
-commands = {"name", "update", "delegate", "agents", "playbooks", "config", "doctor", "changelog"}
+commands = {"name", "update", "delegate", "agents", "playbooks", "config", "doctor", "changelog", "computers"}
+second = {"changelog": (None, "show", "check"), "computers": (None, "add", "check", "apply", "remove")}
 for name, text in files.items():
     if not name.endswith(".md"):
         continue
     for found in re.finditer(r"(?:^[ \t]*|`)(?:swe|@PLUGIN@|<name>)-cli ([a-z][a-z-]*)(?: ([a-z]+))?", text, re.M):
         command, sub = found.group(1), found.group(2)
-        if command not in commands or (command == "changelog" and sub not in (None, "show", "check")):
+        if command not in commands or sub not in second.get(command, (sub,)):
             bad.append(f"{name}: '{found.group(0).strip(' `')}' is not a command of cli/bin/main")
 pages = [n for n in files if n.endswith(".md") and (n.startswith("docs/") or n in ("README.md", "INSTALL.md", "STACK.md", "AGENTS.md", "cli/README.md"))]
 def headings(text):

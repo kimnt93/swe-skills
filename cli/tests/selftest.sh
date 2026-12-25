@@ -67,12 +67,21 @@ sed -i '/^| data desk/d' "$tmp/table.md"
 ! "$cli" models show >/dev/null 2>&1 || fail "the removed models command still answers"
 pass "cli: agents reads only the team's table and stops without it"
 
-# 5. Doctor health check
+# 5. The computers that build for each other (tests/computers_test.py registers some)
+SWE_CONFIG="$tmp/none.json" "$cli" computers | grep -q "^No computer is registered .*every build runs where it was started" \
+  || fail "computers without a list"
+"$cli" computers --help | grep -q "^swe-cli computers: " || fail "computers --help"
+code=0; "$cli" computers add >/dev/null 2>&1 || code=$?
+[ "$code" = 2 ] || fail "computers add without a name must be a usage error"
+[ ! -e "$tmp/none.json" ] && [ ! -e "$tmp/computers.json" ] || fail "computers wrote a file to show an empty list"
+pass "cli: computers shows the list, and says so when there is none"
+
+# 6. Doctor health check
 "$cli" doctor >"$tmp/doctor.txt" || fail "doctor"
 grep -q "Doctor Health Check" "$tmp/doctor.txt" || fail "doctor output format"
 pass "cli: doctor executes environment and tool discovery"
 
-# 6. Delegate command
+# 7. Delegate command
 "$cli" delegate --self-test >/dev/null || fail "delegate --self-test"
 printf 'Row: coding\nbuild it\n' >"$tmp/brief.md"
 printf '#!/bin/sh\nexit 99\n' >"$tmp/orca-shim" && chmod +x "$tmp/orca-shim"  # a dry run starts nothing
@@ -87,7 +96,7 @@ grep -qx "Row: coding" "$tmp/stop.txt" && grep -qx "Run on: harness harness-c, m
   || fail "delegate ran without a table"
 pass "cli: delegate starts one Orca worker from the table's row, and nothing without a table"
 
-# 7. Update command dry-run (tests/install_test.py runs it for real)
+# 8. Update command dry-run (tests/install_test.py runs it for real)
 mkdir -p "$tmp/src/scripts" "$tmp/src/dist/swe/scripts" && cp -R "$here" "$tmp/src/cli" && git init -q "$tmp/src"
 built="$tmp/src/dist/swe/scripts/install.py"
 dry() { "$tmp/src/cli/bin/main" update --dry-run 2>&1; }
@@ -105,7 +114,7 @@ cp "$built" "$tmp/src/scripts/install.py"
 grep -q "the step install would fail" <<<"$up" || fail "update --dry-run does not name the step that fails"
 pass "cli: update --dry-run shows its three steps, waits for a build that is older, and fails when a step would"
 
-# 8. The change log is the one of the project you stand in, never the plugin's
+# 9. The change log is the one of the project you stand in, never the plugin's
 mkdir -p "$tmp/app/deep" "$tmp/bare" && git init -q "$tmp/app"
 printf '# Changelog\n- Cancel an order ([#54](https://example.com/pull/54))\n' >"$tmp/app/CHANGELOG.md"
 cd "$tmp/app/deep"

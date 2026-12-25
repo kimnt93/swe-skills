@@ -11,7 +11,7 @@ and orchestrate, and Orca runs their agents in the harnesses, started with the `
 **playbooks** (`playbook-*` skills). Which harness, model and reasoning effort an agent runs on comes only from the team's
 **agent table** (`bot-orchestration`), kept outside this repository; `config.json` (`$SWE_CONFIG` or
 `~/.config/@PLUGIN@/config.json`) may name where it is. `cli/` is the command `swe-cli`: `update`, `agents`, `delegate`,
-`playbooks`, `config`, `doctor`.
+`computers`, `playbooks`, `config`, `doctor`.
 
 ## Rules
 
