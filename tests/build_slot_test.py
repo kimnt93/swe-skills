@@ -560,7 +560,6 @@ class BuildSlotTest(WrapperTest):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (75, "", f"{COMMAND}: {why}; the command did not run\n"))
         self.assertEqual(self.run_wrapper(["--there"]).returncode, 64)
 
-    @unittest.skipIf(WINDOWS, "POSIX signals")
     @unittest.skipUnless(sys.platform == "linux", "only Linux says where a folder lies")
     def test_a_build_folder_in_memory_is_named_and_the_command_runs(self) -> None:
         def said(folder: str, *options: str, **env: str) -> str:
@@ -586,6 +585,7 @@ class BuildSlotTest(WrapperTest):
                              cwd="/dev/shm", capture_output=True, text=True, env=self.env, timeout=WAIT)
         self.assertEqual((run.returncode, run.stderr.count("this is memory")), (0, 1), "once for a job, not for each call in it")
 
+    @unittest.skipIf(WINDOWS, "POSIX signals")
     def test_sigterm_stops_a_command_without_a_slot(self) -> None:
         wrapper, build, child = self.build_tree("free", options=["--no-slot"])
         wrapper.terminate()
