@@ -22,6 +22,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import random
 import re
 import secrets
 import shlex
@@ -74,14 +75,21 @@ if not host:
 time.sleep(host.get("delay", 0))
 while len(open(os.environ["STAND_IN"] + ".calls").readlines()) < host.get("together", 0):  # it waits until so many are asked
     time.sleep(0.05)
-env = {"HOME": host["home"], "PATH": "/usr/local/bin:/usr/bin:/bin", "USER": "builder", "LANG": "C.UTF-8", "SSH_CONNECTION": "x"}
+env = {"HOME": host["home"], "PATH": host.get("path", "") + "/usr/local/bin:/usr/bin:/bin", "USER": "builder", "LANG": "C.UTF-8",
+       "SSH_CONNECTION": "x"}
 machine = ("import os, pathlib, types; read = pathlib.Path.read_text; "  # how busy the real one is changes no test
            "pathlib.Path.read_text = lambda path, *a, **k: "
            f"\\"avg60={host.get('pressure', 0)}\\" if str(path).startswith(\\"/proc/pressure/\\") else read(path, *a, **k); ")
 if "uname" in host:
     machine += f"os.uname = lambda: types.SimpleNamespace(nodename=\\"{host['uname']}\\"); "
 command = " ".join(words[1:]).replace("-c 'import ", f"-c '{machine}import ", 1)
-cut = host.get("cut", 0) if ".cargo/" in command else 0  # the line breaks after so many bytes
+cut, once = 0, os.environ["STAND_IN"] + ".cut"
+if "rsync --server" in command:
+    if "cut" in host and not os.path.exists(once):  # the line breaks after so many bytes of the next files that go there
+        os.mkdir(once)
+        cut = host["cut"]
+    if os.path.exists(host.get("vanish", "")):  # somebody deletes this file before rsync looks for it
+        os.unlink(host["vanish"])
 child = subprocess.Popen([host.get("shell", "bash"), "-c", command], cwd=host["home"], env=env, start_new_session=True,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -89,6 +97,9 @@ def pump(source, target, cut=0):
     passed = 0
     try:
         while data := os.read(source, 65536):
+            late = host.get("vanish_late", "")  # or when rsync has named it
+            if late and "rsync --server" in command and os.path.basename(late).encode() in data and os.path.exists(late):
+                os.unlink(late)
             if cut and passed + len(data) > cut:
                 os.write(target, data[:cut - passed])
                 child.kill()
@@ -136,16 +147,26 @@ for one in range(len(text)):
         sys.stdout.buffer.write(bytes([10]))
 print(output)
 """
+# Prints all files below the current folder and what is in them, but for the folders that it is given.
 FILES = """
 import hashlib, json, os, sys
 found = {}
 for folder, folders, names in os.walk("."):
-    folders[:] = [name for name in folders if name not in (".git", "build")]
+    folders[:] = [name for name in folders if name not in sys.argv[1:]]
     for name in names + [name for name in folders if os.path.islink(os.path.join(folder, name))]:
         path = os.path.join(folder, name)
         found[path] = os.readlink(path) if os.path.islink(path) else [
             hashlib.sha256(open(path, "rb").read()).hexdigest(), os.access(path, os.X_OK)]
 print(json.dumps(found, sort_keys=True))
+"""
+# What a command may leave there: things that it built, some of them read-only, and its own changes to what was sent.
+LEAVES = r"""
+make -s && mkdir -p node_modules/thing report target/nextest only/built folder/build "$ASIDE"
+echo precious | tee "$ASIDE/x.txt" > "$ASIDE/y.txt"
+for name in node_modules/thing/x.js report/r.txt generated.txt target/nextest/r.xml only/built/x.txt folder/build/x.txt same.txt
+do echo of another > $name; done
+printf 'Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n' > target/CACHEDIR.TAG
+rm -r leads-out && ln -s "$ASIDE" leads-out && ln -s "$ASIDE" link-of-the-job && mkfifo pipe && chmod -R a-w node_modules folder-of-*/ && chmod 0 locked
 """
 FACTS = """
 import json, os, sys
@@ -178,7 +199,7 @@ class ThereTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="there-test-"))
-        self.addCleanup(subprocess.run, f"chmod -R u+w '{self.tmp}'; rm -rf '{self.tmp}'", shell=True)
+        self.addCleanup(subprocess.run, f"chmod -R u+rwX '{self.tmp}'; rm -rf '{self.tmp}'", shell=True)
         self.mark = self.tmp.name.rpartition("-")[2].replace("_", "x")
         self.procs: list[subprocess.Popen] = []
         self.count = 0
@@ -214,7 +235,8 @@ class ThereTest(unittest.TestCase):
                 proc.wait()
         if REAL:
             for computer in (self.a, self.b):
-                self.far(f"cd {computer['folder']} && rm -rf work/*-{self.mark}-* test-{self.mark}", computer)
+                self.far(f"cd {computer['folder']} && chmod -R u+rwX work/*-{self.mark}-*; rm -rf work/*-{self.mark}-* test-{self.mark}",
+                         computer)
 
     # --- helpers ------------------------------------------------------------------------------------
 
@@ -227,11 +249,11 @@ class ThereTest(unittest.TestCase):
         subprocess.run(["git", "-C", str(root or self.root), "-c", "user.name=x", "-c", "user.email=x@example.invalid", *words],
                        env=self.env, check=True, capture_output=True)
 
-    def worktree(self, name: str, origin: str = "git@example.invalid:some-org/thing.git") -> Path:
+    def worktree(self, name: str, repository: str = "some-org/thing") -> Path:
         root = self.tmp / f"{name}-{self.mark}"
         root.mkdir()
         self.git("init", "-q", root=root)
-        self.git("remote", "add", "origin", origin, root=root)
+        self.git("remote", "add", "origin", f"git@example.invalid:{repository}-{self.mark}.git", root=root)
         (root / "a.txt").write_text("one\n")
         return root
 
@@ -267,9 +289,20 @@ class ThereTest(unittest.TestCase):
         ssh = [shutil.which("ssh", path=self.env["PATH"]), "-T", "-oBatchMode=yes", (computer or self.a)["ssh"], "bash -s"]
         return subprocess.run(ssh, input=command, env=self.env, text=True, capture_output=True, timeout=WAIT).stdout.strip()
 
-    def tree(self, computer: dict | None = None, name: str = "one") -> str:
-        """The copy of a worktree over there, as a pattern."""
-        return f"{(computer or self.a)['folder']}/work/{name}-{self.mark}-*"
+    def copy(self, number: int = 1, name: str = "some-org-thing") -> str:
+        """A copy of a repository over there. What belongs to it lies beside it."""
+        return f"{self.a['folder']}/work/{name}-{self.mark}-{number}"
+
+    def tree(self, number: int = 1) -> str:
+        """The worktree in it, called like the repository."""
+        return f"{self.copy(number)}/thing-{self.mark}"
+
+    def tool(self) -> object:
+        """The command as a module, to call its functions."""
+        spec = importlib.util.spec_from_file_location(f"tool_{self.mark}", self.script)
+        tool = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        return tool
 
     def nap(self) -> str:
         """The seconds of a sleep that no other test has."""
@@ -309,33 +342,20 @@ class ThereTest(unittest.TestCase):
         self.know(self.a)
         first, said = run()
         self.assertEqual(first, "one\n")
-        self.assertRegex(said, rf"copies this worktree to {self.a['name']} for the first time: 1 files, 0\.0 MB\n")
+        self.assertRegex(said, rf"makes a new copy on {self.a['name']}: 1 files, 0\.0 MB\n")
         self.assertRegex(said, rf"runs on {self.a['name']}, place \d of \d+; sent 1 of 1 files, 0\.\d\d MB in \d+\.\d s\n")
         again, said = run()
         self.assertEqual(again, "built before\none\n")
         self.assertRegex(said, "sent 0 of 1 files")
-        self.assertNotIn("first time", said)
+        self.assertNotRegex(said, "new copy|another worktree")
         before = os.stat(self.root / "a.txt")
         (self.root / "a.txt").write_text("two\n")  # as long and as old as before
         os.utime(self.root / "a.txt", ns=(before.st_mtime_ns, before.st_mtime_ns))
         self.assertEqual(run()[0], "built before\ntwo\n")
         self.assertFalse((self.root / "build").exists(), "what was built came back without being asked for")
 
-    def test_the_same_worktree_finds_what_it_built(self) -> None:
-        """And make builds what changed, also when that is older than the last build, and nothing else."""
-        self.write(".gitignore", "*.out\n/built/\n")
-        self.write("Makefile", "two.out: a.out b.out\n\tcat a.out b.out > two.out\n%.out: %.in\n\tcat $< > $@\n")
-        for name in ("a.in", "b.in"):
-            self.write(name)
-        job = ("sh", "-c", "mkdir -p built/deep; ls built/deep; echo x > built/deep/x; make")
-        self.assertEqual(self.there(*job).stdout, "cat a.in > a.out\ncat b.in > b.out\ncat a.out b.out > two.out\n")
-        os.utime(self.write("a.in", "y\n"), (1e9, 1e9))
-        os.utime(self.write("b.in"), (4e9, 4e9))  # it is as it was
-        self.assertEqual(self.there(*job).stdout, "x\ncat a.in > a.out\ncat a.out b.out > two.out\n")
-        self.assertEqual(self.there(*job).stdout, "x\nmake: 'two.out' is up to date.\n")
-
     def test_the_worktree_goes_as_it_is_now(self) -> None:
-        list_there, list_here = ("python3", "-c", FILES), [sys.executable, "-c", FILES]
+        list_there, list_here = ("python3", "-c", FILES, "build"), [sys.executable, "-c", FILES, ".git", "build"]
 
         def same() -> None:
             run = self.there(*list_there)
@@ -418,7 +438,7 @@ class ThereTest(unittest.TestCase):
 
     def test_a_worktree_beside_this_one_goes_along(self) -> None:
         """For a build that reads ../library: there it lies as it does here."""
-        library = self.worktree("library", "git@example.invalid:some-org/library.git")
+        library = self.worktree("library", "some-org/library")
         (library / "x.txt").write_text("of the library\n")
         (library / ".env").write_text("not-a-real-secret\n")
         self.write("deep/y.txt")
@@ -427,14 +447,14 @@ class ThereTest(unittest.TestCase):
         for files in (r"a\.txt\nx\.txt\n", r"a\.txt\nbuild\n"):  # the second time what was built is there, and x.txt went
             run = self.there("--with", beside, "-o", "../out.txt", "sh", "-c", job, root=self.root / "deep")
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertRegex(run.stdout, rf"^{files}/.*/work/one-{self.mark}-\w+/one-{self.mark}/deep\n$")
-            self.assertSays(run, rf"never sent, for their names: {library.name}/\.env\n")
+            self.assertRegex(run.stdout, rf"^{files}/.*/{self.tree()}/deep\n$")
+            self.assertSays(run, rf"never sent, for their names: \.\./{library.name}/\.env\n")
             self.assertEqual((self.root / "out.txt").read_text(), "of the library\n" if (library / "x.txt").exists() else "")
             (library / "x.txt").unlink(missing_ok=True)
         beside = f"../{library.name}"
         self.assertEqual(self.there("--with", beside, "-o", f"{beside}/a.txt", "true").returncode, 64)
         self.git("remote", "set-url", "origin", "git@example.invalid:other-org/library.git", root=library)
-        self.assertHere(self.there("--with", beside, "pwd"), "no computer of the list takes some-org/thing and other-org/library")
+        self.assertHere(self.there("--with", beside, "pwd"), rf"no computer of the list takes some-org/thing-{self.mark} and other-org/library")
         self.assertHere(self.there("--with", "../missing", "pwd"),
                         r"\.\./missing is in no git worktree whose remote `origin` is owner/name on a host")
 
@@ -444,10 +464,338 @@ class ThereTest(unittest.TestCase):
         run = self.there("true", MOST=1000)
         self.assertEqual(run.returncode, 64, run.stderr)
         self.assertSays(run, r"more than 0 go only with --big. The largest is forgotten.bin: what was built belongs into .gitignore")
-        self.assertEqual(self.far(f"ls -d {self.tree()} 2>/dev/null"), "")
+        self.assertEqual(self.far(f"ls -d {self.copy()} 2>/dev/null"), "")
         self.assertEqual(self.there("--big", "wc", "-c", "forgotten.bin", MOST=1000).stdout, "5000 forgotten.bin\n")
         self.write(".gitignore", "*.bin\n")
         self.assertEqual(self.there("true", MOST=1000).returncode, 0)
+
+    # --- one copy for each repository: one worktree after the other has it --------------------------
+
+    def files(self, root: Path, *but: str) -> dict:
+        """What is in this folder here, but for the folders of these names."""
+        run = subprocess.run([sys.executable, "-c", FILES, ".git", *but], cwd=root, capture_output=True, text=True, check=True)
+        return json.loads(run.stdout)
+
+    def test_the_next_worktree_finds_only_its_own_files(self) -> None:
+        """In the same folder, and as in a new one, whatever the one before left there. The names of its files are other ones, and
+        what is a file for one is a folder for the other. Its files are older than what the other one built."""
+        one, two = self.root, self.worktree("two")
+        for root, name, other in ((one, "one", "two"), (two, "two", "one")):
+            self.root = root
+            self.write(".gitignore", "out.txt\nnode_modules/\nreport/\ngenerated.txt\ntarget/\nbuild/\n")
+            self.write("Makefile", "out.txt: in.txt\n\tcat in.txt > out.txt\n")
+            for path in ("in.txt", f"only/of/{name}.txt", f"folder-of-{name}/x.txt", f"folder-of-{other}", "leads-out/x.txt", "locked/x.txt"):
+                self.write(path, f"of {name}\n")
+            self.write("same.txt")
+            (root / "link").symlink_to(f"only/of/{name}.txt")
+            for path in root.rglob("*.txt"):
+                os.utime(path, (1e9, 1e9), follow_symlinks=False)
+        aside = f"{self.a['folder']}/test-{self.mark}/aside"
+        env = {"ASIDE": f"{self.far('echo $HOME')}/{aside}"}
+        look = f"pwd; python3 -c {shlex.quote(FILES)}; make -s; cat out.txt"
+        takes = "another worktree had the copy on"
+        for root, name, said in ((one, "one", "makes a new copy on"), (two, "two", takes), (one, "one", takes)):
+            run = self.there("-o", "report/r.txt", "-o", "target/nextest/r.xml", "sh", "-c", look, root=root)
+            place, found, built = run.stdout.splitlines()
+            self.assertEqual((json.loads(found), built), (self.files(root), f"of {name}"), run.stderr)
+            self.assertTrue(place.endswith(f"/{self.tree()}"), place)
+            self.assertEqual(run.returncode, 66, run.stderr)
+            self.assertSays(run, f"{said} {self.a['name']}", "no result: report/r.txt is not there\n", "no result: target/nextest/r.xml is not")
+            self.assertEqual(self.far(f"cat {aside}/*"), "precious\nprecious" if said == takes else "", "it followed a link out of the copy")
+            run = self.there("-e", "ASIDE", "sh", "-c", LEAVES, root=root, env=env)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertNotRegex(run.stderr, "another worktree|new copy")
+        wait_until(lambda: self.far(f"ls -d {self.copy()}*.old {self.copy()}*.gone 2>/dev/null") == "", what="the rest to go")
+
+    def test_whatever_happened_before_a_worktree_finds_only_what_is_its_own(self) -> None:
+        """Three worktrees in any order, whose files change, and commands that leave anything anywhere. Without a computer: only
+        what makes a copy ready for the files that come, and rsync."""
+        if REAL:
+            self.skipTest("it needs no computer")
+        tool, copy, aside, home = self.tool(), self.tmp / "copy-1", self.tmp / "aside", self.tmp / "home"
+        aside.mkdir()
+        (aside / "x").write_text("precious")
+        tree, seed = copy / "thing", secrets.randbelow(10**6)
+        random_ = random.Random(seed)
+
+        def any_path() -> str:
+            return "/".join(random_.choices("abc", k=random_.randint(1, 3)))
+
+        def related(one: str, other: str) -> bool:
+            return f"{one}/".startswith(f"{other}/") or f"{other}/".startswith(f"{one}/")
+
+        def put(root: Path, name: str) -> None:
+            """A file, a link, or a folder with something in it, whatever is there now."""
+            path = root / name
+            for part in (*reversed(path.relative_to(root).parents), path.relative_to(root)):
+                if (root / part).is_symlink() or not (root / part).is_dir():
+                    (root / part).unlink(missing_ok=True)
+                    break
+            if path.is_dir():
+                shutil.rmtree(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if random_.random() < 0.3:
+                path.symlink_to(random_.choice(["a", "../b", "/nowhere", str(aside)]))
+            else:
+                path.write_text(random_.choice("xyz"))
+
+        def listed(root: Path) -> dict[str, str]:
+            found = {}
+            for folder, folders, names in os.walk(root):
+                for name in (*names, *(name for name in folders if os.path.islink(os.path.join(folder, name)))):
+                    path = Path(folder, name)
+                    found[str(path.relative_to(root))] = f"-> {os.readlink(path)}" if path.is_symlink() else path.read_text()
+                if not folders and not names and folder != str(root):
+                    found[os.path.relpath(folder, root)] = "an empty folder"
+            return found
+
+        roots, sent, last, closed = [self.tmp / name for name in ("w1", "w2", "w3")], {}, None, set()
+        for root in roots:
+            root.mkdir()
+        for step in range(120):
+            root = random_.choice(roots)
+            for _ in range(random_.randint(0, 3)):
+                put(root, any_path())
+            for name in random_.sample(sorted(listed(root)), k=min(len(listed(root)), random_.randint(0, 2))):
+                (root / name).unlink()
+                while (name := os.path.dirname(name)) and not os.listdir(root / name):
+                    (root / name).rmdir()
+            now, before, names = listed(root), listed(tree) if copy.exists() else {}, sent.get(root, {})
+            job = {"main": "thing", "marks": {"thing": root.name}, "files": {"thing": list(now)}, "results": []}
+            whose = tool.make_ready(copy, job, home)
+            subprocess.run(["rsync", "-lp", "--checksum", "--from0", "--files-from=-", f"{root}/", f"{tree}/"], check=True,
+                           input="\0".join(now).encode())
+            why = f"seed {seed}, step {step}: {root.name} after {last}"
+            if root == last:  # what a command left there stays, but where a file of the worktree is, or was the last time
+                folders = {str(folder) for name in now for folder in Path(name).parents}
+                stays = {name: text for name, text in before.items() if not any(related(name, other) for other in now)
+                         and not any(f"{name}/".startswith(f"{other}/") for other in names if other not in folders)}
+                self.assertEqual({name: text for name, text in listed(tree).items() if text != "an empty folder"},
+                                 {name: text for name, text in {**stays, **now}.items() if text != "an empty folder"}, why)
+            else:
+                self.assertEqual(listed(tree), now, why)
+            self.assertEqual(whose, "new" if last is None else "own" if root == last else "another")
+            sent[root], last = now, root
+            folders = [tree, *(path for path in tree.rglob("*") if path.is_dir() and not path.is_symlink())]
+            for folder in closed & {*folders}:  # the command, which may close its folders at the end
+                folder.chmod(0o700)
+            for _ in range(random_.randint(0, 4)):
+                put(tree, any_path())
+            closed = {folder for folder in folders if folder.is_dir() and not folder.is_symlink() and random_.random() < 0.1}
+            for folder in sorted(closed, reverse=True):
+                folder.chmod(0o500)
+        self.assertEqual(listed(aside), {"x": "precious"}, f"seed {seed}")
+
+    def test_the_same_worktree_finds_what_it_built(self) -> None:
+        """And make builds what changed, also when that is older than the last build, and nothing else."""
+        self.write(".gitignore", "*.out\n/built/\n")
+        self.write("Makefile", "two.out: a.out b.out\n\tcat a.out b.out > two.out\n%.out: %.in\n\tcat $< > $@\n")
+        for name in ("a.in", "b.in"):
+            self.write(name)
+        job = ("sh", "-c", "mkdir -p built/deep; ls built/deep; echo x > built/deep/x; make")
+        self.assertEqual(self.there(*job).stdout, "cat a.in > a.out\ncat b.in > b.out\ncat a.out b.out > two.out\n")
+        os.utime(self.write("a.in", "y\n"), (1e9, 1e9))
+        os.utime(self.write("b.in"), (4e9, 4e9))  # it is as it was
+        self.assertEqual(self.there(*job).stdout, "x\ncat a.in > a.out\ncat a.out b.out > two.out\n")
+        self.assertEqual(self.there(*job).stdout, "x\nmake: 'two.out' is up to date.\n")
+
+    def test_a_worktree_that_is_made_again_in_its_folder_is_another_one(self) -> None:
+        """As agents do it for the next issue, with `git worktree` or with a clone."""
+        self.write(".gitignore", "generated.txt\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "x")
+        linked, clone = self.tmp / f"linked-{self.mark}", self.tmp / f"clone-{self.mark}"
+
+        def cloned(*more: str) -> None:
+            shutil.rmtree(clone, ignore_errors=True)
+            self.git("clone", "-q", *more, str(self.root), str(clone))
+            self.git("remote", "set-url", "origin", f"git@example.invalid:some-org/thing-{self.mark}.git", root=clone)
+
+        def added() -> None:
+            shutil.rmtree(linked, ignore_errors=True)
+            self.git("worktree", "add", "-f", "--detach", str(linked))
+
+        for root, make in ((linked, added), (clone, cloned)):
+            for _ in range(2):
+                make()
+                self.assertEqual(self.there("sh", "-c", "ls; echo x > generated.txt", root=root).stdout, "a.txt\n")
+                self.assertEqual(self.there("ls", root=root).stdout, "a.txt\ngenerated.txt\n", "it does not know it again")
+        cloned("--template=")  # nothing says when this one was made
+        for _ in range(2):
+            self.assertEqual(self.there("sh", "-c", "ls; echo x > generated.txt", root=clone).stdout, "a.txt\n")
+
+    def test_two_commands_at_once_have_a_copy_each(self) -> None:
+        """Of two worktrees, or of the same one. Afterwards a worktree gets the copy that it had."""
+        two = self.worktree("two")
+        (two / "a.txt").write_text("two\n")
+        nap = self.nap()
+        for other, text in ((two, "two\n"), (self.root, "one\n")):
+            with self.subTest(other=other.name):
+                first = self.start("--only-there", "--on", self.a["name"], "sh", "-c", f"echo x > first; sleep {nap}; echo end; cat a.txt")
+                wait_until(lambda: self.alive(nap) == 1, what="the first command")
+                run = self.there("--only-there", "--on", self.a["name"], "sh", "-c", "pwd; ls; cat a.txt", root=other)
+                self.assertRegex(run.stdout, rf"/{self.tree(2)}\na\.txt\n{text}$")
+                self.assertSays(run, "makes a new copy on" if other == two else "another worktree had the copy on")
+                self.far(f"pkill -f '^sleep {nap}$'")
+                self.assertEqual(first.wait(WAIT), 0, first.log.read_text())
+                self.assertRegex(first.log.read_text(), r"(?ms)^end$.*^one$")
+        self.assertRegex(self.there("sh", "-c", "pwd; ls").stdout, rf"/{self.tree(1)}\na\.txt\nfirst\n$")
+        for root, number in ((two, 1), (self.root, 2), (two, 1), (self.root, 2)):
+            self.assertIn(f"/{self.tree(number)}\n", self.there("pwd", root=root).stdout)
+
+    def test_a_worktree_beside_this_one_counts_too(self) -> None:
+        """The main one lies in the same folder with and without it. One that is not named any more, and what is built in one
+        that was there before, is gone."""
+        library, other = self.worktree("library", "some-org/library"), self.worktree("other", "some-org/library")
+        for root in (library, other):
+            (root / ".gitignore").write_text("built.txt\n")
+        beside, seen = f"../{library.name}", f"ls ../{library.name} 2>/dev/null; pwd; ls -d ../*/vendor/thing/x.txt 2>/dev/null; exit 0"
+        self.write("vendor/thing/x.txt")
+        self.git("init", "-q", root=self.root / "vendor/thing")
+        self.git("remote", "add", "origin", "git@example.invalid:some-org/inner.git", root=self.root / "vendor/thing")
+        for options, files in (((), ""), (("--with", beside), "a.txt\n"), (("--with", beside, "--with", "vendor/thing"), "a.txt\nbuilt.txt\n"),
+                               ((), ""), (("--with", beside), "a.txt\n")):
+            inner = f"../thing-{self.mark}/vendor/thing/x.txt\n" if "vendor/thing" in options else ""
+            run = self.there(*options, "sh", "-c", seen)
+            self.assertRegex(run.stdout, rf"^{files}/.*/{self.tree()}\n{inner}$", run.stderr)
+            self.assertNotRegex(run.stderr, "another worktree")
+            self.there(*options, "sh", "-c", f"[ ! -d {beside} ] || echo x > {beside}/built.txt")
+        shutil.rmtree(library)
+        other.rename(library)
+        self.assertRegex(self.there("--with", beside, "sh", "-c", seen).stdout, rf"^a\.txt\n/.*/{self.tree()}\n$")
+        # A build of the neighbour finds this one by the name of its repository: here that is a link, or only true in CI.
+        self.assertEqual(self.there("--with", beside, "cat", f"{beside}/../thing-{self.mark}/a.txt").stdout, "one\n")
+
+    def test_another_worktree_beside_this_one_makes_a_difference(self) -> None:
+        """What cargo builds of ../library lies in the `target` of this worktree. So that goes when the library is made again in its
+        folder, also when a command came between that did not name it."""
+        library = self.worktree("library", "some-org/library")
+        beside = ("--with", f"../{library.name}")
+        for made_again, options, there in ((False, beside, ""), (False, beside, "built\n"), (False, (), "built\n"), (False, beside, "built\n"),
+                                           (True, beside, ""), (False, beside, "built\n"), (False, (), "built\n"), (True, beside, "")):
+            if made_again:
+                shutil.rmtree(library)
+                self.worktree("library", "some-org/library")
+            run = self.there(*options, "sh", "-c", "ls; touch built")
+            self.assertEqual(run.stdout, f"a.txt\n{there}", run.stderr)
+
+    def test_a_neighbour_keeps_its_name(self) -> None:
+        """Also one that is called like the repository of this worktree, or lies in a folder that is, or has a space in its name."""
+        library = self.worktree("thing", "some-org/library")  # the name of the main repository
+        (library / "x.txt").write_text("of the library\n")
+        run = self.there("--with", f"../{library.name}", "sh", "-c", f"cat ../{library.name}/x.txt; pwd")
+        self.assertRegex(run.stdout, rf"^of the library\n/.*/{self.copy()}/{self.root.name}\n$", run.stderr)
+        inner = self.tmp / "aside" / f"thing-{self.mark}" / "my $HOME library"
+        inner.parent.mkdir(parents=True)
+        library.rename(inner)
+        self.root = self.root.rename(self.tmp / "aside" / self.root.name)
+        beside = f"../{inner.parent.name}/{inner.name}"
+        for _ in range(2):
+            run = self.there("--with", beside, "sh", "-c", f"cat '{beside}/x.txt' a.txt; pwd")
+            self.assertRegex(run.stdout, rf"^of the library\none\n/.*/{self.copy()}/{self.root.name}\n$", run.stderr)
+        self.assertSays(run, "sent 0 of 3 files")
+
+    def test_each_repository_has_copies_of_its_own(self) -> None:
+        """Two owners have one of the same name, and a name may have dots in it."""
+        self.know({**self.a, "repositories": ["*-org/*"]})
+        names = ("some-org/thing", "other-org/thing", "some-org/thing.v2", "some-org/thing.v3")
+        roots = [self.worktree(f"root-{index}", name) for index, name in enumerate(names)]
+        for ls in ("a.txt\n", "a.txt\nbuilt\n"):
+            for name, root in zip(names, roots):
+                run = self.there("sh", "-c", "pwd; ls; echo x > built", root=root)
+                place = f"{self.copy(name=name.replace('/', '-'))}/{name.partition('/')[2]}-{self.mark}"
+                self.assertEqual(run.stdout.partition(self.a["folder"])[2], f"{place.removeprefix(self.a['folder'])}\n{ls}", run.stderr)
+
+    def test_a_copy_that_broke_in_the_middle_is_made_whole(self) -> None:
+        """For the same worktree, and for another one that does not have the file that was on its way."""
+        if REAL:
+            self.skipTest("the stand-in breaks the line at a certain byte")
+        two = self.worktree("two")
+        self.write("c.txt")
+        for size in (300, 100000):
+            for root in (self.root, two):
+                with self.subTest(size=size, root=root.name):
+                    self.write("b.txt", "\n".join(secrets.token_hex(32) for _ in range(8000)))
+                    self.cut(size)
+                    run = self.there("--only-there", "--on", "a", "touch", "ran")
+                    self.assertEqual(run.returncode, 75, run.stderr)
+                    self.assertSays(run, "a: the copy failed: ")
+                    self.assertEqual(json.loads(self.there("python3", "-c", FILES, root=root).stdout), self.files(root))
+
+    def test_a_file_that_goes_away_meanwhile_is_not_that_of_another_worktree(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in deletes the file at the right moment")
+        two = self.worktree("two")
+        self.write("gone.txt", "of one\n")
+        for moment in ("vanish", "vanish_late"):
+            with self.subTest(moment):
+                self.assertEqual(self.there("--only-there", "cat", "gone.txt").stdout, "of one\n")
+                (two / "gone.txt").write_text("of two\n")
+                self.hosts["host-a"] = {"home": str(self.tmp / "a"), moment: str(two / "gone.txt")}
+                self.know(self.a)
+                run = self.there("--only-there", "ls", root=two)
+                self.assertEqual((run.stdout, (two / "gone.txt").exists()), ("a.txt\n", False), run.stderr)
+
+    def test_a_copy_goes_a_week_after_it_was_made(self) -> None:
+        """Also when it is in use every day, but never under a command that runs. So do those that an older version made."""
+        nap = self.nap()
+        first = self.start("--only-there", "--on", self.a["name"], "sleep", nap)
+        wait_until(lambda: self.alive(nap) == 1, what="the command")
+        self.there("--on", self.a["name"], "true", root=self.worktree("two"))
+        work = f"{self.a['folder']}/work"
+        self.far(f"cd {work} && for name in old young; do mkdir $name-{self.mark}-x && touch $name-{self.mark}-x.files $name-{self.mark}-x.lock; done; "
+                 f"touch -d '8 days ago' old-{self.mark}-x.lock {self.copy(1).rpartition('/')[2]}.lock")
+
+        def left() -> list[str]:
+            return re.sub(rf"(some-org-thing)?-{self.mark}(-x)?", "", self.far(f"cd {work} && ls -d *-{self.mark}-*")).split()
+
+        self.there("--status")
+        young = ["young", "young.files", "young.lock"]
+        kept = ["-1", "-1.json", "-1.lock", "-1.start", "-2", "-2.json", "-2.lock", "-2.start", *young]
+        wait_until(lambda: sorted(left()) == kept, what=f"the old copy to go; there is {left()}")
+        self.far(f"pkill -f '^sleep {nap}$'")
+        first.wait(WAIT)
+        self.there("--status")
+        wait_until(lambda: sorted(left()) == kept[4:], what=f"the first copy to go; there is {left()}")
+        age = f"stat -c %Y {self.copy(2)}.lock"
+        before = self.far(f"touch -d '6 days ago' {self.copy(2)}.lock; {age}")
+        self.assertSays(self.there("--on", self.a["name"], "true"), "another worktree had the copy on")
+        self.assertEqual(self.far(age), before, "a command made it younger")
+
+    def test_nobody_waits_until_old_things_are_deleted(self) -> None:
+        """That may take minutes. The place and the copy are free as soon as the command has ended."""
+        if REAL:
+            self.skipTest("the stand-in has an rm that takes its time")
+        nap = self.nap()
+        (self.tmp / "slow").mkdir()
+        (self.tmp / "slow/rm").write_text(f'#!/bin/sh\nsleep {nap}\nexec /bin/rm "$@"\n')
+        (self.tmp / "slow/rm").chmod(0o755)
+        self.hosts["host-a"]["path"] = f"{self.tmp}/slow:"
+        self.know(self.a)
+        self.far("mkdir -p builds/work/old.gone")
+        for _ in range(2):
+            run = self.there("pwd")
+            self.assertIn(f"/{self.tree(1)}\n", run.stdout)
+            self.assertSays(run, "place 1 of 2")
+        self.assertGreater(self.alive(nap), 0)
+        self.far(f"pkill -f '^sleep {nap}$'")
+        wait_until(lambda: self.far("ls builds/work | grep gone") == "", what="it to go")
+
+    def test_a_copy_that_cannot_be_cleared_goes_as_a_whole(self) -> None:
+        """As when a job left files of another user there. Nothing of it may stay, and the command runs all the same."""
+        if REAL:
+            self.skipTest("it needs no computer")
+        tool, copy = self.tool(), self.tmp / "copy-1"
+
+        def refused(*_: object) -> None:
+            raise PermissionError(13, "Permission denied")
+
+        for mark, clear, whose in (("x", tool.clear, "new"), ("y", tool.clear, "another"), ("y", refused, "new"), ("y", tool.clear, "own")):
+            tool.clear = clear
+            job = {"main": "thing", "marks": {"thing": mark}, "files": {"thing": ["a"]}, "results": []}
+            self.assertEqual(tool.make_ready(copy, job, self.tmp), whose)
+            self.assertEqual(sorted(path.name for path in copy.rglob("*")), ["built", "thing"] if whose == "own" else ["thing"])
+            (copy / "thing/built").touch()
 
     # --- what cargo needs from private repositories -------------------------------------------------
 
@@ -492,29 +840,71 @@ class ThereTest(unittest.TestCase):
         """All that a repository over there has."""
         return self.far(f"git --git-dir={self.far_cargo}/git/db/{folder} cat-file --batch-all-objects --batch-check='%(objectname)'").split()
 
-    def test_cargo_builds_there_with_a_private_repository(self) -> None:
-        """The real cargo, where nobody has a login: it fails, and with the revision from the cache here it builds."""
+    def fetch(self, revision: str) -> None:
+        """As somebody who may read the repository of some-org: the lock file gets this revision, and the cargo cache here too."""
+        home = self.tmp / "home"
+        home.mkdir(exist_ok=True)
+        (home / ".gitconfig").write_text(f'[url "file://{self.tmp}/some-org-library"]\n\tinsteadOf = https://localhost:1/Some-Org/library.git\n')
+        login = {**self.env, "PATH": f"{self.tools}:{self.env['PATH']}", "HOME": str(home), "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
+                 "RUSTC_WRAPPER": ""}
+        self.write("Cargo.toml", '[package]\nname = "project"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
+                                 f'library = {{ git = "https://localhost:1/Some-Org/library.git", rev = "{revision}" }}\n')
+        subprocess.run(["cargo", "fetch"], cwd=self.root, env=login, check=True, capture_output=True)
+
+    def with_cargo(self) -> None:
+        """For a test with the real one."""
         rustc = shutil.which("rustc")
         if not rustc and not os.environ.get("CI"):
             self.skipTest("no cargo here")
-        tools = Path(subprocess.run([rustc, "--print", "sysroot"], check=True, capture_output=True, text=True).stdout.strip(), "bin")
+        self.tools = Path(subprocess.run([rustc, "--print", "sysroot"], check=True, capture_output=True, text=True).stdout.strip(), "bin")
         if not REAL:  # what stands in PATH may be rustup, which looks into the home folder
-            self.a, self.b = ({**entry, "path": [str(tools)]} for entry in (self.a, self.b))
+            self.a, self.b = ({**entry, "path": [str(self.tools)]} for entry in (self.a, self.b))
+
+    def test_cargo_builds_again_all_that_is_of_the_worktree_itself(self) -> None:
+        """It would not know better: a file that the build script wrote for the worktree before, and the program of that one, are
+        still there, so the next one would pass here and fail anywhere else. What cargo loaded stays built."""
+        self.with_cargo()
+        self.private("some-org")
+        library = self.tmp / "some-org-library"
+        (library / "build.rs").write_text('fn main() { std::fs::write(std::env::var("OUT_DIR").unwrap() + "/made.rs", "pub fn answer() -> u32 { 42 }").unwrap(); }\n')
+        (library / "src/lib.rs").write_text('include!(concat!(env!("OUT_DIR"), "/made.rs"));\n')
+        self.git("add", "-A", root=library)
+        self.git("commit", "-qm", "with a build script", root=library)
+        self.write("build.rs", """fn main() { // it copies all of parts/, and deletes nothing
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    for entry in std::fs::read_dir("parts").unwrap() { let path = entry.unwrap().path(); std::fs::copy(&path, out.join(path.file_name().unwrap())).unwrap(); }
+}
+""")
+        self.write(".gitignore", "target/\n")
+        self.write("parts/one.rs", "pub const ONE: u32 = 1;\n")
+        self.write("parts/two.rs", "pub const TWO: u32 = 2;\n")
+        self.write("src/lib.rs", 'include!(concat!(env!("OUT_DIR"), "/one.rs"));\ninclude!(concat!(env!("OUT_DIR"), "/two.rs"));\n')
+        self.write("src/main.rs", 'fn main() { println!("{} {}", library::answer(), project::ONE); }\n')
+        self.fetch(self.said("rev-parse", "main", root=library).strip())
+        two = self.tmp / f"two-{self.mark}"
+        shutil.copytree(self.root, two, symlinks=True)
+        (two / "parts/two.rs").unlink()  # and its lib.rs still needs it
+        for profile, option in (("debug", ""), ("release", "--release")):
+            build = (f"cd target/{profile} 2>/dev/null && ls -d * */* | sed 's/-[0-9a-f]*//' | sort -u && cd ../..; "
+                     f"cargo build --locked -v {option}")
+            run = self.there("--only-there", "--on", self.a["name"], "sh", "-c", build)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertRegex(run.stderr, "Running .*/project-")
+            run = self.there("--only-there", "--on", self.a["name"], "sh", "-c", build, root=two)
+            self.assertEqual((run.returncode, run.stdout.split()), (101, ["build", "build/library", "deps", *(
+                f"deps/{name}" for name in ("liblibrary.rlib", "liblibrary.rmeta", "library.d"))]), run.stderr)
+            self.assertSays(run, "Fresh library ", r"couldn't read .*/two\.rs")
+        (two / "src/lib.rs").write_text('include!(concat!(env!("OUT_DIR"), "/one.rs"));\n')
+        self.assertEqual(self.there("--on", self.a["name"], "cargo", "run", "--locked", "--quiet", root=two).stdout, "42 1\n")
+        run = self.there("--on", self.a["name"], "-o", "target", "true")
+        self.assertEqual((run.returncode, (self.root / "target").exists()), (66, False), run.stderr)
+
+    def test_cargo_builds_there_with_a_private_repository(self) -> None:
+        """The real cargo, where nobody has a login: it fails, and with the revision from the cache here it builds."""
+        self.with_cargo()
         _, one, two = self.private("some-org")["some-org"]
-        home = self.tmp / "home"
-        home.mkdir()
-        (home / ".gitconfig").write_text(f'[url "file://{self.tmp}/some-org-library"]\n\tinsteadOf = https://localhost:1/Some-Org/library.git\n')
-        login = {**self.env, "PATH": f"{tools}:{self.env['PATH']}", "HOME": str(home), "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
-                 "RUSTC_WRAPPER": ""}
-
-        def fetch(revision: str) -> None:
-            """As somebody who may read the repository: the lock file gets the revision, and the cache too."""
-            self.write("Cargo.toml", '[package]\nname = "project"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
-                                     f'library = {{ git = "https://localhost:1/Some-Org/library.git", rev = "{revision}" }}\n')
-            subprocess.run(["cargo", "fetch"], cwd=self.root, env=login, check=True, capture_output=True)
-
         self.write("src/main.rs", 'fn main() { println!("{}", library::answer()); }\n')
-        fetch(one)
+        self.fetch(one)
         aside = self.tmp / "aside"
         (self.tmp / "cargo").rename(aside)
         build = ("--only-there", "--on", self.a["name"], "cargo", "run", "--locked", "--quiet")
@@ -524,7 +914,7 @@ class ThereTest(unittest.TestCase):
                                      r"have it either\), and has no login to load it\. So --there is the cause: run the command here, without it\n$")
         aside.rename(self.tmp / "cargo")
         for revision, answer, there in ((one, "42\n", "what the cargo that failed left"), (two, "43\n", "the other revision"), (two, "43\n", "")):
-            fetch(revision)
+            self.fetch(revision)
             if not there:
                 self.far(f"rm -r {self.far_cargo}/git")
             run = self.there(*build)
@@ -613,6 +1003,13 @@ class ThereTest(unittest.TestCase):
         self.assertEqual(len(self.objects(cache.name)), 5)
         self.assertNotRegex(self.far(f"git --git-dir={there} fsck 2>&1; ls {there}/objects/pack | grep tmp"), "missing|broken|error|tmp")
 
+    def cut(self, size: int) -> None:
+        """The line to the first computer breaks after so many bytes of the next files that go there."""
+        self.hosts["host-a"]["cut"] = size
+        self.know(self.a)
+        if os.path.exists(self.tmp / "hosts.json.cut"):
+            os.rmdir(self.tmp / "hosts.json.cut")
+
     def test_a_line_that_breaks_on_the_way_to_cargo_leaves_nothing_there(self) -> None:
         if REAL:
             self.skipTest("the stand-in breaks the line at a certain byte")
@@ -623,16 +1020,13 @@ class ThereTest(unittest.TestCase):
         self.git("commit", "-qm", "large", root=large)
         cache = self.in_cache("some-org", "0123456789abcdef")
         self.lock(("some-org", self.said("rev-parse", "main", root=large).strip()))
-        for cut in (300, 100000, 280000):  # the names, the pack, and almost all of it
+        for cut in (400, 100000, 280000):  # the names, the pack, and almost all of it
             with self.subTest(cut=cut):
-                self.hosts["host-a"]["cut"] = cut
-                self.know(self.a)
+                self.cut(cut)
                 run = self.there("sh", "-c", f"ls -A $CARGO_HOME; mkdir -p $CARGO_HOME/git/db/{cache.name}; exit 101")
-                self.assertEqual((run.returncode, run.stdout), (101, "" if cut == 300 else "git\n"), run.stderr)
+                self.assertEqual((run.returncode, run.stdout), (101, "" if cut == 400 else "git\n"), run.stderr)
                 self.assertRegex(run.stderr, r"\(the copy failed: .*\), .* So --there is the cause: .*\n$")
                 self.assertEqual(self.far(f"cd {self.far_cargo} && find . -type f"), "")
-        del self.hosts["host-a"]["cut"]
-        self.know(self.a)
         self.assertSays(self.there("true"), "sent to a for cargo")
         self.assertEqual(len(self.objects(cache.name)), 6)
 
@@ -645,7 +1039,7 @@ class ThereTest(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         facts = json.loads(run.stdout)
         self.assertEqual(facts["arguments"], arguments)
-        self.assertRegex(facts["folder"], rf"/work/one-{self.mark}-[0-9a-f]{{10}}/deep/er$")
+        self.assertRegex(facts["folder"], rf"/{self.tree()}/deep/er$")
         self.assertEqual(facts["input"], "")
 
     def test_no_variable_goes_along_but_the_named_ones(self) -> None:
@@ -846,7 +1240,7 @@ class ThereTest(unittest.TestCase):
             run = self.there("--only-there", "python3", "-c", reads)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertSays(run, rf"exit code 0, \d+ s of processor and at most [67]\d MB {text}of memory\n")
-            note = self.far(f"cat {self.tree()}.start")
+            note = self.far(f"cat {self.copy()}.start")
             self.assertGreater(int(re.search(r"memory.peak (\d+)", note)[1]), 150 << 20, "the kernel kept no files, so this shows nothing")
 
     # --- which computer -----------------------------------------------------------------------------
@@ -894,6 +1288,9 @@ class ThereTest(unittest.TestCase):
         three = self.worktree("three")
         self.assertSays(self.there("--on", a["name"], "true", root=three), rf"runs on {a['name']}, place 2 of 2")
         self.assertSays(self.there("true", root=three), rf"runs on {a['name']}, place 2 of 2")  # what it built is there already
+        self.assertSays(self.there("true", root=self.worktree("four")), rf"runs on {b['name']}, place 1 of 2")  # each has a copy
+        self.far("rm -r builds/work", b)
+        self.assertSays(self.there("true", root=self.worktree("five")), rf"runs on {a['name']}, place 2 of 2")  # only this one has
 
     def test_all_users_of_a_computer_share_its_places(self) -> None:
         """One job as each of two users, and a third one has to wait."""
@@ -924,7 +1321,7 @@ class ThereTest(unittest.TestCase):
         if REAL:
             self.skipTest("the stand-in plays the computer that calls, too")
         own = {"HOST": self.a["host"]}
-        self.assertHere(self.there("pwd", **own), "only this computer of the list takes some-org/thing")
+        self.assertHere(self.there("pwd", **own), f"only this computer of the list takes some-org/thing-{self.mark}")
         self.assertHere(self.there("--on", "a", "pwd", **own), "a is this computer")
         self.assertEqual(self.there("--only-there", "touch", "ran", **own).returncode, 75)
         self.assertFalse((self.root / "ran").exists())
@@ -998,7 +1395,7 @@ class ThereTest(unittest.TestCase):
                 run = self.there("--only-there", "--on", here["name"], "-e", "SWE_CONFIG", "-e", "STAND_IN", "sh", "-c",
                                  f"{inner} {options} pwd", env={"SWE_CONFIG": "config.json"})
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertRegex(run.stdout, rf"^{home}/{self.a['folder']}/work/one-{self.mark}-\w+\n$")
+                self.assertEqual(run.stdout, f"{home}/{self.tree()}\n")
                 self.assertEqual(run.stderr.count("it goes no further: it runs here"), "--there" in options)
                 self.assertNotIn("waiting for", run.stderr)
         self.assertEqual(set(self.calls()), set() if REAL else {"host-a"})
@@ -1049,14 +1446,6 @@ class ThereTest(unittest.TestCase):
         self.assertEqual(proc.wait(WAIT), 143)
         self.assertIn("cancelled; the command did not run\n", proc.log.read_text())
         self.assertFalse((self.root / "ran").exists())
-
-    def test_the_same_worktree_runs_one_command_there(self) -> None:
-        nap = self.nap()
-        self.start("--only-there", "--on", self.a["name"], "sleep", nap)
-        wait_until(lambda: self.alive(nap) == 1, what="the command")
-        run = self.there("--only-there", "--on", self.a["name"], "true")
-        self.assertEqual(run.returncode, 75, run.stderr)
-        self.assertSays(run, rf"{self.a['name']}: this worktree already runs a command there\n")
 
     def test_the_places_are_the_files_that_are_there(self) -> None:
         """Files that this user can only read, in a folder where it can create none, as root makes them."""
@@ -1126,25 +1515,12 @@ class ThereTest(unittest.TestCase):
         run = self.there("pwd")
         self.assertEqual((run.returncode, run.stdout), (0, f"{self.root}\n"), run.stderr)
 
-    def test_a_copy_that_nobody_used_for_a_week_goes(self) -> None:
-        for name in ("two", "three"):
-            self.assertSays(self.there("--on", self.a["name"], "true", root=self.worktree(name)), f"runs on {self.a['name']}")
-        nap = self.nap()
-        self.start("--only-there", "--on", self.a["name"], "sleep", nap)
-        wait_until(lambda: self.alive(nap) == 1, what="the command")
-        for name in ("one", "two"):
-            self.far(f"touch -d '8 days ago' {self.tree(name=name)}.files")
-        self.there("--status")
-        work = f"cd {self.a['folder']}/work && ls -d *-{self.mark}-* | grep -v lock | sed 's/-.*[.]/./; s/-.*//' | sort | tr '\\n' ' '"
-        kept = "one one.files one.start three three.files three.start"
-        wait_until(lambda: self.far(work) == kept, what=f"the old copy to go; there is {self.far(work)}")
-
     # --- the list -----------------------------------------------------------------------------------
 
     def test_only_the_repositories_that_an_entry_names_go_there(self) -> None:
         """By the remote, not by the name of a folder."""
-        taken = ("git@example.invalid:Some-Org/Thing.git", "https://me:dummy-token@example.invalid/some-org/thing",
-                 "ssh://git@example.invalid:22/some-org/group/thing.git/")
+        taken = (f"git@example.invalid:Some-Org/Thing-{self.mark}.git", f"https://me:dummy-token@example.invalid/some-org/{self.mark}",
+                 f"ssh://git@example.invalid:22/some-org/group/thing-{self.mark}.git/")
         others = ("git@example.invalid:other-org/thing.git", "https://me:dummy-token@example.invalid/other-org/thing", "/srv/some-org/thing.git",
                   "file:///srv/some-org/thing.git", "../some-org/thing", "thing")
         self.root = self.worktree("some-org")
@@ -1244,8 +1620,8 @@ class ThereTest(unittest.TestCase):
     def test_one_that_only_sends_gets_no_job(self) -> None:
         sender = {"name": "sender", "host": self.a["host"], "sends": True, "repositories": ["some-org/*"]}
         self.know(sender)
-        self.assertHere(self.there("pwd"), "no computer of the list takes some-org/thing")
-        self.assertHere(self.there("--on", "sender", "pwd"), "no computer of the list is called sender and takes some-org/thing")
+        self.assertHere(self.there("pwd"), f"no computer of the list takes some-org/thing-{self.mark}")
+        self.assertHere(self.there("--on", "sender", "pwd"), f"no computer of the list is called sender and takes some-org/thing-{self.mark}")
         self.assertEqual(self.there("--status").stdout, "sender: takes no builds, it only sends them\n")
         self.know(sender, self.b)  # two entries of one computer: one for who sends there, one for who builds there
         self.assertSays(self.there("--only-there", "true"), rf"runs on {self.b['name']}, ")
@@ -1253,7 +1629,7 @@ class ThereTest(unittest.TestCase):
     def test_one_computer_can_be_asked_for(self) -> None:
         for computer in (self.a, self.b):
             self.assertSays(self.there("--on", computer["name"], "true"), f"runs on {computer['name']}")
-        self.assertHere(self.there("--on", "nobody", "pwd"), "no computer of the list is called nobody and takes some-org/thing")
+        self.assertHere(self.there("--on", "nobody", "pwd"), f"no computer of the list is called nobody and takes some-org/thing-{self.mark}")
 
     def test_wrong_use_is_refused(self) -> None:
         for words, why in ((["--no-such-option", "true"], "option --no-such-option not recognized"), ([], "no command"), (["--"], "no command"),
@@ -1280,9 +1656,7 @@ class ThereTest(unittest.TestCase):
     # --- the program that is sent -------------------------------------------------------------------
 
     def test_the_program_that_is_sent_is_complete_and_small(self) -> None:
-        spec = importlib.util.spec_from_file_location(f"tool_{self.mark}", self.script)
-        tool = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(tool)
+        tool = self.tool()
         text = tool.there_program()
         nodes = list(ast.walk(ast.parse(text)))
         known = {node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
@@ -1306,7 +1680,7 @@ class ThereTest(unittest.TestCase):
                 self.know(self.a)
                 run = self.there("--only-there", "-o", "r.txt", "sh", "-c", "echo there > r.txt; pwd")
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertIn(f"/work/one-{self.mark}", run.stdout)
+                self.assertIn(f"/{self.tree()}\n", run.stdout)
 
 
 def run(case: unittest.TestCase) -> tuple[unittest.TestCase, unittest.TestResult, float]:

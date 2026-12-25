@@ -49,10 +49,12 @@ as it is written, then the exit code. A command that runs on no other computer r
     -e NAME              pass this variable; no other one is passed         --big            allow more than 200 MB to send
     --with PATH          another worktree that it reads, such as ../library                   and 100 MB of results
     --there --status     ask the computers what is free
-Sent is what git does not ignore, never .git and never a file whose name says that it holds a secret; the second time only
-what changed. What the command builds stays there for the next one, for a week. Nobody has a login there, so cargo gets the revisions that a Cargo.lock names from the cargo cache here, of the
-repositories that the computer takes. A cancelled command ends there too, as one does whose caller is gone or silent for 30
-seconds. A command that was sent goes no further: a call of this inside it runs right there, in the place that it has.
+Sent is what git does not ignore, never .git and never a file whose name says that it holds a secret; later only what differs.
+The copy there belongs to the repository: a worktree finds in it what it built the last time, unless another one had it since.
+Of what that one left only the crates stay that cargo had loaded. A week after it was made the copy goes. Nobody has a login
+there, so cargo gets the revisions that a Cargo.lock names from the cargo cache here, of the repositories that the computer
+takes. A cancelled command ends there too, as one does whose caller is gone or silent for 30 seconds. A command that was sent
+goes no further: a call of this inside it runs right there, in the place that it has.
 "computers" in config.json ($SWE_CONFIG, else ~/.config/@PLUGIN@/config.json) names the list, a JSON file outside every
 repository: references/another-computer.md of this skill describes it.
 
@@ -95,6 +97,7 @@ import fnmatch
 import functools
 import getopt
 import hashlib
+import itertools
 import json
 import os
 import queue
@@ -1193,8 +1196,15 @@ def look(computer: dict, thorough: bool = False) -> dict:
     return found
 
 
+def put_away(path: Path) -> None:
+    """Out of the way at once, however much is in it: clean() deletes it."""
+    if os.path.lexists(path):
+        path.rename(f"{path}-{time.time_ns()}.gone")
+
+
 def clean(computer: dict) -> None:
-    """In the background: the copy of a worktree that nobody used for a week goes, with all that was built in it."""
+    """In the background: a copy goes a week after it was made, however often it is used, since cargo never deletes anything
+    that it built. The file of its lock is as old as the copy."""
     if os.fork():
         return
     try:
@@ -1202,17 +1212,16 @@ def clean(computer: dict) -> None:
         nothing = os.open(os.devnull, os.O_RDWR)
         for fd in range(3):
             os.dup2(nothing, fd)  # ssh waits for whoever has them open
+        os.closerange(3, 1024)  # the job that starts this has locks
         os.nice(19)
         work, week = work_folder(computer), time.time() - 7 * 86400
-        for files in work.glob("*.files"):
-            tree = files.with_suffix("")
-            if files.stat().st_mtime < week and lock_file(tree.with_suffix(".lock"), fcntl.LOCK_EX, make=True) is not None \
-                    and files.stat().st_mtime < week:
-                for folder in (tree, tree.with_suffix(".cargo")):
-                    if folder.exists():
-                        folder.rename(f"{folder}-{os.getpid()}.gone")  # at once, so that nobody ever builds in half of it
-                for suffix in (".files", ".job", ".start", ".lock"):
-                    tree.with_suffix(suffix).unlink(missing_ok=True)
+        for lock in work.glob("*.lock"):
+            if lock.stat().st_mtime < week and (held := lock_file(lock, fcntl.LOCK_EX)) and os.fstat(held).st_mtime < week:
+                tree = str(lock)[:-len(".lock")]
+                for folder in (tree, f"{tree}.cargo", f"{tree}.old"):
+                    put_away(Path(folder))
+                for suffix in ("json", "new", "files", "job", "start", "lock"):  # files: of an older version of this command
+                    Path(f"{tree}.{suffix}").unlink(missing_ok=True)
         for gone in work.glob("*.gone"):
             subprocess.run(["sh", "-c", 'chmod -R u+rwX "$1"; rm -rf "$1"', "sh", str(gone)])
     finally:
@@ -1241,27 +1250,137 @@ class Caller:
         return word.decode()
 
 
-def forget(tree: Path, files: dict[str, int]) -> None:
-    """Deletes what an earlier call sent and the worktree does not have any more. What was built there stays."""
-    listed, root = tree.with_suffix(".files"), os.path.realpath(tree)
+# The copies of a repository are the folders <owner>-<repository>-<n>. One worktree after the other has them, so that the path
+# stays the same, as a compile cache needs it. Beside each lie files with its name: .lock, held while a command has the copy;
+# .json, the note of whose files are in it; .job and .start of its command; .cargo, what comes for cargo; .old, what goes.
+
+def note_of(tree: Path) -> dict:
+    """The files of the worktrees in this copy, and their marks; these also of what lay beside the main one before."""
     try:
-        before = json.loads(listed.read_text(encoding="utf-8"))
+        return json.loads(Path(f"{tree}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        before = {}
-    for name in set(before) - set(files):
-        gone = tree / name
-        if not f"{os.path.realpath(gone.parent)}/".startswith(f"{root}/"):  # a job made a link there that leads out of it
+        return {"marks": {}, "files": {}}
+
+
+def is_own(note: dict, wanted: dict) -> bool:
+    """Whether this worktree had the copy last. Not when one beside it is another one than then: what cargo built of that one
+    lies in the `target` of this one."""
+    known, marks = note["marks"], wanted["marks"]
+    return wanted["main"] in known and all(known.get(place, marks[place]) == marks[place] for place in marks)
+
+
+def copies(work: Path, wanted: dict) -> dict[int, int]:
+    """The numbers of the copies of this repository that are free, in the order in which this worktree takes them: first, with
+    a 2, those that it had last, then, with a 1, those that another one had."""
+    found = {}
+    for file in work.glob(f"{wanted['name']}-*.lock"):
+        number, tree = file.stem[len(wanted["name"]) + 1:], work / file.stem
+        if number.isdigit() and tree.is_dir() and (lock := lock_file(file, fcntl.LOCK_SH, make=True)) is not None:
+            os.close(lock)
+            found[int(number)] = 1 + is_own(note_of(tree), wanted)
+    return dict(sorted(found.items(), key=lambda copy: (-copy[1], copy[0])))
+
+
+def loaded(target: Path, home: Path) -> list[Path]:
+    """What cargo built there from crates that it loaded itself. Their sources are the same for every worktree, and cargo checks
+    the rest. Of a crate of the worktree it does not check all: a file that its build script once wrote stays, and so does a
+    finished program. In a folder that is laid out in another way this finds nothing, and cargo builds all of it again."""
+    ours, found = tuple(f"{home}/{folder}/" for folder in ("registry/src", "git/checkouts")), []
+
+    def is_loaded(note: Path) -> bool:  # it starts with `<output>: <first source> `
+        return note.read_text(encoding="utf-8", errors="replace").partition(": ")[2].startswith(ours)
+
+    for deps in (*target.glob("*/deps"), *target.glob("*/*/deps")):
+        profile = deps.parent
+        if any(path.is_symlink() for path in (profile.parent, profile, deps, profile / "build")):
             continue
+        crates = {note.stem for note in deps.glob("*.d") if is_loaded(note)}
+        if not crates:
+            continue
+        crates |= {f"lib{name}" for name in crates}
+        found += [path for path in deps.iterdir() if path.name.partition(".")[0] in crates]
+        scripts = [(note.parent.name.rpartition("-")[0], is_loaded(note)) for note in profile.glob("build/*/*.d")]
+        packages = {name for name, good in scripts if good} - {name for name, good in scripts if not good}
+        found += [path for path in profile.glob("build/*") if path.name.rpartition("-")[0] in packages]
+        found += profile.glob(".fingerprint")  # what else it speaks of is not there any more, so cargo builds it again
+    return found
+
+
+def clear(tree: Path, job: dict, note: dict, home: Path) -> None:
+    """Takes out of the copy all that the worktrees which come now do not send and, by the note, did not leave there themselves.
+    So no command passes because of what another one left there; of that only loaded() stays."""
+    sent, had, main, old, count = job["files"], note["files"], job["main"], Path(f"{tree}.old"), itertools.count()
+    files, folders = {f"{place}/{name}" for place in sent for name in sent[place]}, set()
+    for name in (*files, *(f"{place}/" for place in sent)):
+        while (name := os.path.dirname(name)) and name not in folders:
+            folders.add(name)
+
+    def is_folder(path: Path) -> bool:
+        """A folder of this copy, and not a link that leads out of it. It is open then: a job may have closed it."""
+        if path.is_symlink() or not path.is_dir():
+            return False
+        if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+            path.chmod(0o700)
+        return True
+
+    def move(path: Path, all_of_it: bool = False) -> None:
+        aside, was_folder = old / str(next(count)), is_folder(path)
+        old.mkdir(exist_ok=True)
+        path.rename(aside)
+        tag = aside / "CACHEDIR.TAG"
+        if was_folder and not all_of_it and tag.is_file() and b"created by cargo" in tag.read_bytes():
+            parts = loaded(aside, home)
+            for part in (*parts, tag) if parts else ():
+                back = path / part.relative_to(aside)
+                back.parent.mkdir(parents=True, exist_ok=True)
+                part.rename(back)
+
+    def sweep(folder: str) -> None:
+        for name in os.listdir(tree / folder):
+            name = os.path.join(folder, name)
+            if name in folders and is_folder(tree / name):
+                sweep(name)
+            elif name in folders or (is_folder(tree / name) if name in files else main not in had):
+                move(tree / name)
+
+    if is_folder(tree):
+        sweep("")
+    gone = {f"{place}/{name}" for place in had for name in had[place]}  # its own, and it does not have them any more
+    gone.update(place for place in had if place not in sent)  # one beside it that this call does not name
+    if main not in had:  # what another one built never comes back as a result
+        gone.update(f"{main}/{name}" for name in job["results"])
+    for path in (tree / name for name in gone - files - folders):
+        above = [folder for folder in path.parents if folder != tree and tree in folder.parents]
+        if all(map(is_folder, reversed(above))) and os.path.lexists(path):
+            move(path, all_of_it=True)
+            try:
+                for folder in above:
+                    folder.rmdir()
+            except OSError:  # it has something else in it
+                pass
+    put_away(old)
+
+
+def make_ready(tree: Path, job: dict, home: Path) -> str:
+    """Prepares the copy for the files that come now, and says whose it was: own, another or new."""
+    note = note_of(tree)
+    put_away(Path(f"{tree}.old"))  # of one that was killed in the middle
+    whose = "new" if not tree.is_dir() else "own" if is_own(note, job) else "another"
+    if whose != "own":
+        note = {"marks": {}, "files": {}}
+    if whose != "new":
         try:
-            gone.unlink()
-            for folder in gone.parents:
-                if folder == tree:
-                    break
-                folder.rmdir()
-        except OSError:  # it is gone already, or the folder has something else in it
-            pass
-    listed.with_suffix(".new").write_text(json.dumps(files), encoding="utf-8")
-    listed.with_suffix(".new").replace(listed)
+            clear(tree, job, note, home)
+        except OSError:  # as when a job left files of another user there
+            put_away(tree)
+            put_away(Path(f"{tree}.old"))
+            whose = "new"
+    for place in job["files"]:
+        (tree / place).mkdir(parents=True, exist_ok=True)
+    note = {"marks": {**note["marks"], **job["marks"]}, "files": job["files"]}
+    Path(f"{tree}.new").write_text(json.dumps(note), encoding="utf-8")
+    Path(f"{tree}.new").replace(f"{tree}.json")
+    return whose
 
 
 def cached(home: Path, pattern: str) -> list[Path]:
@@ -1354,7 +1473,7 @@ def run_there(computer: dict, job: dict, caller: Caller, tree: Path) -> tuple[bo
             except OSError:
                 pass
 
-    folder, start, started = tree / job["at"], tree.with_suffix(".job"), tree.with_suffix(".start")
+    folder, start, started = tree / job["main"] / job["at"], Path(f"{tree}.job"), Path(f"{tree}.start")
     folder.mkdir(parents=True, exist_ok=True)
     started.unlink(missing_ok=True)
     # What the limit command gets is this file. So it cannot change the arguments, as systemd-run does with ${x}, and no log
@@ -1454,11 +1573,11 @@ def over_there() -> int:
     computer, job = asked["computer"], asked.get("job")
     state = look(computer, asked.get("thorough", False))
     if not job:
-        print(json.dumps({**state, "has": (work_folder(computer) / asked["tree"]).is_dir()}), flush=True)
+        found = copies(work_folder(computer), asked["wanted"]) if asked["wanted"] and not state["why"] else {}
+        print(json.dumps({**state, "has": max(found.values(), default=0)}), flush=True)
         clean(computer)
         return 0
     caller.silence, place = job["silence"], 0
-    tree = work_folder(computer) / job["name"]
     if not state["why"]:
         for _ in range(10):  # who only counts the places has each of them for a moment
             place = next((index for index, file in enumerate(places_there(computer), 1)
@@ -1468,33 +1587,37 @@ def over_there() -> int:
             time.sleep(0.05)
         else:
             state["why"] = f"all {state['places']} places are busy"
-    first = not tree.exists()
     if not state["why"]:
         try:
-            if lock_file(tree.with_suffix(".lock"), fcntl.LOCK_EX, make=True) is None:
-                state["why"] = "this worktree already runs a command there"
-            else:
-                tree.mkdir(mode=0o700, exist_ok=True)
-                forget(tree, job["files"])
-                shutil.rmtree(tree.with_suffix(".cargo"), ignore_errors=True)  # from a line that broke
-                home = cargo_home(there_env(computer, job["env"]))
-                lacks = lacking(home, job["cargo"], tried=False)
+            work = work_folder(computer)
+            for number in itertools.chain(copies(work, job), itertools.count(1)):  # a new one gets the first free number
+                tree = work / f"{job['name']}-{number}"
+                lock = lock_file(Path(f"{tree}.lock"), fcntl.LOCK_EX, make=True)
+                if lock is not None:
+                    break
+            home = cargo_home(there_env(computer, job["env"]))
+            whose = make_ready(tree, job, home)
+            put_away(Path(f"{tree}.cargo"))  # from a line that broke
+            lacks = lacking(home, job["cargo"], tried=False)
+            clean(computer)
         except OSError as error:  # as when the disk is full
             state["why"] = str(error)
     if state["why"]:
         print("FULL", state["why"], flush=True)
         return EXIT_TIMEOUT
-    print("READY", json.dumps({"place": place, "places": state["places"], "first": first, "lacks": lacks}), flush=True)
+    print("READY", json.dumps({"place": place, "places": state["places"], "copy": number, "whose": whose, "lacks": lacks}),
+          flush=True)
     while (word := caller.word(1)) != "GO":
         if word == "STOP":
             return 143
     try:
-        came = bring_in(tree.with_suffix(".cargo"), home, caller)
+        came = bring_in(Path(f"{tree}.cargo"), home, caller)
         ran, code = run_there(computer, job, caller, tree) if came else (False, 143)
         lacks = lacking(home, job["cargo"], tried=True) if ran and 0 < code < 126 else []
         sizes = {}
         for name in job["results"]:
-            found = [tree / name, *(tree / name).rglob("*")] if os.path.lexists(tree / name) else []
+            result = tree / job["main"] / name
+            found = [result, *result.rglob("*")] if os.path.lexists(result) else []
             sizes[name] = sum(os.lstat(path).st_size for path in found) if found else None
     except Exception as error:
         say(f"it broke over there: {error!r}")
@@ -1504,14 +1627,15 @@ def over_there() -> int:
     # The end of the output is this note, and without it the caller counts the command as lost. It is no exit code, since
     # that may also come from ssh, and not the end of the line, since ssh does not show that when it shares a connection.
     print("\0" + job["id"] + json.dumps({"ran": ran, "code": code, "results": sizes, "lacks": lacks}), flush=True)
-    while job["results"] and caller.word(1) not in ("BYE", "STOP"):  # nobody else gets this worktree until they are back
+    while job["results"] and caller.word(1) not in ("BYE", "STOP"):  # nobody else gets this copy until they are back
         pass
     return 0
 
 
 OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env,
-              place_files, pressure, work_folder, places_there, lock_file, there_env, look, clean, Caller, forget,
-              cargo_home, cached, has_revision, lacking, bring_in, job_processes, run_there, over_there)
+              place_files, pressure, work_folder, places_there, lock_file, there_env, look, put_away, clean, Caller, note_of,
+              is_own, copies, loaded, clear, make_ready, cargo_home, cached, has_revision, lacking, bring_in, job_processes,
+              run_there, over_there)
 
 
 # --- another computer: what runs here -----------------------------------------------------------------
@@ -1633,7 +1757,7 @@ def computers() -> list[dict]:
 
 
 def takes(computer: dict, repository: str) -> bool:
-    return any(fnmatch.fnmatchcase(repository, pattern.lower()) for pattern in computer["repositories"])
+    return any(fnmatch.fnmatchcase(repository.lower(), pattern.lower()) for pattern in computer["repositories"])
 
 
 def takers(known: list[dict], repositories: list[str], name: str | None) -> list[dict]:
@@ -1660,21 +1784,45 @@ def git(folder: Path | str, *arguments: str) -> str:
 
 
 def owner_name(address: str) -> str:
-    """owner/name of a repository, in lower case. The whole address is never shown: it may hold a token."""
+    """owner/name of a repository, as they are written there. The whole address is never shown: it may hold a token."""
     found = re.fullmatch(r"(?:[\w+.-]+://[^/]+|[^/:]+:(?!//))/*(.+?)(?:\.git)?/*", address)
-    return found.group(1).lower() if found else ""
+    return found.group(1) if found else ""
 
 
 def origin(root: Path) -> str:
     return owner_name(git(root, "config", "--get", "remote.origin.url").strip())
 
 
-def to_send(roots: list[Path], base: Path, big: bool, tell: bool) -> dict[str, int]:
-    """The files of the worktrees as they are now, without what git ignores, and their sizes. The names start in `base`, the
-    folder that has all of them in it. Tells what stays here."""
-    files, secret, others = {}, [], []
+def mark(root: Path) -> str:
+    """Tells this worktree from others, also from the next one that is made in the same folder: by the time of a file that git
+    writes only when it makes one. A clone without git's templates has none, and is another one each time."""
+    own = Path(git(root, "rev-parse", "--absolute-git-dir").rstrip("\n"))
+    made = [file.stat().st_mtime_ns for file in (own / "commondir", own / "description") if file.is_file()]
+    return hashlib.sha256(os.fsencode(f"{HOST}:{root}:{made or secrets.token_hex()}")).hexdigest()[:16]
+
+
+def places_in(roots: list[Path], repository: str) -> list[str]:
+    """The folder of each worktree in a copy. They lie as they do here, for a command that reads ../library. Only the first one
+    is called like its repository: here its name may be that of an issue, and a compile cache needs the same path each time.
+    It keeps the name from here when it would be in the way of another one."""
+    def is_in(place: str, other: str) -> bool:
+        return f"{place}/".startswith(f"{other}/")
+
+    base = os.path.commonpath([root.parent for root in roots])
+    here, *others = (os.path.relpath(root, base) for root in roots)
+    main = os.path.join(os.path.dirname(here), re.sub(r"[^\w.-]+|^\.+$", "-", repository.rpartition("/")[2]))
+    if any(is_in(place, main) or is_in(main, place) for place in others if not is_in(place, here)):
+        main = here
+    return [main, *(main + place[len(here):] if is_in(place, here) else place for place in others)]
+
+
+def to_send(roots: list[Path], big: bool, tell: bool) -> list[dict[str, int]]:
+    """The files of each worktree as they are now, without what git ignores, and their sizes. Tells what stays here."""
+    found, secret, others, largest = [], [], [], (0, "")
     for root in roots:
-        tracked, folder = set(git(root, "ls-files", "-z").split("\0")), "" if root == base else f"{root.relative_to(base)}/"
+        files, folder = {}, "" if root == roots[0] else f"{os.path.relpath(root, roots[0])}/"
+        found.append(files)
+        tracked = set(git(root, "ls-files", "-z").split("\0"))
         for name in sorted(tracked.union(git(root, "ls-files", "-z", "--others", "--exclude-standard").split("\0")) - {""}):
             try:
                 info = os.lstat(os.path.join(root, name))
@@ -1688,18 +1836,19 @@ def to_send(roots: list[Path], base: Path, big: bool, tell: bool) -> dict[str, i
                     or last.endswith(".env") and name not in tracked:  # a committed deploy/stg.env holds settings only
                 secret.append(folder + name)
             else:
-                files[folder + name] = info.st_size
+                files[name] = info.st_size
+                largest = max(largest, (info.st_size, folder + name))
     for what, names in (("never sent, for their names", secret), ("not sent, repositories of their own", others)):
         if names and tell:
             say(f"{what}: {', '.join(names[:8])}" + (f" and {len(names) - 8} more" if len(names) > 8 else ""))
-    if not files:
+    if not found[0]:
         raise Nowhere("git names no file of this worktree")
-    total = sum(files.values())
+    total = sum(sum(files.values()) for files in found)
     if total > MOST and not big:
-        say(f"{total / 1e6:.0f} MB to send, and more than {MOST / 1e6:.0f} go only with --big. The largest is "
-            f"{max(files, key=files.get)}: what was built belongs into .gitignore")
+        say(f"{total / 1e6:.0f} MB to send, and more than {MOST / 1e6:.0f} go only with --big. The largest is {largest[1]}: "
+            "what was built belongs into .gitignore")
         sys.exit(EXIT_WRONG)
-    return files
+    return found
 
 
 @functools.lru_cache(maxsize=None)
@@ -1708,7 +1857,8 @@ def there_program() -> str:
     import inspect
     return "\n\n".join((
         "from __future__ import annotations",
-        "import fcntl, fnmatch, json, os, re, select, shutil, signal, subprocess, sys, time\nfrom pathlib import Path",
+        "import fcntl, fnmatch, itertools, json, os, re, select, shutil, signal, subprocess, sys, time",
+        "from pathlib import Path",
         f"PROG, JOB_LIMITS, WINDOWS, CGROUPS = {PROG!r}, {JOB_LIMITS!r}, False, Path({str(CGROUPS)!r})\n"
         f"SENT_ENV, QUEUE = {SENT_ENV!r}, {QUEUE!r}\n"
         f"EXIT_TIMEOUT, EXIT_LOST = {EXIT_TIMEOUT}, {EXIT_LOST}",
@@ -1767,8 +1917,8 @@ def last_line(text: bytes) -> str:
     return (text.decode("utf-8", "replace").strip().splitlines() or ["it does not say why"])[-1][:200]
 
 
-def ask(asked: list[dict], tree: str = "", thorough: bool = False) -> list[dict]:
-    """What look() says on each computer, all asked at once, and whether it has a copy of this worktree. In `why` also that
+def ask(asked: list[dict], wanted: dict | None = None, thorough: bool = False) -> list[dict]:
+    """What look() says on each computer, all asked at once, and in `has` what copies() says of the best one. In `why` also that
     one did not answer."""
     until, lines, states = time.monotonic() + ASK, [], []
     try:
@@ -1779,7 +1929,7 @@ def ask(asked: list[dict], tree: str = "", thorough: bool = False) -> list[dict]
             line.said = said
             lines.append(line)
             try:
-                line.stdin.write(json.dumps({"computer": computer, "tree": tree, "thorough": thorough}).encode() + b"\n")
+                line.stdin.write(json.dumps({"computer": computer, "wanted": wanted, "thorough": thorough}).encode() + b"\n")
                 line.stdin.close()
             except OSError:  # it has ended already; why comes below
                 pass
@@ -1866,8 +2016,8 @@ class Line:
 def rsync(computer: dict, names: list[str] | dict[str, int], *arguments: str) -> subprocess.CompletedProcess:
     """It compares contents and passes on no times. So a file that is the same keeps its time, and another one gets that of its
     arrival: no build tool takes it for older than what was built before, whatever the clocks say. Without ./ in front it
-    takes a name that starts with # for a comment."""
-    return subprocess.run(["rsync", "-lpz", "--checksum", "--from0", "--files-from=-", "-e", " ".join(ssh(computer)),
+    takes a name that starts with # for a comment, and without -s an old one lets a shell over there read the folder."""
+    return subprocess.run(["rsync", "-lpzs", "--checksum", "--from0", "--files-from=-", "-e", " ".join(ssh(computer)),
                            *arguments], input=b"\0".join(os.fsencode(f"./{name}") for name in names), capture_output=True,
                           env={**os.environ, "LC_ALL": "C"}, start_new_session=True)
 
@@ -1882,16 +2032,15 @@ class Locked(NamedTuple):
         return f"{self.repository} at {self.revision[:8]}"
 
 
-def locked(base: Path, files: dict[str, int]) -> list[Locked]:
+def locked(roots: list[Path], files: list[dict[str, int]]) -> list[Locked]:
     """What the lock files among them name."""
     home, named, found = cargo_home(dict(os.environ)), set(), []
-    for name in files:
-        if os.path.basename(name) == "Cargo.lock":
-            try:
-                text = (base / name).read_text(encoding="utf-8")
-            except (OSError, ValueError):
-                continue
-            named.update((owner_name(address), revision) for address, revision in re.findall(LOCKED, text, re.M))
+    for file in (root / name for root, names in zip(roots, files) for name in names if os.path.basename(name) == "Cargo.lock"):
+        try:
+            text = file.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        named.update((owner_name(address).lower(), revision) for address, revision in re.findall(LOCKED, text, re.M))
     for repository, revision in sorted(named):
         pattern = f"{repository.rpartition('/')[2]}-{'?' * 16}"
         here = [folder for folder in cached(home, pattern) if has_revision(folder, revision)]
@@ -1941,10 +2090,9 @@ def send_locked(computer: dict, lacks: list[Locked], folder: str, big: bool) -> 
     return stay
 
 
-def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
-    """The exit code, or None when the command did not run there. The names of files start in `base`."""
-    name, folder, files = computer["name"], f"{computer['folder']}/work/{job['name']}", job["files"]
-    wanted = locked(base, files)
+def run_on(computer: dict, job: dict, roots: list[Path], files: list[dict[str, int]], big: bool) -> int | None:
+    """The exit code, or None when the command did not run there."""
+    name, wanted = computer["name"], locked(roots, files)
     job = {**job, "cargo": [(one.source.name, one.revision) for one in wanted]}
     line, running = Line(computer, job), False
     try:
@@ -1953,17 +2101,25 @@ def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
             say_once(f"{name}: {rest}")
             return None
         state = json.loads(rest)
-        if state["first"]:
-            say(f"copies this worktree to {name} for the first time: {len(files)} files, {sum(files.values()) / 1e6:.1f} MB")
+        folder, count, sent = f"{computer['folder']}/work/{job['name']}-{state['copy']}", sum(map(len, files)), [0, 0]
+        if state["whose"] == "new":
+            say(f"makes a new copy on {name}: {count} files, {sum(sum(names.values()) for names in files) / 1e6:.1f} MB")
+        elif state["whose"] == "another":
+            say(f"another worktree had the copy on {name}: of what was built there only the crates stay that cargo had loaded")
         stay, begun = send_locked(computer, [wanted[index] for index in state["lacks"]], folder, big), time.monotonic()
-        copy = rsync(computer, files, "--force", "--ignore-missing-args", "--stats", f"{base}/", f"{computer['ssh']}:{folder}/")
-        if copy.returncode not in (0, 24):  # 24: a file went away meanwhile
-            say(f"{name}: the copy failed: {last_line(copy.stderr)}")
-            return None
-        changed, sent = (int(re.sub(r"\D", "", re.search(rf"{text}: ([\d,.]+)", copy.stdout.decode())[1]))
-                         for text in ("files transferred", "Total bytes sent"))
-        say(f"runs on {name}, place {state['place']} of {state['places']}; sent {changed} of {len(files)} files, "
-            f"{sent / 1e6:.2f} MB in {time.monotonic() - begun:.1f} s")
+        for root, place, names in zip(roots, job["files"], files):
+            for _ in range(5):
+                copy = rsync(computer, names, "--delete-missing-args", "--stats", f"{root}/",
+                             f"{computer['ssh']}:{folder}/{place}/")
+                if copy.returncode != 24:  # 24: a file went away here meanwhile, and by the next try it goes there, too
+                    break
+            if copy.returncode:
+                say(f"{name}: the copy failed: {last_line(copy.stderr)}")
+                return None
+            for index, text in enumerate(("files transferred", "Total bytes sent")):
+                sent[index] += int(re.sub(r"\D", "", re.search(rf"{text}: ([\d,.]+)", copy.stdout.decode())[1]))
+        say(f"runs on {name}, place {state['place']} of {state['places']}; sent {sent[0]} of {count} files, "
+            f"{sent[1] / 1e6:.2f} MB in {time.monotonic() - begun:.1f} s")
         running = True
         line.tell("GO")
         note = line.pass_on()
@@ -1974,7 +2130,7 @@ def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
             return EXIT_LOST
         code = note["code"] if note["ran"] else None
         if job["results"]:
-            if note["ran"] and not bring_back(computer, f"{folder}/", base, note["results"], big):
+            if note["ran"] and not bring_back(computer, f"{folder}/{job['main']}/", roots[0], note["results"], big):
                 code = code or EXIT_NO_RESULT
             line.tell("BYE")
         line.end()
@@ -2000,12 +2156,12 @@ def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
         line.tell(None)
 
 
-def bring_back(computer: dict, folder: str, base: Path, sizes: dict[str, int | None], big: bool) -> bool:
+def bring_back(computer: dict, folder: str, root: Path, sizes: dict[str, int | None], big: bool) -> bool:
     found, total = [name for name in sizes if sizes[name] is not None], sum(size or 0 for size in sizes.values())
     if total > MOST_BACK and not big:
         say(f"no result: {total / 1e6:.0f} MB, and more than {MOST_BACK / 1e6:.0f} come back only with --big")
         return False
-    copy = rsync(computer, found, "-r", "--no-implied-dirs", f"{computer['ssh']}:{folder}", f"{base}/")
+    copy = rsync(computer, found, "-r", "--no-implied-dirs", f"{computer['ssh']}:{folder}", f"{root}/")
     if copy.returncode:
         say(f"no result: {last_line(copy.stderr)}")
     for name in sizes:
@@ -2020,32 +2176,35 @@ def there(command: list[str], name: str | None, wait: int, results: list[str], e
     known, roots, repositories = computers(), [], []
     for folder in (".", *beside):
         top = Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n"))
-        repositories.append(origin(top) if top.name else "")
-        if not repositories[-1]:
+        repository = origin(top) if top.name else ""
+        if not repository:
             what = "this folder" if folder == "." else folder
             raise Nowhere(f"{what} is in no git worktree whose remote `origin` is owner/name on a host")
-        roots.append(top)
-    able, root, here = takers(known, repositories, name), roots[0], os.getcwd()
-    base = Path(os.path.commonpath(roots))  # what lies beside the worktree here lies beside it there, too
-    results = [os.path.join(here, result) for result in results]
-    if any(os.path.relpath(result, root).split("/")[0] in (".", "..") for result in results):
+        if top not in roots:
+            roots.append(top)
+            repositories.append(repository)
+    able, here = takers(known, repositories, name), os.getcwd()
+    results = [os.path.relpath(os.path.join(here, result), roots[0]) for result in results]
+    if any(result.split("/")[0] in (".", "..") for result in results):
         say("-o names a file or a folder inside this worktree")
         sys.exit(EXIT_WRONG)
-    label = re.sub(r"[^A-Za-z0-9]+", "-", root.name).strip("-")[:40] or "worktree"
-    key = hashlib.sha256(os.fsencode(":".join(map(str, (HOST, *roots))))).hexdigest()[:10]
-    job = {"id": secrets.token_hex(8), "name": f"{label}-{key}", "at": os.path.relpath(here, base), "command": command,
-           "env": env, "results": [os.path.relpath(result, base) for result in results], "silence": SILENCE,
-           "grace": env_int(GRACE_ENV, 10, 0)}
+    places = places_in(roots, repositories[0])
+    wanted = {"name": re.sub(r"[^\w.-]+", "-", repositories[0].lower()), "main": places[0],
+              "marks": {place: mark(root) for place, root in zip(places, roots)}}
+    job = {**wanted, "id": secrets.token_hex(8), "at": os.path.relpath(here, roots[0]), "command": command, "env": env,
+           "results": results, "silence": SILENCE, "grace": env_int(GRACE_ENV, 10, 0)}
     until, first = time.monotonic() + wait, True
     while True:
-        job["files"] = to_send(roots, base, big, first)
-        states = ask(able, job["name"])
+        files = to_send(roots, big, first)
+        job["files"] = {place: list(names) for place, names in zip(places, files)}
+        states = ask(able, wanted)
         for state in states:
             if state["why"] and first:
                 say(f"{state['computer']['name']}: {state['why']}")
-        # First where a build of this worktree has only to do what changed, then the most free places.
-        for state in sorted((x for x in states if not x["why"]), key=lambda x: (not x["has"], -x["free"], x["cpu"])):
-            code = run_on(state["computer"], job, base, big)
+        # First where this worktree has a copy, so that a build has only to do what changed, then where its repository has one,
+        # then the most free places.
+        for state in sorted((x for x in states if not x["why"]), key=lambda x: (-x["has"], -x["free"], x["cpu"])):
+            code = run_on(state["computer"], job, roots, files, big)
             if code is not None:
                 return code
         if time.monotonic() >= until:
