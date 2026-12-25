@@ -1284,26 +1284,31 @@ def copies(work: Path, wanted: dict) -> dict[int, int]:
 def loaded(target: Path, home: Path) -> list[Path]:
     """What cargo built there from crates that it loaded itself. Their sources are the same for every worktree, and cargo checks
     the rest. Of a crate of the worktree it does not check all: a file that its build script once wrote stays, and so does a
-    finished program. In a folder that is laid out in another way this finds nothing, and cargo builds all of it again."""
-    ours, found = tuple(f"{home}/{folder}/" for folder in ("registry/src", "git/checkouts")), []
+    finished program. How the folder is laid out is cargo's own matter: in one that this does not know it finds nothing, and
+    cargo builds all of it again."""
+    ours, number = tuple(f"{home}/{folder}/" for folder in ("registry/src", "git/checkouts")), "[0-9a-f]" * 16
+    found, folders, good = [], [], {}  # good: by the name of the package
 
     def is_loaded(note: Path) -> bool:  # it starts with `<output>: <first source> `
         return note.read_text(encoding="utf-8", errors="replace").partition(": ")[2].startswith(ours)
 
-    for deps in (*target.glob("*/deps"), *target.glob("*/*/deps")):
-        profile = deps.parent
-        if any(path.is_symlink() for path in (profile.parent, profile, deps, profile / "build")):
+    for build in (*target.glob("*/build"), *target.glob("*/*/build")):
+        profile, deps = build.parent, build.parent / "deps"
+        if any(path.is_symlink() for path in (profile.parent, profile, deps, build)):
             continue
+        # Since 1.100 cargo has all of a package in build/<package>/<number>/. Before, it had there only the build script, in
+        # build/<package>-<number>/, and the rest in deps/ and .fingerprint/.
+        for folder in build.glob("*"):
+            package = re.sub(f"-{number}$", "", folder.name)
+            folders.append((package, folder))  # what a build script wrote may lie apart from it, and says not whose it is
+            for note in (*folder.glob(f"{number}/out/*.d"), *folder.glob("*.d")):
+                good[package] = good.get(package, True) and is_loaded(note)
         crates = {note.stem for note in deps.glob("*.d") if is_loaded(note)}
-        if not crates:
-            continue
         crates |= {f"lib{name}" for name in crates}
-        found += [path for path in deps.iterdir() if path.name.partition(".")[0] in crates]
-        scripts = [(note.parent.name.rpartition("-")[0], is_loaded(note)) for note in profile.glob("build/*/*.d")]
-        packages = {name for name, good in scripts if good} - {name for name, good in scripts if not good}
-        found += [path for path in profile.glob("build/*") if path.name.rpartition("-")[0] in packages]
-        found += profile.glob(".fingerprint")  # what else it speaks of is not there any more, so cargo builds it again
-    return found
+        found += [path for path in deps.glob("*") if path.name.partition(".")[0] in crates]
+        if crates:
+            found += profile.glob(".fingerprint")  # what else it speaks of is not there any more, so cargo builds it again
+    return found + [folder for package, folder in folders if good.get(package)]
 
 
 def clear(tree: Path, job: dict, note: dict, home: Path) -> None:

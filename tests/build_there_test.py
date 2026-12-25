@@ -866,6 +866,33 @@ class ThereTest(unittest.TestCase):
                                  f'library = {{ git = "https://localhost:1/Some-Org/library.git", rev = "{revision}" }}\n')
         subprocess.run(["cargo", "fetch"], cwd=self.root, env=login, check=True, capture_output=True)
 
+    def test_what_stays_of_cargos_folder_in_both_of_its_layouts(self) -> None:
+        """A computer has only one cargo. A package of the worktree may be called like one that cargo loaded: then both go."""
+        if REAL:
+            self.skipTest("it needs no computer")
+        home, target, one, two = self.tmp / "home", self.tmp / "target", "0123456789abcdef", "fedcba9876543210"
+        loaded, own, no = f"{home}/registry/src/index/x/src/lib.rs", "src/lib.rs", ""
+        for whose, older, newer in (
+                (loaded, "debug/build/lib-a-{one}/x.d", "debug/build/lib-a/{one}/out/x.d"), (no, "debug/build/lib-a-{two}/out/made.rs", "debug/build/lib-a/{two}/run/x"),
+                (no, "other/debug/build/lib-a-{one}/out/made.rs", "other/debug/build/lib-a/{one}/out/made.rs"),  # with --target
+                (own, "debug/build/own-{one}/x.d", "debug/build/own/{one}/out/x.d"), (no, "other/debug/build/own-{two}/out/x", "other/debug/build/own/{two}/out/x"),
+                (loaded, "debug/build/both-{one}/x.d", "debug/build/both/{one}/out/x.d"), (own, "debug/build/both-{two}/x.d", "debug/build/both/{two}/out/x.d"),
+                (own, "debug/build/same-{one}/x.d", "debug/build/same/{one}/out/x.d"), (loaded, "debug/build/same-{two}/x.d", "debug/build/same/{two}/out/x.d"),
+                (loaded, "other/debug/deps/liba-{one}.d", "units/lib-a/{one}/x.d"), (no, "other/debug/deps/libliba-{one}.rlib", "debug/x"),
+                (own, "other/debug/deps/own-{one}.d", "debug/own.d"), (no, "other/debug/deps/own-{one}", "debug/own"),
+                (no, "other/debug/.fingerprint/liba-{one}/x", "debug/incremental/x"), (no, "debug/.fingerprint/own-{one}/x", "debug/examples/x")):
+            for path in (target / "older" / older.format(one=one, two=two), target / "newer" / newer.format(one=one, two=two)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"{path}: {whose} build.rs\n\n" if whose else "x")
+        for layout, stays in (("older", (f"debug/build/lib-a-{one}", f"debug/build/lib-a-{two}", f"other/debug/build/lib-a-{one}", f"other/debug/deps/liba-{one}.d",
+                                         f"other/debug/deps/libliba-{one}.rlib", "other/debug/.fingerprint")), ("newer", ("debug/build/lib-a", "other/debug/build/lib-a"))):
+            for link, to in (("one", "debug"), ("two", "other"), ("three/build", "debug/build"), ("four/deps", "other/debug/deps")):
+                (target / layout / link).parent.mkdir(exist_ok=True)
+                (target / layout / link).symlink_to(target / layout / to)  # what lies behind a link is not of this copy
+            (target / layout / "four/build").mkdir()
+            found = self.tool().loaded(target / layout, home)
+            self.assertEqual(sorted(str(path.relative_to(target / layout)) for path in found), sorted(stays))
+
     def with_cargo(self) -> None:
         """For a test with the real one."""
         rustc = shutil.which("rustc")
@@ -904,11 +931,11 @@ class ThereTest(unittest.TestCase):
                      f"cargo build --locked -v {option}")
             run = self.there("--only-there", "--on", self.a["name"], "sh", "-c", build)
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertRegex(run.stderr, "Running .*/project-")
+            self.assertSays(run, "Compiling project ")
             run = self.there("--only-there", "--on", self.a["name"], "sh", "-c", build, root=two)
-            self.assertEqual((run.returncode, run.stdout.split()), (101, ["build", "build/library", "deps", *(
-                f"deps/{name}" for name in ("liblibrary.rlib", "liblibrary.rmeta", "library.d"))]), run.stderr)
-            self.assertSays(run, "Fresh library ", r"couldn't read .*/two\.rs")
+            stays = ["build", "build/library", "deps", "deps/liblibrary.rlib", "deps/liblibrary.rmeta", "deps/library.d"]
+            self.assertIn((run.returncode, run.stdout.split()), [(101, stays), (101, stays[:2])], run.stderr)  # the second since cargo 1.100
+            self.assertSays(run, "Fresh library ", r"error: couldn't .*/two\.rs")
         (two / "src/lib.rs").write_text('include!(concat!(env!("OUT_DIR"), "/one.rs"));\n')
         self.assertEqual(self.there("--on", self.a["name"], "cargo", "run", "--locked", "--quiet", root=two).stdout, "42 1\n")
         run = self.there("--on", self.a["name"], "-o", "target", "true")
