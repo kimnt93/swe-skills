@@ -46,15 +46,17 @@ table** (`bot-orchestration`), kept outside this repository; `config.json` (`$SW
 
 ```bash
 make validate                               # build + validate (after every change)
-make test                                   # every test that needs no browser and no docker
+python3 tests/install_test.py               # while you work: the suite, self-test or case of what you changed
+make test                                   # every test that needs no browser and no docker: CI runs it on the pull request
 bash tests/frontend_test.sh --e2e --docker # also Playwright and the frontend images
 bash tests/build_test.sh --claude           # also load the built plugin in Claude Code (uses a few tokens)
 PLUGIN_NAME=acme PLUGIN_DOMAIN=acme.test make validate   # any name and domain must build too
 ```
 
-Done means `make validate` and `make test </dev/null` pass on the committed head, the browser half ran when you changed a
-testing skill (`docs/development.md`), and you ran the checks of the runbook you touched. A change that a user notices has
-its line in `CHANGELOG.md`, under the current version.
+Done means: `make validate` and the tests of what you changed pass here on the committed head, and the checks of its pull
+request are green. They run `make test`, all but the suites that `docs/development.md` names ("What runs on GitHub, and what
+only here"): run such a suite here when you changed what it tests, and run the checks of the runbook you touched. A change
+that a user notices has its line in `CHANGELOG.md`, under the current version.
 
 ## Commits and pull requests
 

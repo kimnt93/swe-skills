@@ -41,8 +41,8 @@ the first line of each comment kind, `Closes #N` on a PR, and the catalog values
 ## Change the style
 
 - **For everyone:** edit the file in this stack, update the filled examples the tests name, run `make docs`,
-  `make validate` and `make test`, then reinstall. The GitHub templates for new repositories are copies that
-  `make docs` writes.
+  `make validate` and `package_lint.py --self-test`, `make test` [once, in CI](../../build-slot/SKILL.md#steps), then
+  reinstall. The GitHub templates for new repositories are copies that `make docs` writes.
 - **For one project:** put your own `<name>.template.md` (for example `pr.template.md`) in a folder and set
   `AGENT_TEMPLATES=<folder>`. A file there replaces the built-in one; the others stay. Everyone who runs the linter on
   that project, CI included, needs the same setting.
