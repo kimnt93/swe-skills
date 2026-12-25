@@ -13,9 +13,9 @@ list](references/another-computer.md) says so); the others wait in arrival order
 [memory limit](#memory).
 
 ```bash
-@PLUGIN@-build-slot <command> [args...]              # a heavy build: waits for a slot
-@PLUGIN@-build-slot --no-slot <command> [args...]    # heavy tests: at once, under the memory limit
 @PLUGIN@-build-slot --there <command> [args...]      # more than a minute or 2 GB: on another computer, else here
+@PLUGIN@-build-slot <command> [args...]              # another heavy build: waits for a slot here
+@PLUGIN@-build-slot --no-slot <command> [args...]    # other heavy tests: here at once, under the memory limit
 ```
 
 The command runs as given, with no shell (for `&&` or a pipe, make one call per command), and its exit code is
@@ -31,14 +31,25 @@ found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-b
    here, once, on the committed head.
 1. Before you run a build, a `make` target or a build script, decide whether it is heavy: read what it runs (its
    prerequisites and the scripts it calls).
-2. Heavy: run it through `@PLUGIN@-build-slot`, compiling inside the slot and running heavy tests with `--no-slot` (table
-   below). At most two heavy jobs at once for you and the agents you started together; with less than 4 GB available in
+2. Heavy: take the first of these that fits.
+   - **More than a minute or 2 GB, a build or tests:** `--there`. Another computer runs it when it has a place, else it waits in
+     the queue here. [Some commands](#another-computer) cannot go there.
+   - **Any other compile:** in a slot here, without an option.
+   - **Any other heavy tests:** `--no-slot` ([the table](#what-to-run-through-a-slot) tells the two apart).
+
+   Here, at most two heavy jobs at once for you and the agents you started together; with less than 4 GB available in
    `--status`, wait before you start another.
 3. Long, or it may wait for a slot: run it in the background (below). Waiting counts toward a command's timeout.
 4. While it waits: do not bypass the queue or start a second copy. A cancelled and rerun command goes to the back of
    the queue.
-5. Put the same rules in every brief to an agent you start: "run the tests of what you changed, the full check runs in CI;
-   run heavy builds through `@PLUGIN@-build-slot`, heavy tests through `@PLUGIN@-build-slot --no-slot`".
+5. An agent does what its brief says, so copy this passage word for word into every brief for an agent that builds or tests:
+
+   ```text
+   Run the tests of what you changed; the full check runs in CI. Start every build or test run of more than a minute with
+   `@PLUGIN@-build-slot --there <command>`: another computer runs it when it has a place, else this one does, in its queue.
+   What is shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with
+   `@PLUGIN@-build-slot <command>`, heavy tests with `@PLUGIN@-build-slot --no-slot <command>`.
+   ```
 
 ## Run in the background, check, cancel
 
@@ -118,6 +129,8 @@ tools their own limit: `make -j6`, `ninja -j6`, `--max-workers=6`, `mvn -T 6`, `
 the Docker daemon, which the slot does not limit.
 
 ## Builds started by make or a script
+
+More than a minute: `--there` in front of the whole call, as for any other command. Here:
 
 1. **It only builds** (heavy): wrap the whole call: `@PLUGIN@-build-slot make build`.
 2. **It mixes a build with tests or lint** (such as `verify`) **and the Makefile has the `BUILD_SLOT` prefix
