@@ -82,7 +82,7 @@ of `config.json`. This is what `add` writes for a computer with 16 processors an
 | `admin` | your login there, as the computer knows it on which you ran `add`. No build ever uses it |
 | `ssh`, `port` | the login of the builds: `user@host`, the same from everywhere. In an entry written by hand also an alias, which every computer that sends then needs in its `~/.ssh/config` |
 | `host_key` | the lines of `/etc/ssh/ssh_host_*_key.pub` there. An entry that has them belongs to `@PLUGIN@-cli computers`: only these keys count, and `~/.ssh/@PLUGIN@-builds` logs in. Without them your own settings of `ssh` do |
-| `repositories` | which ones it takes: `owner/name` of the remote `origin`, not the name of a folder; `owner/*` for all of an owner. What no entry names runs where it was started. One entry has to take all that go together (`--with`) |
+| `repositories` | which ones it takes: `owner/name` of the remote `origin`, not the name of a folder; `owner/*` for all of an owner. What no entry names runs where it was started. One entry has to take all that go together (`--with`). By the same rule Cargo gets what a `Cargo.lock` names: the build user has no login, so the locked revision comes from the cargo cache of the sender |
 | `folder` | a folder below the home folder of that user; the copies are in `<folder>/work` |
 | `locks` | the folder with [the places](#the-places) of the computer, the same in all its entries |
 | `places` | with `locks`: how many should be there, a check that may be left out. Without `locks`: how many slots of that user's own queue (`~/.cache/build-slot`) it uses, for a computer with one user |

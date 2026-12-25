@@ -50,10 +50,11 @@ as it is written, then the exit code. A command that runs on no other computer r
     --with PATH          another worktree that it reads, such as ../library                   and 100 MB of results
     --there --status     ask the computers what is free
 Sent is what git does not ignore, never .git and never a file whose name says that it holds a secret; the second time only
-what changed. What the command builds stays there for the next one, for a week. A cancelled command ends there too, as one
-does whose caller is gone or silent for 30 seconds. A command that was sent goes no further: a call of this inside it runs
-right there, in the place that it has. "computers" in config.json ($SWE_CONFIG, else ~/.config/@PLUGIN@/config.json) names
-the list, a JSON file outside every repository: references/another-computer.md of this skill describes it.
+what changed. What the command builds stays there for the next one, for a week. Nobody has a login there, so cargo gets the revisions that a Cargo.lock names from the cargo cache here, of the
+repositories that the computer takes. A cancelled command ends there too, as one does whose caller is gone or silent for 30
+seconds. A command that was sent goes no further: a call of this inside it runs right there, in the place that it has.
+"computers" in config.json ($SWE_CONFIG, else ~/.config/@PLUGIN@/config.json) names the list, a JSON file outside every
+repository: references/another-computer.md of this skill describes it.
 
 Job limits set for the command, each only when you have not set it yourself:
     CARGO_BUILD_JOBS            Cargo (build.jobs)
@@ -605,12 +606,16 @@ def first_to_go() -> None:
         pass
 
 
+def cargo_home(env: dict[str, str]) -> Path:
+    return Path(env.get("CARGO_HOME") or Path.home() / ".cargo")
+
+
 def sccache_program(env: dict[str, str]) -> str | None:
     """sccache's path when Cargo compiles through it: the environment, else Cargo's own config file."""
     wrapper = env.get("RUSTC_WRAPPER", env.get("CARGO_BUILD_RUSTC_WRAPPER"))
     if wrapper is None:
         try:
-            text = (Path(env.get("CARGO_HOME") or Path.home() / ".cargo") / "config.toml").read_text(encoding="utf-8")
+            text = (cargo_home(env) / "config.toml").read_text(encoding="utf-8")
         except (OSError, ValueError):
             text = ""
         found = re.search(r"""^\s*rustc-wrapper\s*=\s*["'](.+?)["']""", text, re.M)
@@ -1203,8 +1208,9 @@ def clean(computer: dict) -> None:
             tree = files.with_suffix("")
             if files.stat().st_mtime < week and lock_file(tree.with_suffix(".lock"), fcntl.LOCK_EX, make=True) is not None \
                     and files.stat().st_mtime < week:
-                if tree.exists():
-                    tree.rename(f"{tree}-{os.getpid()}.gone")  # at once, so that nobody ever builds in half of it
+                for folder in (tree, tree.with_suffix(".cargo")):
+                    if folder.exists():
+                        folder.rename(f"{folder}-{os.getpid()}.gone")  # at once, so that nobody ever builds in half of it
                 for suffix in (".files", ".job", ".start", ".lock"):
                     tree.with_suffix(suffix).unlink(missing_ok=True)
         for gone in work.glob("*.gone"):
@@ -1256,6 +1262,69 @@ def forget(tree: Path, files: dict[str, int]) -> None:
             pass
     listed.with_suffix(".new").write_text(json.dumps(files), encoding="utf-8")
     listed.with_suffix(".new").replace(listed)
+
+
+def cached(home: Path, pattern: str) -> list[Path]:
+    """The repositories of that name in cargo's cache. Behind the name stands a number that cargo makes from the address."""
+    return [folder for folder in home.glob("git/db/*") if fnmatch.fnmatchcase(folder.name.lower(), pattern.lower())]
+
+
+def has_revision(folder: Path, revision: str) -> bool:
+    """Whether this repository has it: more cargo does not ask. Without git, which may be missing over there."""
+    try:
+        return (folder / "objects" / revision[:2] / revision[2:]).exists() or any(
+            index.with_suffix(".pack").exists() and bytes.fromhex(revision) in index.read_bytes()
+            for index in folder.glob("objects/pack/*.idx"))
+    except OSError:
+        return False
+
+
+def lacking(home: Path, wanted: list[list[str]], tried: bool) -> list[int]:
+    """Which of these revisions cargo's cache here does not have. With `tried` only those that cargo looked for in vain: that
+    leaves a repository without them."""
+    found = []
+    for index, (pattern, revision) in enumerate(wanted):
+        folders = cached(home, pattern)
+        if not any(has_revision(folder, revision) for folder in folders) and (folders or not tried):
+            found.append(index)
+    return found
+
+
+def bring_in(new: Path, home: Path, caller: Caller) -> bool:
+    """Puts the packs that came for cargo into its cache as cargo does: under its lock, and a file gets its name when it is
+    complete. The index comes last, since git finds a pack by that. False: the caller took the command back meanwhile."""
+    came = [index for index in new.glob("*/*.idx") if index.with_suffix(".pack").exists()]  # both, or the line broke
+    if not came:
+        return True
+    guard, lock = None, home / ".package-cache"
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        guard = lock_file(lock, fcntl.LOCK_EX, make=True)
+        if guard is None:
+            say("waits until another cargo over there has loaded what it needs")
+        while guard is None:
+            if caller.word(0.2) == "STOP":
+                return False
+            guard = lock_file(lock, fcntl.LOCK_EX, make=True)
+        for index in came:
+            folder = home / "git/db" / index.parent.name
+            for name in ("objects/info", "objects/pack", "refs/heads", "refs/tags"):
+                (folder / name).mkdir(parents=True, exist_ok=True)
+            for name, text in (("config", "[core]\n\tbare = true\n\trepositoryformatversion = 0\n"),
+                               ("HEAD", "ref: refs/heads/main\n")):
+                if not (folder / name).exists():
+                    (folder / name).write_text(text)
+            for file in (index.with_suffix(".pack"), index):
+                half = folder / "objects/pack" / f"tmp_{file.name}"
+                shutil.copyfile(file, half)
+                half.replace(half.with_name(file.name))
+        shutil.rmtree(new)
+    except OSError as error:
+        say(f"cargo's cache over there does not take what came for it: {error}")
+    finally:
+        if guard is not None:  # else the command would wait for this lock
+            os.close(guard)
+    return True
 
 
 def job_processes(child: int, scope: Path | None) -> set[int]:
@@ -1407,17 +1476,23 @@ def over_there() -> int:
             else:
                 tree.mkdir(mode=0o700, exist_ok=True)
                 forget(tree, job["files"])
+                shutil.rmtree(tree.with_suffix(".cargo"), ignore_errors=True)  # from a line that broke
+                home = cargo_home(there_env(computer, job["env"]))
+                lacks = lacking(home, job["cargo"], tried=False)
         except OSError as error:  # as when the disk is full
             state["why"] = str(error)
     if state["why"]:
         print("FULL", state["why"], flush=True)
         return EXIT_TIMEOUT
-    print("READY", json.dumps({"place": place, "places": state["places"], "first": first, "clock": time.time()}), flush=True)
+    print("READY", json.dumps({"place": place, "places": state["places"], "first": first, "lacks": lacks,
+                               "clock": time.time()}), flush=True)
     while (word := caller.word(1)) != "GO":
         if word == "STOP":
             return 143
     try:
-        ran, code = run_there(computer, job, caller, tree)
+        came = bring_in(tree.with_suffix(".cargo"), home, caller)
+        ran, code = run_there(computer, job, caller, tree) if came else (False, 143)
+        lacks = lacking(home, job["cargo"], tried=True) if ran and 0 < code < 126 else []
         sizes = {}
         for name in job["results"]:
             found = [tree / name, *(tree / name).rglob("*")] if os.path.lexists(tree / name) else []
@@ -1429,15 +1504,15 @@ def over_there() -> int:
         return EXIT_LOST
     # The end of the output is this note, and without it the caller counts the command as lost. It is no exit code, since
     # that may also come from ssh, and not the end of the line, since ssh does not show that when it shares a connection.
-    print("\0" + job["id"] + json.dumps({"ran": ran, "code": code, "results": sizes}), flush=True)
+    print("\0" + job["id"] + json.dumps({"ran": ran, "code": code, "results": sizes, "lacks": lacks}), flush=True)
     while job["results"] and caller.word(1) not in ("BYE", "STOP"):  # nobody else gets this worktree until they are back
         pass
     return 0
 
 
 OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env,
-              place_files, pressure, work_folder, places_there, lock_file, there_env, look, clean, Caller, forget, job_processes,
-              run_there, over_there)
+              place_files, pressure, work_folder, places_there, lock_file, there_env, look, clean, Caller, forget,
+              cargo_home, cached, has_revision, lacking, bring_in, job_processes, run_there, over_there)
 
 
 # --- another computer: what runs here -----------------------------------------------------------------
@@ -1465,6 +1540,7 @@ SHAPES = {"name": (r"\S.*", "a name"), "host": (r"\S+", "what `hostname` prints 
           "ssh": (r"\w[\w.@-]*", "a host alias, or user@host"), "admin": (r"\w[\w.@-]*", "a host alias, or user@host"),
           "folder": (r"(?!.*\.\.)\w[\w./-]*", "a path below the home folder over there"), "locks": (r"/.+", "a whole path")}
 HOST_KEY = r"[a-z][a-z0-9@.-]+ [A-Za-z0-9+/]+=*"
+LOCKED = r'^source = "git\+([^"?#]+)[^"#]*#([0-9a-f]{40})"'  # in a Cargo.lock: the address and the revision
 
 
 class Nowhere(Exception):
@@ -1557,13 +1633,16 @@ def computers() -> list[dict]:
     return good
 
 
+def takes(computer: dict, repository: str) -> bool:
+    return any(fnmatch.fnmatchcase(repository, pattern.lower()) for pattern in computer["repositories"])
+
+
 def takers(known: list[dict], repositories: list[str], name: str | None) -> list[dict]:
     """The other computers that take all of these repositories."""
     found = [computer for computer in known if name in (None, computer["name"]) and "ssh" in computer]
     what = " and ".join(repositories)
     for repository in repositories:
-        found = [computer for computer in found
-                 if any(fnmatch.fnmatchcase(repository, pattern.lower()) for pattern in computer["repositories"])]
+        found = [computer for computer in found if takes(computer, repository)]
     if not found:
         raise Nowhere(f"no computer of the list {f'is called {name} and ' if name else ''}takes {what}")
     others = [computer for computer in found if computer["host"] != HOST]
@@ -1581,11 +1660,14 @@ def git(folder: Path | str, *arguments: str) -> str:
     return os.fsdecode(run.stdout) if run.returncode == 0 else ""
 
 
-def origin(root: Path) -> str:
-    """owner/name of the remote `origin`, in lower case. The whole address is never shown: it may hold a token."""
-    address = git(root, "config", "--get", "remote.origin.url").strip()
+def owner_name(address: str) -> str:
+    """owner/name of a repository, in lower case. The whole address is never shown: it may hold a token."""
     found = re.fullmatch(r"(?:[\w+.-]+://[^/]+|[^/:]+:(?!//))/*(.+?)(?:\.git)?/*", address)
     return found.group(1).lower() if found else ""
+
+
+def origin(root: Path) -> str:
+    return owner_name(git(root, "config", "--get", "remote.origin.url").strip())
 
 
 def to_send(roots: list[Path], base: Path, big: bool, tell: bool) -> dict[str, int]:
@@ -1627,7 +1709,7 @@ def there_program() -> str:
     import inspect
     return "\n\n".join((
         "from __future__ import annotations",
-        "import fcntl, json, os, re, select, shutil, signal, subprocess, sys, time\nfrom pathlib import Path",
+        "import fcntl, fnmatch, json, os, re, select, shutil, signal, subprocess, sys, time\nfrom pathlib import Path",
         f"PROG, JOB_LIMITS, WINDOWS, CGROUPS = {PROG!r}, {JOB_LIMITS!r}, False, Path({str(CGROUPS)!r})\n"
         f"SENT_ENV, QUEUE = {SENT_ENV!r}, {QUEUE!r}\n"
         f"EXIT_TIMEOUT, EXIT_LOST = {EXIT_TIMEOUT}, {EXIT_LOST}",
@@ -1791,19 +1873,91 @@ def rsync(computer: dict, names: list[str] | dict[str, int], *arguments: str) ->
                           env={**os.environ, "LC_ALL": "C"}, start_new_session=True)
 
 
+class Locked(NamedTuple):
+    """A revision in a git repository that a Cargo.lock names."""
+    repository: str  # owner/name
+    revision: str
+    source: Path  # the folder of cargo's cache here that has it; when none has, only a pattern for the one over there
+
+    def __str__(self) -> str:
+        return f"{self.repository} at {self.revision[:8]}"
+
+
+def locked(base: Path, files: dict[str, int]) -> list[Locked]:
+    """What the lock files among them name."""
+    home, named, found = cargo_home(dict(os.environ)), set(), []
+    for name in files:
+        if os.path.basename(name) == "Cargo.lock":
+            try:
+                text = (base / name).read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            named.update((owner_name(address), revision) for address, revision in re.findall(LOCKED, text, re.M))
+    for repository, revision in sorted(named):
+        pattern = f"{repository.rpartition('/')[2]}-{'?' * 16}"
+        here = [folder for folder in cached(home, pattern) if has_revision(folder, revision)]
+        found += [Locked(repository, revision, folder) for folder in here or [Path(pattern)]]
+    return found
+
+
+def pack(one: Locked, into: Path) -> bool:
+    """Writes the files of this revision as git packs them, without what was before it and without the address. The cache here
+    is only read: `pack-objects` with the name of a file would write its first copy there."""
+    into.mkdir(exist_ok=True)
+    git = ["git", f"--git-dir={one.source}"]
+    objects = subprocess.run([*git, "rev-list", "--objects", "--no-walk", one.revision], capture_output=True)
+    packed = subprocess.run([*git, "pack-objects", "-q", "--stdout"], input=objects.stdout, capture_output=True)
+    if objects.returncode or packed.returncode:
+        return False
+    file = into / f"pack-{packed.stdout[-20:].hex()}.pack"  # as git names it, by the checksum at its end
+    file.write_bytes(packed.stdout)
+    return subprocess.run([*git, "index-pack", str(file)], capture_output=True).returncode == 0
+
+
+def send_locked(computer: dict, lacks: list[Locked], folder: str, big: bool) -> dict[str, str]:
+    """Cargo has no login over there, so it gets what a Cargo.lock names from its cache here: only from repositories that the
+    computer takes, and nothing else of the cache, where an address may hold a token. Returns why the others stay here."""
+    stay, went, why = {}, [], ""
+    with tempfile.TemporaryDirectory(prefix="there-") as new:
+        for one in lacks:
+            if not takes(computer, one.repository):
+                stay[str(one)] = "its entry in the list does not take this repository"
+            elif "?" in one.source.name:
+                stay[str(one)] = "the cargo cache here does not have it either"
+            elif not pack(one, Path(new, one.source.name)):
+                stay[str(one)] = "git here cannot pack it"
+            else:
+                went.append(str(one))
+        names = [str(path.relative_to(new)) for path in Path(new).glob("*/*") if path.suffix in (".pack", ".idx")]
+        size = sum(os.path.getsize(os.path.join(new, name)) for name in names)
+        if size > MOST and not big:
+            why = f"{size / 1e6:.0f} MB go only with --big"
+        elif names:
+            copy = rsync(computer, names, f"{new}/", f"{computer['ssh']}:{folder}.cargo/")
+            why = f"the copy failed: {last_line(copy.stderr)}" if copy.returncode else ""
+    if why:
+        stay.update(dict.fromkeys(went, why))
+    elif went:
+        say(f"sent to {computer['name']} for cargo, which has no login there: {', '.join(dict.fromkeys(went))}")
+    return stay
+
+
 def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
     """The exit code, or None when the command did not run there. The names of files start in `base`."""
-    name, folder = computer["name"], f"{computer['folder']}/work/{job['name']}"
-    line, running, files = Line(computer, job), False, job["files"]
+    name, folder, files = computer["name"], f"{computer['folder']}/work/{job['name']}", job["files"]
+    wanted = locked(base, files)
+    job = {**job, "cargo": [(one.source.name, one.revision) for one in wanted]}
+    line, running = Line(computer, job), False
     try:
         word, _, rest = line.answer().partition(" ")
         if word == "FULL":
             say_once(f"{name}: {rest}")
             return None
-        state, begun = json.loads(rest), time.monotonic()
+        state = json.loads(rest)
         ahead = state["clock"] - time.time()  # of the clock over there, but for the way of one line
         if state["first"]:
             say(f"copies this worktree to {name} for the first time: {len(files)} files, {sum(files.values()) / 1e6:.1f} MB")
+        stay, begun = send_locked(computer, [wanted[index] for index in state["lacks"]], folder, big), time.monotonic()
         # It compares times to the nanosecond: a file that changed twice in one second would else stay as it was first.
         copy = rsync(computer, files, "--force", "--ignore-missing-args", "--modify-window=-1", "--stats", f"{base}/",
                      f"{computer['ssh']}:{folder}/")
@@ -1828,6 +1982,12 @@ def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
                 code = code or EXIT_NO_RESULT
             line.tell("BYE")
         line.end()
+        if note["lacks"]:
+            lacks = dict.fromkeys(str(wanted[index]) for index in note["lacks"])
+            what = ", ".join(f"{one} ({stay.get(one, 'it did not arrive')})" for one in lacks)
+            so = "So" if code == 101 else "If the command needs it,"  # 101 is cargo's own; make and scripts hide it
+            say(f"cargo on {name} lacks {what}, and has no login to load it. {so} --there is the cause: run the command here, "
+                "without it")
         time.sleep(max(0.0, ahead + 0.01))  # else a file changed right now would look older than what was built from it there
         return code
     except Interrupted as stop:
