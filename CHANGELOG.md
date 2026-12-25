@@ -92,6 +92,11 @@ Working with issues and pull requests:
 - The role skills no longer ask for report lines, plan files or a project change log that nothing reads, and the playbooks
   name only Orca commands and guides that exist.
 
+Builds on a shared machine:
+
+- `swe-build-slot` hands on the arguments of a command as they are. In the slice, a newer systemd put its own values for
+  `${x}` and `$$` into them, so a shell script given as an argument did something else.
+
 Services, data and frontends:
 
 - The frontend templates use Vite 8.3.8 and Next.js 16.4.5.
