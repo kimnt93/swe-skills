@@ -69,6 +69,8 @@ Finding and reading a skill:
 - The skills say each rule once, and leave out what their template, a linter or a tool's own guide says. `principles` is one
   page with three house rules of their own, and 17 general pages of the entry skill are gone.
 - A command in a skill says which folder `<name skill>` is.
+- The folder of every skill in the repository has a short `README.md` for people: what you get, when to use it and how to ask
+  for it. It is not installed, so it costs an agent nothing.
 
 Working with issues and pull requests:
 
