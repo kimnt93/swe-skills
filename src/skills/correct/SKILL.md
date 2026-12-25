@@ -48,7 +48,7 @@ One commit per mistake. Show that each new check fails on a real past mistake. T
 the exact edit, what you dropped and why, and the checks worth building. Then change only the source repository
 (`src/skills/`, `src/agents/`, `cli/`), never `dist/` or an installed copy. A substantial edit is first compared blind
 with today's text on real past tasks, and kept only when it is worse on none that matters and better on some. Then
-`make validate`, `make test` and a new install.
+`make validate`, the tests of what you changed, `make test` [once, in CI](../build-slot/SKILL.md#steps), and a new install.
 
 ## 4. Keep the table
 
