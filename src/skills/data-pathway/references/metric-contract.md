@@ -106,5 +106,5 @@ real export means `/v1/metrics` was not appended.
 
 Add a metric only when it is a service-wide aggregate for a whole role. In one change: this file,
 `<this skill>/scripts/otlp_check.py` (`KINDS` and the role sets), `pipeline_metrics.py`,
-`assets/grafana-dashboard.json`, and `python3 ../data-dagster/scripts/check_dashboard.py` to prove the dashboard only
-queries emitted metrics. Per-symbol or per-window detail goes to logs.
+`assets/grafana-dashboard.json`, and `python3 <data-dagster skill>/scripts/check_dashboard.py` to prove the dashboard
+only queries emitted metrics. Per-symbol or per-window detail goes to logs.
