@@ -65,7 +65,9 @@ them. `make publish` refuses a version without an entry.
   command within the places and the memory limit over there, and gives back its output, its exit code and the reports that
   you name. Which computers these are stands in a list of your own, which `config.json` names (`"computers"`). Without a
   list, or when none has a place, the command runs here. Nobody has a login over there: what a `Cargo.lock` names in private
-  repositories comes from your cargo cache, when the computer takes these repositories.
+  repositories comes from your cargo cache, when the computer takes these repositories. The copy there belongs to the
+  repository: one worktree after the other has it, so a compile cache knows the path. Of what another worktree left there, only
+  the crates stay that Cargo had loaded.
 - **`swe-cli computers`** registers the computers that build for each other. For a new one, one login that you made by hand is
   enough: `add` shows each step on each computer, waits for the yes of the owner, and opens the ways from every computer that
   sends builds to every one that takes them, each with a key of its own and to a user without rights. `check` tries every way,

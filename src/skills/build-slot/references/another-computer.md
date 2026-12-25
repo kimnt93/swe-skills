@@ -84,7 +84,7 @@ of `config.json`. This is what `add` writes for a computer with 16 processors an
 | `ssh`, `port` | the login of the builds: `user@host`, the same from everywhere. In an entry written by hand also an alias, which every computer that sends then needs in its `~/.ssh/config` |
 | `host_key` | the lines of `/etc/ssh/ssh_host_*_key.pub` there. An entry that has them belongs to `@PLUGIN@-cli computers`: only these keys count, and `~/.ssh/@PLUGIN@-builds` logs in. Without them your own settings of `ssh` do |
 | `repositories` | which ones it takes: `owner/name` of the remote `origin`, not the name of a folder; `owner/*` for all of an owner. What no entry names runs where it was started. One entry has to take all that go together (`--with`). By the same rule Cargo gets what a `Cargo.lock` names: the build user has no login, so the locked revision comes from the cargo cache of the sender |
-| `folder` | a folder below the home folder of that user; the copies are in `<folder>/work` |
+| `folder` | a folder below the home folder of that user; [the copies](#the-copies) are in `<folder>/work` |
 | `locks` | the folder with [the places](#the-places) of the computer, the same in all its entries |
 | `places` | with `locks`: how many should be there, a check that may be left out. Without `locks`: how many slots of that user's own queue (`~/.cache/build-slot`) it uses, for a computer with one user |
 | `limit` | the command in front of each job that [limits its memory](#what-a-computer-needs); without it nothing does |
@@ -108,6 +108,28 @@ install -m 644 /dev/null /var/lib/build-places/place-3.lock
 
 and takes one away by deleting it; `places` in the list says the same number. Who may read a file may lock it: to keep a place
 for some users, give it to their group (`-m 640 -g <group>`).
+
+## The copies
+
+A repository has the folders `<owner>-<repository>-1`, `-2` and so on in `<folder>/work` over there, as many as commands of it
+ran at once. A command takes the one that its own worktree had last, else the first that no other command has, whichever
+worktree had that before.
+
+- **Why not a folder for each worktree:** a compile cache knows many files only by their whole path: the crates of the
+  repository, each crate that reads what its build script wrote, and much C code. In a folder with a new name it has none of
+  them, however full it is. For the same reason the worktree lies there under the name of its repository. The copies `-1` and
+  `-2` are two paths, so the first build in each is slow.
+- **What the next worktree finds:** its own files, and in Cargo's `target` the crates that Cargo had loaded itself. Their
+  sources are the same for all, and Cargo checks the rest. Everything else goes, so that no command passes because of what
+  another worktree left. That counts for the crates of the repository, too: Cargo notices neither an old file of a build script
+  nor a finished program from before. The cache gives these crates back. It is the same when a checkout beside the worktree
+  (`--with`) is another one than the last time.
+- **What nobody clears:** what a command writes outside its copy. So `env` must not move `target` out of it.
+- **What the cache does not notice:** a Rust macro that reads a file and does not tell the compiler so, and in C a new header
+  that is found before the old one of that name. It may then hand out what another worktree built. Build such a project
+  without it: for Cargo, set `RUSTC_WRAPPER` to nothing and add `-e RUSTC_WRAPPER`.
+- **They go by themselves** a week after they were made, also when they are used every day, since Cargo never deletes anything
+  from `target`; but only while builds come.
 
 ## What a computer needs
 
@@ -134,8 +156,7 @@ a port or socket of its own, which `env` of the entry names. Never one for two t
 ## Take a computer out for a while
 
 `"on": false` in its entries, then `@PLUGIN@-cli computers apply`: from then on no job goes there, and what runs ends as usual.
-Its own builds still count in its places. The copies go by themselves after a week without a build, but only while builds come:
-else delete `<folder>/work` over there.
+Its own builds still count in its places. [The copies](#the-copies) stay there: delete `<folder>/work`.
 
 ## What `--there --status` tells
 
