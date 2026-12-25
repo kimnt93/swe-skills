@@ -14,7 +14,7 @@ Commands:
     swe-cli doctor                       Health check for git, gh, Orca, harness CLIs and the agent table
     swe-cli changelog show               Print CHANGELOG.md of the project you are in
     swe-cli changelog check <pr>         Does that file name the pull request?
-    swe-cli name                         Print the plugin name (default: swe)
+    swe-cli name                         Print the plugin name
 
 Configuration:
     config.json: $SWE_CONFIG, else ~/.config/swe/config.json (it may name the agent table: "agent_table")
@@ -34,15 +34,7 @@ from typing import Any, Dict, List, Optional
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
-def get_plugin_name() -> str:
-    if os.environ.get("PLUGIN_NAME"):
-        return os.environ["PLUGIN_NAME"]
-    for env_file in (ROOT_DIR / "plugin.local.env", ROOT_DIR / "plugin.env"):  # the same order as the build
-        for line in env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else ():
-            m = re.match(r"^\s*PLUGIN_NAME\s*\??=\s*(\S+)", line)
-            if m:
-                return m.group(1)
-    return "swe"
+NAME = "swe"  # the plugin's name, as in the build
 
 def get_config_path() -> Path:
     """The one config file, the same one agent_table.py reads."""
@@ -50,7 +42,7 @@ def get_config_path() -> Path:
     if named:
         return Path(named).expanduser()
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / get_plugin_name() / "config.json"
+    return Path(base) / NAME / "config.json"
 
 def load_config() -> Dict[str, Any]:
     path = get_config_path()
@@ -74,12 +66,11 @@ def save_config(data: Dict[str, Any], target_path: Path) -> Path:
 # ==============================================================================
 
 def cmd_name() -> int:
-    print(get_plugin_name())
+    print(NAME)
     return 0
 
 def cmd_update(argv: List[str]) -> int:
-    name = get_plugin_name()
-    parser = argparse.ArgumentParser(prog=f"{name}-cli update", description="Pull the latest code, rebuild the plugin and "
+    parser = argparse.ArgumentParser(prog=f"{NAME}-cli update", description="Pull the latest code, rebuild the plugin and "
                                      "refresh it in the harnesses that have it. Stops at the first step that fails.")
     parser.add_argument("harnesses", nargs="*", help="only these harnesses (default: every harness that has the plugin)")
     parser.add_argument("--dir", help="refresh this skills folder, for a harness that the installer does not know")
@@ -89,7 +80,7 @@ def cmd_update(argv: List[str]) -> int:
     args = parser.parse_args(argv)
 
     git = ["git", "-C", str(ROOT_DIR)]
-    installer = ROOT_DIR / "dist" / name / "scripts" / "install.py"
+    installer = ROOT_DIR / "dist" / NAME / "scripts" / "install.py"
     install = [sys.executable, str(installer), "install", "--installed"]
     for harness in args.harnesses:
         install += ["--agent", harness]
@@ -130,7 +121,7 @@ def cmd_update(argv: List[str]) -> int:
     if args.dry_run:
         return 0
     now = commit(git)
-    print(f"{name} is up to date" + (f": {before} -> {now}" if before != now else f" at {now}" if now else ""), flush=True)
+    print(f"{NAME} is up to date" + (f": {before} -> {now}" if before != now else f" at {now}" if now else ""), flush=True)
     if before and before != now:
         subprocess.run([*git, "--no-pager", "log", "--oneline", f"{before}..{now}"])
     return 0
@@ -142,12 +133,11 @@ def commit(git: List[str]) -> str:
 def run_skill_script(skill: str, script: str, argv: List[str]) -> int:
     path = ROOT_DIR / f"src/skills/{skill}/scripts/{script}"
     if not path.exists():
-        path = ROOT_DIR / f"dist/{get_plugin_name()}/skills/{skill}/scripts/{script}"
+        path = ROOT_DIR / f"dist/{NAME}/skills/{skill}/scripts/{script}"
     if not path.exists():
         print(f"Error: {script} not found.", file=sys.stderr)
         return 1
-    env = {**os.environ, "PLUGIN_NAME": get_plugin_name()}
-    return subprocess.run([sys.executable, str(path)] + argv, env=env).returncode
+    return subprocess.run([sys.executable, str(path)] + argv).returncode
 
 def cmd_delegate(argv: List[str]) -> int:
     return run_skill_script("delegate", "delegate.py", argv)
@@ -168,12 +158,11 @@ def cmd_playbooks() -> int:
         ("playbook-security", "Security audit: proven findings, outbound paths, issues; changes nothing"),
         ("playbook-design", "Design PR on mock data, owner iterates and accepts, reviewer, merge, then build"),
     ]
-    name = get_plugin_name()
-    print(f"=== Available Playbooks (invoke via /{name}:<playbook>) ===")
+    print(f"=== Available Playbooks (invoke via /{NAME}:<playbook>) ===")
     print(f"{'Playbook':<24} | {'Slash Command':<29} | {'Description'}")
     print("-" * 80)
     for pb_name, desc in playbooks:
-        cmd_str = f"/{name}:{pb_name}"
+        cmd_str = f"/{NAME}:{pb_name}"
         print(f"{pb_name:<24} | {cmd_str:<29} | {desc}")
     print("A request that names a playbook follows it; with none named, playbook-build runs.")
     return 0
@@ -202,8 +191,7 @@ def cmd_config(argv: List[str]) -> int:
         return 0
 
 def cmd_doctor() -> int:
-    name = get_plugin_name()
-    print(f"=== {name}-cli Doctor Health Check ===")
+    print(f"=== {NAME}-cli Doctor Health Check ===")
 
     # 1. Check tools
     for tool in ("git", "gh", "python3"):

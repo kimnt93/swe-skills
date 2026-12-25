@@ -24,7 +24,7 @@ fail() { echo "FAIL $1"; exit 1; }
 export PYTHONDONTWRITEBYTECODE=1
 # the source copy of the gate still has the placeholder of the plugin's name in its cache folder: use the folder of the built one
 if [ -z "${LOGIC_TOOLS:-}" ]; then
-  LOGIC_TOOLS="$base/$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import build; print(build.settings()["PLUGIN_NAME"])' "$root/scripts")-logic"
+  LOGIC_TOOLS="$base/swe-logic"
 fi
 export LOGIC_TOOLS
 unset AGENT_NAME AGENT_TEMPLATES

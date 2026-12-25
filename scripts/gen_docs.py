@@ -4,8 +4,6 @@ copies of the issue and PR templates.
 
     python3 scripts/gen_docs.py            write them (make docs)
     python3 scripts/gen_docs.py --check    exit 1 when one is out of date (make test runs it)
-
-The names are the default plugin's (plugin.env).
 """
 
 from __future__ import annotations
@@ -13,6 +11,8 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+
+from build import NAME
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "src" / "skills"
@@ -27,11 +27,6 @@ GROUPS = (
 )
 
 
-def plugin_name() -> str:
-    match = re.search(r"^\s*PLUGIN_NAME\s*\??=\s*(\S+)", (ROOT / "plugin.env").read_text(encoding="utf-8"), re.M)
-    return match.group(1) if match else "swe"
-
-
 def field(skill: str, pattern: str) -> str:
     match = re.search(pattern, (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8"), re.M)
     if not match:
@@ -40,7 +35,7 @@ def field(skill: str, pattern: str) -> str:
 
 
 def render() -> str:
-    name = plugin_name()
+    name = NAME
     skills = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
     groups = {skill: field(skill, r"^  group:\s*(\S+)") for skill in skills}
     summaries = {skill: field(skill, r'^  summary:\s*"(.*)"\s*$') for skill in skills}

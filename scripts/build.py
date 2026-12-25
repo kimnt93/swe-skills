@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Render the plugin into dist/<PLUGIN_NAME>/, ready to install or publish.
+"""Render the plugin into dist/swe/, ready to install or publish.
 
-    python3 scripts/build.py                  # settings: env > plugin.local.env > plugin.env (name default: swe)
-    PLUGIN_NAME=acme python3 scripts/build.py
+    python3 scripts/build.py                  # settings: env > plugin.local.env > plugin.env; none sets the name
 
 What the build does:
-  * copies src/skills into dist/<name>/skills and renames the router skill `router` to <name>, so the
+  * copies src/skills into dist/swe/skills and renames the router skill `router` to <name>, so the
     entry command is /<name> (Claude Code), $<name>:<name> (Codex), /skill:<name> (omp), <name> (Hermes, ...)
   * fills @PLUGIN@, @DOMAIN@, @OWNER@ and @HOMEPAGE@ in every text file of the skills and the agents
     (and @PLUGIN@ in the skills' file names),
@@ -14,9 +13,9 @@ What the build does:
   * renders the plugin manifests from src/manifests, dropping fields left empty
   * copies the installer, the validator and CHANGELOG.md, and writes build.json,
     LICENSE and README.md
-  * fails when a placeholder is left, or the name is not a valid skill name or collides with a skill
-  * renders into a temporary folder beside dist/<name> and swaps it in at the end, so a build that fails leaves the
-    working one as it was: harnesses read dist/<name> where it lies
+  * fails when a placeholder is left, or a skill has the name of the entry skill
+  * renders into a temporary folder beside dist/swe and swaps it in at the end, so a build that fails leaves the
+    working one as it was: harnesses read dist/swe where it lies
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+NAME = "swe"  # the plugin's name, everywhere and always
 ROUTER = "router"
 GROUPS = (
     ("start", "Start here"),
@@ -42,7 +41,7 @@ GROUPS = (
     ("platform", "API and deployment"),
     ("observability", "Observability"),
 )
-KEYS = ("PLUGIN_NAME", "PLUGIN_TITLE", "PLUGIN_OWNER", "PLUGIN_VERSION", "PLUGIN_HOMEPAGE", "PLUGIN_DESCRIPTION", "PLUGIN_DOMAIN")
+KEYS = ("PLUGIN_TITLE", "PLUGIN_OWNER", "PLUGIN_VERSION", "PLUGIN_HOMEPAGE", "PLUGIN_DESCRIPTION", "PLUGIN_DOMAIN")
 PLACEHOLDER = re.compile(r"@(?:PLUGIN|DOMAIN|OWNER|HOMEPAGE|SKILL_INDEX|MARKETPLACE|VERSION|TITLE|DESCRIPTION)@")
 IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc", "target", ".pytest_cache", ".ruff_cache", ".venv", "node_modules")
 
@@ -58,12 +57,11 @@ def settings() -> dict[str, str]:
     for key in KEYS:
         if os.environ.get(key):
             values[key] = os.environ[key]
-    values.setdefault("PLUGIN_NAME", "swe")
-    values.setdefault("PLUGIN_TITLE", values["PLUGIN_NAME"].replace("-", " ").title())
+    values.setdefault("PLUGIN_TITLE", NAME.title())
     values.setdefault("PLUGIN_DOMAIN", "example.com")
-    values.setdefault("PLUGIN_OWNER", values["PLUGIN_NAME"])
+    values.setdefault("PLUGIN_OWNER", NAME)
     if not values.get("PLUGIN_HOMEPAGE"):
-        values["PLUGIN_HOMEPAGE"] = f"https://{values['PLUGIN_DOMAIN']}/{values['PLUGIN_NAME']}"
+        values["PLUGIN_HOMEPAGE"] = f"https://{values['PLUGIN_DOMAIN']}/{NAME}"
     return values
 
 
@@ -217,12 +215,10 @@ def swap_in(new: Path, dist: Path) -> None:
 
 def main() -> int:
     cfg = settings()
-    name = cfg["PLUGIN_NAME"]
-    if not NAME_RE.match(name) or len(name) > 64:
-        sys.exit(f"build: PLUGIN_NAME {name!r} must match {NAME_RE.pattern} (it becomes the plugin and the entry skill)")
+    name = NAME
     sources = sorted(p.parent.name for p in (SRC / "skills").glob("*/SKILL.md"))
-    if name in sources and name != ROUTER:
-        sys.exit(f"build: PLUGIN_NAME {name!r} collides with the skill src/skills/{name}")
+    if name in sources:
+        sys.exit(f"build: src/skills/{name} has the name of the entry skill, which is src/skills/{ROUTER}")
     if ROUTER not in sources:
         sys.exit(f"build: the router src/skills/{ROUTER}/SKILL.md is missing")
 
@@ -242,7 +238,7 @@ def main() -> int:
 
 def render(cfg: dict[str, str], dist: Path) -> dict:
     """Write the whole plugin into the new folder `dist`; stops the build on the first mistake."""
-    name = cfg["PLUGIN_NAME"]
+    name = NAME
     skills = dist / "skills"
     shutil.copytree(SRC / "skills", skills, ignore=IGNORED)
     (skills / ROUTER).rename(skills / name)

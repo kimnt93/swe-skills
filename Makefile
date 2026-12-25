@@ -1,27 +1,26 @@
 # Build the plugin and install it into agent harnesses.
 #
-#   make build                      render dist/$(PLUGIN_NAME)/ from src/ (default name: swe, see plugin.env)
-#   PLUGIN_NAME=acme make claude    build as "acme", install into Claude Code -> /acme, /acme:go-code
+#   make build                      render dist/swe/ from src/
 #   make claude | codex | omp | hermes | opencode | ...   build, validate, install (make harness lists all)
 #   make claude omp hermes          several at once
 #   make install                    build and install into every harness detected on this machine (ALL=1: all known)
 #   make harness | list             list every supported harness, detected ones marked
 #   make skills                     list the skills
 #   make claude REMOVE=1            remove it again (only what this tool installed)
-#   make cli                        link the command <name>-cli (default swe-cli) into BIN_DIR (~/.local/bin); REMOVE=1 unlinks
+#   make cli                        link the command swe-cli into BIN_DIR (~/.local/bin); REMOVE=1 unlinks
 #   make validate | docs | test | package | publish | status | clean
 #
-# Options: SCOPE=user|project  PROJECT_DIR=.  PREFIX=<name>  SKILLS="go-code py-code"  PLUGIN=auto|yes|no  DRY_RUN=1
-#          BIN_DIR=~/.local/bin (where install puts the commands <name>-build-slot and <name>-work)
+# Options: SCOPE=user|project  PROJECT_DIR=.  PREFIX=swe  SKILLS="go-code py-code"  PLUGIN=auto|yes|no  DRY_RUN=1
+#          BIN_DIR=~/.local/bin (where install puts the commands swe-build-slot and swe-work)
 -include plugin.local.env
 include plugin.env
-export PLUGIN_NAME PLUGIN_TITLE PLUGIN_OWNER PLUGIN_VERSION PLUGIN_HOMEPAGE PLUGIN_DESCRIPTION PLUGIN_DOMAIN
+export PLUGIN_TITLE PLUGIN_OWNER PLUGIN_VERSION PLUGIN_HOMEPAGE PLUGIN_DESCRIPTION PLUGIN_DOMAIN
 
 PY          ?= python3
-DIST        := dist/$(PLUGIN_NAME)
+DIST        := dist/swe
 SCOPE       ?= user
 PROJECT_DIR ?= .
-PREFIX      ?= $(PLUGIN_NAME)
+PREFIX      ?= swe
 PLUGIN      ?= auto
 SKILLS      ?=
 DIR         ?=
@@ -42,12 +41,12 @@ HARNESSES   := claude codex omp devin opencode hermes universal amp gemini-cli c
 .PHONY: help cli build validate docs test package publish install custom skills list harness harnesses agents status clean $(HARNESSES)
 
 help:
-	@sed -n '1,12p' Makefile | sed 's/^# \{0,1\}//'
+	@sed -n '1,11p' Makefile | sed 's/^# \{0,1\}//'
 
 build:
 	@$(PY) scripts/build.py
 
-CLI_LINK     = $(BIN_DIR)/$(PLUGIN_NAME)-cli
+CLI_LINK     = $(BIN_DIR)/swe-cli
 
 cli: $(if $(REMOVE),,build)
 	@case "$$(readlink "$(CLI_LINK)")" in */cli/bin/main) ;; *) \
@@ -57,7 +56,7 @@ ifdef REMOVE
 else
 	@mkdir -p "$(BIN_DIR)"
 	ln -sfn "$(CURDIR)/cli/bin/main" "$(CLI_LINK)"
-	@echo "run: $(PLUGIN_NAME)-cli playbooks"
+	@echo "run: swe-cli playbooks"
 endif
 
 validate: build
@@ -78,8 +77,8 @@ test:
 	bash cli/tests/selftest.sh
 
 package: validate
-	cd dist && rm -f $(PLUGIN_NAME)-$(PLUGIN_VERSION).zip && zip -qr $(PLUGIN_NAME)-$(PLUGIN_VERSION).zip $(PLUGIN_NAME)
-	@echo "dist/$(PLUGIN_NAME)-$(PLUGIN_VERSION).zip"
+	cd dist && rm -f swe-$(PLUGIN_VERSION).zip && zip -qr swe-$(PLUGIN_VERSION).zip swe
+	@echo "dist/swe-$(PLUGIN_VERSION).zip"
 
 $(HARNESSES): %: validate
 	$(INSTALL) $(ACTION) --agent $@ $(FLAGS)
@@ -104,5 +103,5 @@ publish: validate
 	bash scripts/publish.sh $(if $(PUSH),--push)
 
 clean:
-	@echo "note: installed harnesses read dist/$(PLUGIN_NAME); run make claude codex omp after a clean"
+	@echo "note: installed harnesses read dist/swe; run make claude codex omp after a clean"
 	rm -rf dist

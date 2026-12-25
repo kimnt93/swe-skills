@@ -39,7 +39,7 @@ class Stop(Exception):
 
 def plugin_name() -> str:
     built = "@PLUGIN@"  # the build writes the plugin's name here; in the source tree the placeholder is still there
-    return os.environ.get("PLUGIN_NAME", "swe") if built.startswith("@") else built
+    return "swe" if built.startswith("@") else built
 
 
 def config_value(key: str) -> str:
@@ -116,7 +116,7 @@ def say(value) -> None:
 
 def self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp:
-        saved = {k: os.environ.get(k) for k in ("MOBILE_RUNS_DIR", "SWE_CONFIG", "XDG_CONFIG_HOME", "PLUGIN_NAME")}
+        saved = {k: os.environ.get(k) for k in ("MOBILE_RUNS_DIR", "SWE_CONFIG", "XDG_CONFIG_HOME")}
         os.environ["MOBILE_RUNS_DIR"] = str(Path(tmp) / "runs")
         claim("android", "mobrun-aaaaaaaa-phone", {"avd": "mobrun-aaaaaaaa-phone"})
         try:

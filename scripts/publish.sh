@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# publish: release the built plugin into a publish repository, a git repo holding only dist/<name>/,
+# publish: release the built plugin into a publish repository, a git repo holding only dist/swe/,
 # so teammates install it with two commands and never need this source repo.
 #
-#   scripts/publish.sh            build, validate, sync, commit "release: <name> <version>", tag v<version>
+#   scripts/publish.sh            build, validate, sync, commit "release: swe <version>", tag v<version>
 #   scripts/publish.sh --push     also push main and the tag to the publish repo's origin
-#   PUBLISH_DIR=~/src/swe-plugin scripts/publish.sh     (default: ~/src/<name>-plugin)
+#   PUBLISH_DIR=<folder> scripts/publish.sh              (default: ~/src/swe-plugin)
 #
 # Refuses when the publish repo has uncommitted changes, or when v<version> already exists with
 # different content (bump PLUGIN_VERSION in plugin.env and add a CHANGELOG.md entry first).
@@ -13,7 +13,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 push=no
 [ "${1:-}" = "--push" ] && push=yes
-name="$(cd "$root" && python3 -c 'import sys; sys.path.insert(0, "scripts"); import build; print(build.settings()["PLUGIN_NAME"])')"
+name=swe
 python3 "$root/scripts/build.py" >/dev/null
 python3 "$root/dist/$name/scripts/validate_skills.py" >/dev/null || { echo "publish: the build does not validate"; exit 1; }
 version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$root/dist/$name/build.json")"

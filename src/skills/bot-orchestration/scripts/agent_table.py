@@ -61,7 +61,7 @@ class Fix(Stop):
 
 def plugin_name() -> str:
     built = "@PLUGIN@"  # the build writes the plugin's name here; in the source tree the placeholder is still there
-    return os.environ.get("PLUGIN_NAME", "swe") if built.startswith("@") else built
+    return "swe" if built.startswith("@") else built
 
 
 def config_dir() -> Path:

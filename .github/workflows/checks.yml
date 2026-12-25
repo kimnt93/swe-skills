@@ -28,10 +28,9 @@ jobs:
           persist-credentials: false
       - run: python3 -m pip install --quiet --break-system-packages pyyaml==6.0.3
       - run: make validate
-      - name: another name and domain
+      - name: another domain
         run: make validate
         env:
-          PLUGIN_NAME: acme
           PLUGIN_DOMAIN: acme.test
 
   suites:
