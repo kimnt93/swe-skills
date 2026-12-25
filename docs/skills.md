@@ -1,6 +1,6 @@
 # Skills
 
-57 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
+58 skills in 6 groups. Name one as `/swe:<skill>` in Claude Code, `$swe:<skill>` in Codex,
 `/skill:<skill>` in omp, `swe-<skill>` elsewhere; the entry point is `swe`.
 
 Written by `make docs` from each skill's `metadata.summary`: change it there, not here.
@@ -36,6 +36,7 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 | [design-handoff](../src/skills/design-handoff/SKILL.md) | The design PR: every state at 3 widths in CI, a check that fails gaps, notes for porting it |
 | [deslop](../src/skills/deslop/SKILL.md) | Clean a diff before review: debug output, dead code, noisy comments |
 | [developer](../src/skills/developer/SKILL.md) | Developer: one issue in one worktree, test first, the PR opened, kept green and up to date |
+| [disk-cleanup](../src/skills/disk-cleanup/SKILL.md) | Free disk space: old build output, unused Docker things and package caches |
 | [docs-sync](../src/skills/docs-sync/SKILL.md) | Docs: bring docs/, README, runbook or ADR in line with the code, every command and path tried |
 | [github](../src/skills/github/SKILL.md) | Branch, commit, PR, issue, review and merge the one way, with a check after each step |
 | [how](../src/skills/how/SKILL.md) | Explain how code works and why it is like this, with file:line and the history behind it |
