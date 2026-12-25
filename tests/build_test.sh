@@ -58,7 +58,12 @@ hits="$(grep -rIniE 'vietquant|viet-quant|\bvq\b|vq-|VQ_' --exclude-dir=.git --e
 [ -z "$hits" ] || { echo "$hits" | head -20; fail "org name or vq found"; }
 pass "no org name or vq in source, docs or build"
 
-# 1d. the skill reference is generated from the skills and must be current
+# 1d. the README.md of a skill is for people who look through the repository: no agent gets it
+[ -z "$(find dist/swe/skills -mindepth 2 -maxdepth 2 -name README.md)" ] || fail "a skill's README.md is for people: the build ships it to agents"
+[ -f dist/swe/skills/ui-design/assets/design-app/README.md ] || fail "the README.md of a template is part of it: the build leaves it out"
+pass "the README.md of a skill stays out of the build"
+
+# 1e. the skill reference is generated from the skills and must be current
 python3 scripts/gen_docs.py --check >/dev/null || fail "docs/skills.md is out of date: make docs"
 pass "docs: skills.md matches the skills"
 
