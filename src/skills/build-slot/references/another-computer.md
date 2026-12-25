@@ -22,7 +22,8 @@ terminal. An agent has no terminal: run the command, show the owner what it prin
 `--yes`.
 
 - **Which ways:** from each computer that sends builds (`--sends`: agents live there) to each other one that takes them
-  (`--takes`), and no more. Three that do both have six ways. No computer outside the list is contacted.
+  (`--takes`), and no more. Three that do both have six ways. A computer that sends is also let in to its own build users, so
+  that `@PLUGIN@-cli computers` can be run there; no build goes that way. No computer outside the list is contacted.
 - **As whom:** as a user of its own, `build-<name>`, that the command makes: no password, no `sudo`, nothing in its home folder.
   A user who is there already and may do more is refused.
 - **With which key:** each computer that sends makes one only for this, `~/.ssh/@PLUGIN@-builds`, and the private half never
