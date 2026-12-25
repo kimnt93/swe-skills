@@ -1355,8 +1355,6 @@ for name in names:
     pages = {p: p.read_text(encoding="utf-8") for p in sorted((skills / name).rglob("*.md"))}
     if lacks_fallback(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
         bad.append(f"{name}: shows the work command but SKILL.md does not say what to run where it is not found")
-    if re.search(r"<[a-z-]+ skill's folder>|\.\./[a-z-]+/scripts/", "\n".join(pages.values())):
-        bad.append(f"{name}: reaches a script by a path that breaks when the folders carry a prefix: use <name skill>/scripts/")
     for page, text in pages.items():
         for number, line in enumerate(text.splitlines(), 1):
             bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line, name)]
@@ -1377,12 +1375,19 @@ def bare_script(line, own):  # an agent stands in the project: a plain scripts/ 
 if not all(bare_script(x, {"a.py", "b.sh", "c"}) for x in ("python3 scripts/a.py x", "`../scripts/a.py`", "Run scripts/b.sh.", "copy `scripts/c/main.go`")) \
         or any(bare_script(x, {"a.py", "b.sh", "c"}) for x in ("python3 <this skill>/scripts/a.py", "tools/scripts/b.sh", "scripts/health.sh")):
     bad.append("the check of plain scripts/ paths does not work")
+def relative_script(line):  # from the project it leads nowhere, and the folder may carry a prefix
+    return bool(re.search(r"<[a-z0-9-]+ skill's folder>|\.\./[a-z0-9-]+/scripts/", line))
+if not all(relative_script(x) for x in ("python3 ../tdd/scripts/a.py", "`../../tdd/scripts/a.py`", "<tdd skill's folder>/a.py")) \
+        or any(relative_script(x) for x in ("python3 <tdd skill>/scripts/a.py", "[tdd](../tdd/SKILL.md)", "../scripts/a.py")):
+    bad.append("the check of relative paths into another skill does not work")
 for home in sorted(p.parent for p in skills.glob("*/SKILL.md")):
     pages = {p: p.read_text(encoding="utf-8") for p in sorted(home.rglob("*.md"))}
     for p, text in pages.items():
         bad += [f"{p.relative_to(skills)}: uses <{x} skill> but SKILL.md does not say which folder it is" for x in unexplained(pages[home / "SKILL.md"], text)]
     if lacks_folder(pages[home / "SKILL.md"], "\n".join(pages.values())):
         bad.append(f"{home.name}: uses a <name skill> folder but SKILL.md does not say what it is called where the folders carry a prefix")
+    bad += [f"{p.relative_to(skills)}:{n}: a script of another skill by a relative path: write <name skill>/scripts/"
+            for p, text in pages.items() for n, line in enumerate(text.splitlines(), 1) if relative_script(line)]
     own = {p.name for p in (home / "scripts").glob("*")}
     bad += [f"{p.relative_to(skills)}:{n}: a script of the skill by a plain path: write <this skill>/scripts/"
             for p, text in pages.items() if p != home / "README.md"  # for people, who stand in the skill's folder; never installed
