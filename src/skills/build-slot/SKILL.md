@@ -65,9 +65,12 @@ it, the command runs here, in the queue, and one line says why; `--only-there` e
 - **Worth the way:** a compile or a test run of more than a minute or 2 GB. Each call costs some seconds, the line may carry
   no more than 1 MB per second, and the first build there starts from nothing.
 - **Stays here:** a command that needs a secret, the git history, an absolute path, a database or another service of this
-  machine, or a fixed port such as 3000, which may belong to a service over there; and one with hundreds of MB to send.
+  machine, or a fixed port such as 3000, which may belong to a service over there; one that fetches from a private repository
+  with another tool than Cargo; and one with hundreds of MB to send.
 - **Copied:** every file that git tracks and every new one that it does not ignore, as they are now; the second time only
   what changed. **Never copied:** `.git`, ignored files, and files with a secret's name (`.env`, `*.pem`), also tracked ones.
+- **Private repositories in `Cargo.lock`:** nobody has a login there, so Cargo gets the locked revision from its cache here,
+  when the computer takes that repository too. If the last line says that `--there` is the cause, run the command here.
 - **Other checkouts beside this one** that the command reads (`../library`): name each, `--with ../library`. They go along by
   the same rules, when the computer takes their repositories too.
 - **Comes back** only what `-o <path>` names: a report or a log. Never bring back a program, `target`, `node_modules` or

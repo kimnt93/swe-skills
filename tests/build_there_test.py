@@ -81,18 +81,25 @@ machine = ("import os, pathlib, types; read = pathlib.Path.read_text; "  # how b
 if "uname" in host:
     machine += f"os.uname = lambda: types.SimpleNamespace(nodename=\\"{host['uname']}\\"); "
 command = " ".join(words[1:]).replace("-c 'import ", f"-c '{machine}import ", 1)
+cut = host.get("cut", 0) if ".cargo/" in command else 0  # the line breaks after so many bytes
 child = subprocess.Popen([host.get("shell", "bash"), "-c", command], cwd=host["home"], env=env, start_new_session=True,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-def pump(source, target):
+def pump(source, target, cut=0):
+    passed = 0
     try:
         while data := os.read(source, 65536):
+            if cut and passed + len(data) > cut:
+                os.write(target, data[:cut - passed])
+                child.kill()
+                os._exit(255)
+            passed += len(data)
             while data:
                 data = data[os.write(target, data):]
     except OSError:
         pass
 
-threading.Thread(target=lambda: (pump(0, child.stdin.fileno()), child.stdin.close()), daemon=True).start()
+threading.Thread(target=lambda: (pump(0, child.stdin.fileno(), cut), child.stdin.close()), daemon=True).start()
 out = [threading.Thread(target=pump, args=(source.fileno(), target)) for source, target in ((child.stdout, 1), (child.stderr, 2))]
 for thread in out:
     thread.start()
@@ -430,6 +437,193 @@ class ThereTest(unittest.TestCase):
         self.write(".gitignore", "*.bin\n")
         self.assertEqual(self.there("true", MOST=1000).returncode, 0)
 
+    # --- what cargo needs from private repositories -------------------------------------------------
+
+    def private(self, *owners: str) -> dict[str, list[str]]:
+        """Repositories that this computer has in its cargo cache and nobody can read elsewhere: at their address nobody answers.
+        Returns the revisions of each. Over there cargo has a home of its own, so that nothing of ours is touched."""
+        self.far_cargo = f"{self.a['folder']}/test-{self.mark}/cargo"
+        env = {**self.a.get("env", {}), "CARGO_HOME": f"~/{self.far_cargo}", "CARGO_NET_RETRY": "0", "RUSTC_WRAPPER": ""}
+        self.a, self.b = ({**entry, "env": env} for entry in (self.a, self.b))
+        self.know(self.a, self.b)
+        self.env["CARGO_HOME"] = str(self.tmp / "cargo")
+        found = {}
+        for owner in owners:
+            root = self.tmp / f"{owner}-library"
+            (root / "src").mkdir(parents=True)
+            self.git("init", "-qb", "main", root=root)
+            (root / "Cargo.toml").write_text('[package]\nname = "library"\nversion = "0.1.0"\nedition = "2021"\n')
+            for number in (41, 42, 43):
+                (root / "src/lib.rs").write_text(f"pub fn answer() -> u32 {{ {number} }} // of {owner}\n")
+                self.git("add", "-A", root=root)
+                self.git("commit", "-qm", f"answer {number}", root=root)
+            found[owner] = self.said("rev-list", "--reverse", "main", root=root).split()
+        return found
+
+    def said(self, *words: str, root: Path) -> str:
+        return subprocess.run(["git", "-C", str(root), *words], env=self.env, check=True, capture_output=True, text=True).stdout
+
+    def in_cache(self, owner: str, number: str) -> Path:
+        """What cargo keeps of such a repository here: all of it, and the address with a token."""
+        folder = self.tmp / "cargo/git/db" / f"library-{number}"
+        self.git("clone", "-q", "--bare", str(self.tmp / f"{owner}-library"), str(folder), root=self.tmp)
+        self.git("config", "remote.origin.url", f"https://me:dummy-token@localhost:1/{owner}/library.git", root=folder)
+        (folder / "FETCH_HEAD").write_text(f"{'0' * 40}\t\thttps://me:dummy-token@localhost:1/{owner}/library.git\n")
+        return folder
+
+    def lock(self, *sources: tuple[str, str], name: str = "Cargo.lock") -> None:
+        self.write(name, "version = 4\n" + "".join(
+            f'\n[[package]]\nname = "library"\nversion = "0.1.0"\nsource = "git+https://localhost:1/{owner}/library.git?branch=main#{revision}"\n'
+            for owner, revision in sources))
+
+    def objects(self, folder: str) -> list[str]:
+        """All that a repository over there has."""
+        return self.far(f"git --git-dir={self.far_cargo}/git/db/{folder} cat-file --batch-all-objects --batch-check='%(objectname)'").split()
+
+    def test_cargo_builds_there_with_a_private_repository(self) -> None:
+        """The real cargo, where nobody has a login: it fails, and with the revision from the cache here it builds."""
+        rustc = shutil.which("rustc")
+        if not rustc and not os.environ.get("CI"):
+            self.skipTest("no cargo here")
+        tools = Path(subprocess.run([rustc, "--print", "sysroot"], check=True, capture_output=True, text=True).stdout.strip(), "bin")
+        if not REAL:  # what stands in PATH may be rustup, which looks into the home folder
+            self.a, self.b = ({**entry, "path": [str(tools)]} for entry in (self.a, self.b))
+        _, one, two = self.private("some-org")["some-org"]
+        home = self.tmp / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text(f'[url "file://{self.tmp}/some-org-library"]\n\tinsteadOf = https://localhost:1/Some-Org/library.git\n')
+        login = {**self.env, "PATH": f"{tools}:{self.env['PATH']}", "HOME": str(home), "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
+                 "RUSTC_WRAPPER": ""}
+
+        def fetch(revision: str) -> None:
+            """As somebody who may read the repository: the lock file gets the revision, and the cache too."""
+            self.write("Cargo.toml", '[package]\nname = "project"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
+                                     f'library = {{ git = "https://localhost:1/Some-Org/library.git", rev = "{revision}" }}\n')
+            subprocess.run(["cargo", "fetch"], cwd=self.root, env=login, check=True, capture_output=True)
+
+        self.write("src/main.rs", 'fn main() { println!("{}", library::answer()); }\n')
+        fetch(one)
+        aside = self.tmp / "aside"
+        (self.tmp / "cargo").rename(aside)
+        build = ("--only-there", "--on", self.a["name"], "cargo", "run", "--locked", "--quiet")
+        run = self.there(*build)
+        self.assertEqual((run.returncode, run.stdout), (101, ""), run.stderr)
+        self.assertRegex(run.stderr, rf"\n\S+: cargo on {self.a['name']} lacks some-org/library at {one[:8]} \(the cargo cache here does not "
+                                     r"have it either\), and has no login to load it\. So --there is the cause: run the command here, without it\n$")
+        aside.rename(self.tmp / "cargo")
+        for revision, answer, there in ((one, "42\n", "what the cargo that failed left"), (two, "43\n", "the other revision"), (two, "43\n", "")):
+            fetch(revision)
+            if not there:
+                self.far(f"rm -r {self.far_cargo}/git")
+            run = self.there(*build)
+            self.assertEqual((run.returncode, run.stdout), (0, answer), run.stderr)
+            self.assertSays(run, rf"sent to {self.a['name']} for cargo, which has no login there: some-org/library at {revision[:8]}\n")
+            run = self.there(*build)
+            self.assertEqual((run.returncode, run.stdout), (0, answer), run.stderr)
+            self.assertNotIn("for cargo", run.stderr, "it went a second time")
+        db = f"{self.far_cargo}/git/db/library-*"
+        self.assertNotRegex(self.far(f"git --git-dir=$(echo {db}) fsck 2>&1; echo $?"), "missing|broken|error|[1-9]$")
+
+    def test_only_the_locked_revision_of_a_repository_goes(self) -> None:
+        """Not what was before it, no other branch, no address, no settings; and only what the lock files that travel name."""
+        ours, others = self.private("some-org", "other-org").values()
+        cache, kept_back = self.in_cache("some-org", "0123456789abcdef"), self.in_cache("other-org", "aaaaaaaaaaaaaaaa")
+        self.write(".gitignore", "old/\n")
+        self.lock(("some-org", ours[0]), name="old/Cargo.lock")
+        self.lock(("Some-Org", ours[1]), ("other-org", others[1]))
+        self.lock(("some-org", ours[1]), name="tools/Cargo.lock")
+        subprocess.run(["chmod", "-R", "a-w", str(cache)], check=True)  # it is only read
+        run = self.there("true")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertSays(run, rf"sent to {self.a['name']} for cargo, which has no login there: some-org/library at {ours[1][:8]}\n")
+        self.assertNotIn("other-org", run.stderr)
+        self.assertEqual(self.far(f"ls {self.far_cargo}/git/db"), cache.name)
+        wanted = self.said("rev-list", "--objects", "--no-walk", ours[1], root=cache)
+        self.assertEqual(sorted(self.objects(cache.name)), sorted(line.split()[0] for line in wanted.splitlines()))
+        self.assertEqual(self.far(f"cd {self.a['folder']} && grep -rl dummy-token test-{self.mark} work/*-{self.mark}-*"), "")
+        self.assertEqual(self.far(f"cat {self.far_cargo}/git/db/{cache.name}/config; ls -d {self.a['folder']}/work/*-{self.mark}-*.cargo"),
+                         "[core]\n\tbare = true\n\trepositoryformatversion = 0")
+        self.assertNotIn("the cause", self.there("sh", "-c", "exit 101").stderr, "no cargo looked for it")
+        tried = f"mkdir -p $CARGO_HOME/git/db/{kept_back.name}/objects; exit"  # what a cargo leaves that got nothing
+        for code, sure in ((101, "So"), (2, "If the command needs it,")):  # make hides the code of cargo
+            self.assertRegex(self.there("sh", "-c", f"{tried} {code}").stderr,
+                             rf"lacks other-org/library at {others[1][:8]} \(its entry in the list does not take this repository\), and has no "
+                             rf"login to load it\. {sure} --there is the cause: run the command here, without it\n$")
+        self.assertNotIn("the cause", self.there("true").stderr, "it did not fail")
+        self.assertNotIn("the cause", self.there("sh", "-c", "kill -9 $$").stderr)
+
+    def test_a_revision_that_is_too_large_or_not_whole_stays_here(self) -> None:
+        _, one, two = self.private("some-org")["some-org"]
+        cache = self.in_cache("some-org", "0123456789abcdef")
+        tried = ("--on", self.a["name"], "sh", "-c", f"mkdir -p $CARGO_HOME/git/db/{cache.name}/objects; exit 101")
+        self.lock(("some-org", two))
+        run = self.there(*tried, MOST=300)
+        self.assertRegex(run.stderr, rf"lacks some-org/library at {two[:8]} \(0 MB go only with --big\), .* So --there is the cause: .*\n$")
+        self.assertSays(self.there("--big", *tried, MOST=300), "sent to .* for cargo")
+        for file in [*cache.glob("objects/pack/*")]:
+            file.chmod(0o600)
+        packs = [(file, file.read_bytes()) for file in cache.glob("objects/pack/*.pack")]
+        for file, _ in packs:
+            file.unlink()
+        for file, content in packs:
+            subprocess.run(["git", "-C", str(cache), "unpack-objects", "-q"], input=content, env=self.env, check=True)
+        blob = self.said("rev-parse", f"{one}:src/lib.rs", root=cache).strip()
+        (cache / "objects" / blob[:2] / blob[2:]).unlink()
+        self.lock(("some-org", one))
+        self.assertSays(self.there(*tried), rf"at {one[:8]} \(git here cannot pack it\)")
+
+    def test_jobs_at_once_and_a_broken_line_leave_the_cache_whole(self) -> None:
+        """They wait for the lock that cargo itself takes."""
+        revisions = self.private("some-org")["some-org"]
+        cache = self.in_cache("some-org", "0123456789abcdef")
+        there = f"{self.far_cargo}/git/db/{cache.name}"
+        self.lock(("some-org", revisions[1]))
+        holder = subprocess.Popen([shutil.which("ssh", path=self.env["PATH"]), "-T", "-oBatchMode=yes", self.a["ssh"],
+                                   f"mkdir -p {self.far_cargo} && flock {self.far_cargo}/.package-cache sh -c 'echo up; cat'"],
+                                  env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.procs.append(holder)
+        self.assertEqual(holder.stdout.readline(), b"up\n")
+        two = self.worktree("two")
+        (two / "Cargo.lock").write_text((self.root / "Cargo.lock").read_text())
+        waits = "waits until another cargo over there has loaded what it needs"
+        for end in (lambda proc: proc.terminate(), lambda proc: os.kill(self.lines(proc)[0], signal.SIGKILL)):
+            proc = self.start("--only-there", "--on", self.a["name"], "touch", "ran")
+            wait_until(lambda: waits in proc.log.read_text(), what="the wait")
+            end(proc)
+            self.assertIn(proc.wait(WAIT), (143, 69), proc.log.read_text())
+        self.assertEqual(self.far(f"ls -d {there} {self.tree()}/ran 2>/dev/null"), "")
+        jobs = [self.start("--only-there", "--wait", "30", "--on", self.a["name"], "true", root=root) for root in (self.root, two)]
+        wait_until(lambda: all(waits in job.log.read_text() for job in jobs), what="both to wait")
+        self.assertEqual(self.far(f"ls -d {there} 2>/dev/null"), "")
+        holder.communicate(b"")
+        for job in jobs:
+            self.assertEqual(job.wait(WAIT), 0, job.log.read_text())
+        self.assertEqual(len(self.objects(cache.name)), 5)
+        self.assertNotRegex(self.far(f"git --git-dir={there} fsck 2>&1; ls {there}/objects/pack | grep tmp"), "missing|broken|error|tmp")
+
+    def test_a_line_that_breaks_on_the_way_to_cargo_leaves_nothing_there(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in breaks the line at a certain byte")
+        self.private("some-org")
+        large = self.tmp / "some-org-library"
+        (large / "large.txt").write_text("\n".join(hashlib.sha256(str(index).encode()).hexdigest() for index in range(8000)))
+        self.git("add", "-A", root=large)
+        self.git("commit", "-qm", "large", root=large)
+        cache = self.in_cache("some-org", "0123456789abcdef")
+        self.lock(("some-org", self.said("rev-parse", "main", root=large).strip()))
+        for cut in (300, 100000, 280000):  # the names, the pack, and almost all of it
+            with self.subTest(cut=cut):
+                self.hosts["host-a"]["cut"] = cut
+                self.know(self.a)
+                run = self.there("sh", "-c", f"ls -A $CARGO_HOME; mkdir -p $CARGO_HOME/git/db/{cache.name}; exit 101")
+                self.assertEqual((run.returncode, run.stdout), (101, "" if cut == 300 else "git\n"), run.stderr)
+                self.assertRegex(run.stderr, r"\(the copy failed: .*\), .* So --there is the cause: .*\n$")
+                self.assertEqual(self.far(f"cd {self.far_cargo} && find . -type f"), "")
+        del self.hosts["host-a"]["cut"]
+        self.know(self.a)
+        self.assertSays(self.there("true"), "sent to a for cargo")
+        self.assertEqual(len(self.objects(cache.name)), 6)
+
     # --- how it runs --------------------------------------------------------------------------------
 
     def test_it_runs_in_the_same_folder_with_the_same_arguments(self) -> None:
@@ -623,8 +817,6 @@ class ThereTest(unittest.TestCase):
         self.assertEqual(run.returncode, 137, run.stderr)
         self.assertEqual(self.alive(nap), 0)
 
-    # --- which computer -----------------------------------------------------------------------------
-
     def test_the_memory_of_a_job_is_what_it_needs_itself(self) -> None:
         """Not the files that the kernel keeps for it as long as there is room: with them every long build shows its limit."""
         if not REAL and not HAS_SYSTEMD:
@@ -644,6 +836,8 @@ class ThereTest(unittest.TestCase):
             self.assertSays(run, rf"exit code 0, \d+ s of processor and at most [67]\d MB {text}of memory\n")
             note = self.far(f"cat {self.tree()}.start")
             self.assertGreater(int(re.search(r"memory.peak (\d+)", note)[1]), 150 << 20, "the kernel kept no files, so this shows nothing")
+
+    # --- which computer -----------------------------------------------------------------------------
 
     def test_a_computer_that_is_off_is_passed_by(self) -> None:
         off = {**self.a, "name": "gone", "ssh": NOBODY}
