@@ -519,7 +519,9 @@ class InstallMdTest(Case):
                     "codex": (".codex/config.toml", '# my notes\nmodel_reasoning_effort = "low"\n'),
                     "omp": (".omp/agent/notes.md", "mine\n"),
                     "opencode": (".config/opencode/opencode.json", '{"theme": "system"}\n')}[name]
-        for file, text in (settings, (".bashrc", "export EDITOR=vi\n")):
+        computers = {".config/swe/config.json": '{"agent_table": "", "computers": "computers.json"}\n',
+                     ".config/swe/computers.json": '{"computers": []}\n'}
+        for file, text in (settings, (".bashrc", "export EDITOR=vi\n"), *computers.items()):
             (self.home / file).parent.mkdir(parents=True, exist_ok=True)
             (self.home / file).write_text(text)
         source = self.home / ".local/share/swe-skills"
@@ -536,6 +538,7 @@ class InstallMdTest(Case):
         [update] = self.blocks("Update")
         out = self.follow(update, name)
         self.assertRegex(out, rf"swe is up to date: \w+ -> {new}")
+        self.assertEqual({file: (self.home / file).read_text() for file in computers}, computers, "an update changed the list")
         loaded = {"claude": source / "dist/swe/skills", "opencode": skills}.get(name, self.home / str(plugin) / "plugins")
         read = [p.read_text() for p in loaded.rglob("SKILL.md") if p.parent.name in ("tdd", "swe-tdd") and p.parent != own]
         self.assertTrue(all("News." in text for text in read) if plugin else not read, "the update is not there")

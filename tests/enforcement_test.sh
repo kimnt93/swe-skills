@@ -360,26 +360,31 @@ mobile_text = " ".join(" ".join(x.read_text(encoding="utf-8").split()) for name 
 for needle in (f"agent-device@{pin}", "AGENT_DEVICE_NO_UPDATE_NOTIFIER=1", "`--serial` or `--udid`"):
     if needle not in mobile_text:
         bad.append(f"mobile skills: missing {needle!r}")
-# the Mac's alias is private: whatever alias this machine is set to (environment or config.json) is in no tracked text,
-# and the only host a file may set is a placeholder
+# the Mac's alias is private, and so are the computers that take builds: whatever this machine is set to (environment or
+# config.json) is in no tracked text, and the only host a file may set is a placeholder
 import json as _json
 fake_hosts = {"mac-alias", "fake-mac"}
 my_hosts = {os.environ.get("MOBILE_MAC_HOST", "").strip()}
 for conf in [os.environ.get("SWE_CONFIG", "")] + [str(x) for x in Path.home().glob(".config/*/config.json")]:
     try:
-        my_hosts.add(str(_json.loads(Path(conf).read_text(encoding="utf-8")).get("mobile_mac_host", "")).strip())
-    except (OSError, ValueError, AttributeError):
+        settings = _json.loads(Path(conf).read_text(encoding="utf-8"))
+        my_hosts.add(str(settings.get("mobile_mac_host", "")).strip())
+        listed = _json.loads((Path(conf).parent / Path(settings["computers"]).expanduser()).read_text(encoding="utf-8"))
+        my_hosts |= {str(entry.get(key, "")) for entry in listed["computers"] for key in ("ssh", "admin", "host")
+                     if re.search(r"[-.@\d]", str(entry.get(key, "")))}  # a host with a plain word for its name is no secret
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
         pass
 my_hosts -= fake_hosts | {""}
-scanned = [x for name in ("mobile-build", "mobile-testing", "mobile-code") for x in (root / "src/skills" / name).rglob("*")]
-scanned += [x for x in list((root / "docs").rglob("*.md")) + [root / "cli/README.md", root / "CHANGELOG.md", root / "tests/enforcement_test.sh"]]
+scanned = [x for name in ("mobile-build", "mobile-testing", "mobile-code", "build-slot") for x in (root / "src/skills" / name).rglob("*")]
+scanned += [x for x in list((root / "docs").rglob("*.md")) + [root / "cli/README.md", root / "CHANGELOG.md", root / "tests/enforcement_test.sh",
+                                                             root / "tests/build_there_test.py"]]
 for doc in sorted(set(scanned)):
     if not doc.is_file() or doc.suffix not in (".py", ".md", ".json", ".sh"):
         continue
     text = doc.read_text(encoding="utf-8")
     for alias in sorted(my_hosts):
         if len(alias) > 2 and alias in text:
-            bad.append(f"{doc.relative_to(root)}: holds the Mac's alias from this machine's setting: it stays outside every repository")
+            bad.append(f"{doc.relative_to(root)}: names a computer from this machine's settings: it stays outside every repository")
     for found in re.finditer(r"MOBILE_MAC_HOST[\"']?[=:] ?[\"']?([A-Za-z0-9._-]+)", text):
         if found.group(1) not in fake_hosts:
             bad.append(f"{doc.relative_to(root)}: sets MOBILE_MAC_HOST to {found.group(1)!r}: only a placeholder belongs in a file")
