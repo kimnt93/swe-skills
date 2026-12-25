@@ -23,7 +23,8 @@ and orchestrate, and Orca runs their agents in the harnesses, started with the `
    `plugin.local.env`, never in a tracked file. `tests/build_test.sh` fails on an org name.
 3. **Skills stay flat:** `src/skills/<name>/SKILL.md`, `name` equal to the directory, matching
    `^[a-z0-9]+(-[a-z0-9]+)*$`. A short `SKILL.md` router, one topic per `references/*.md` (each
-   linked from `SKILL.md`), tested files in `assets/` and `scripts/`. The router lives in
+   linked from `SKILL.md`), tested files in `assets/` and `scripts/`, and a short `README.md` for people, in the form that
+   `scripts/check_readmes.py` shows. The router lives in
    `src/skills/router/` and is renamed to the plugin's name at build.
 4. **Every skill has `metadata.group`:** `start`, `process`, `language`, `data`, `platform` or
    `observability`. The router index and the plugin README group by it.
@@ -38,6 +39,7 @@ and orchestrate, and Orca runs their agents in the harnesses, started with the `
    `tests/enforcement_test.sh`), a Go test, or a case in `tests/`.
 8. **A repeated mistake becomes a check** in the validator or a test, not a sentence in this file.
 9. **Say each thing once.** What a skill does stands in the skill; the README and `docs/` link to it and do not retell it.
+   The one exception is a skill's own `README.md`, which says in at most 15 lines what the skill is for.
 10. **A placeholder is replaced everywhere**, prose included. To talk *about* a placeholder in a
     skill, describe it ("the plugin-name placeholder from AGENTS.md"); don't write it.
 
