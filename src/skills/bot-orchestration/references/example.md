@@ -8,7 +8,7 @@ developer bot starts. Project, numbers and names are made up.
 | 1 | CEO bot → developer bot | delegates issue #52, ends its turn | [delegate](../assets/example/delegate.md) |
 | 2 | developer bot → agent A | rates it `medium`, creates the worktree, briefs an agent on the `medium` row of the agent table; ends its turn | [agent brief](../assets/example/agent-brief.md) |
 | 3 | agent A → developer bot | reports once | [agent report](../assets/example/agent-report.md) |
-| 4 | developer bot | reruns the evidence command, reads the diff, checks the PR | |
+| 4 | developer bot | sees the PR's checks green on that head, runs the evidence command for the rest, reads the diff | |
 | 5 | developer bot → CEO bot | status, ends its turn | [bot report](../assets/example/bot-report.md) |
 | 6 | CEO bot | continues its playbook: hands the PR to the reviewer bot (`build`, the default), or checks the mechanical merge conditions and merges (`quick`) | |
 

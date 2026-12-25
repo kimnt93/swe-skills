@@ -15,9 +15,9 @@ The order list only. The API format is `ORD-01` (#51), already merged.
 Only how times are displayed on one page; no API, data or dependency changes.
 
 ## Verification
-- **Unit tests:** `web/src/pages/Orders.test.tsx`, in `cd web && npm run check`: 42 tests passed
+- **Unit tests:** `cd web && npm test -- Orders`: the format in a fixed zone, 5 passed
 - **Functional tests:** `cd web && npm run test:e2e -- orders`: the order list in a local browser against a fake API
   shows local time and zone name, 1 passed
-- `cd web && npm run check`: 42 tests passed
+- `cd web && npm run check`: CI runs it on this pull request
 
 Created: Developer (example)

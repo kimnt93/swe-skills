@@ -162,8 +162,9 @@ is the developer's. A requested test run is [playbook-test](../playbook-test/SKI
 1. Runs the gate (`python3 <github skill>/scripts/issue_gate.py issue <n> --repo <owner>/<repo>`),
    [rates the issue and reads that row of the agent table](references/routing.md), and **briefs one agent** in the
    issue's worktree. Independent issues run in parallel, each with its own agent. Then it **ends its turn**.
-2. When the agent reports, **verifies**: runs the evidence command itself, reads the diff against the owned files, and sees
-   the PR open and its checks green. A claim is not proof.
+2. When the agent reports, **verifies**: sees the PR open and its checks green on the reported head, runs the evidence
+   command itself unless [CI ran it there](../build-slot/SKILL.md#steps), and reads the diff against the owned files. A claim
+   is not proof.
 3. Sends the bot that delegated the job one **status** with the result and its evidence, and ends its turn. Feedback comes
    back the same way, and goes to the same agent or a new one.
 4. Releases every agent that has settled ([how](references/commands.md#after-the-job)); its worktree goes when the

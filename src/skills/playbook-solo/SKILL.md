@@ -86,7 +86,8 @@ All of this holds for **one head SHA**, the PR's. Any new commit or rebase start
 2. **Not a money path:** no `risk:money-path` label on the PR or a linked issue, and the diff touches no orders, fills,
    positions, balances, risk limits or P&L, nor a high-risk path the project's business rules add
    ([step 5](#5-a-money-path-or-a-blocked-issue)).
-3. **`Done when`:** exits 0 on the committed head, with a clean tree.
+3. **`Done when`:** exits 0 on the committed head: in its CI, or here with a clean tree for
+   [what CI does not run](../build-slot/SKILL.md#steps).
 4. **Security:** the [security-review](../security-review/SKILL.md) skill on the diff: run the installed scan, resolve
    every item, list every path data leaves by, work the topics the diff touches and prove each suspicion. It must end
    with **no proven finding** and **no outbound data the accepted issue does not ask for** (read that only from

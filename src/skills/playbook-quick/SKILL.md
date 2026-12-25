@@ -65,7 +65,8 @@ on are **merged**. Then end your turn.
 ## 3. What the developer does
 
 One issue, one worktree, one PR, with the [developer](../developer/SKILL.md) skill. Run the issue's `Done when` on the
-committed head **before opening the PR**: nobody runs it again. Two things differ from a reviewed pipeline:
+committed head **before opening the PR**, except what [its CI runs](../build-slot/SKILL.md#steps): that is green before you
+report. Nobody runs either again. Two things differ from a reviewed pipeline:
 
 - **The worktree stays** until `MERGED` or `STOPPED`: a red check or a rebase needs it.
 - **The report gives the full head SHA**, because you merge exactly that one: `PR READY` or `PR BLOCKED`, with the issue,

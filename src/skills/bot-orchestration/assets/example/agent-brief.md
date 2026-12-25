@@ -7,7 +7,7 @@ Commit under the author name, and end every text with 'Created:' and that name
 Worktree: ord-02/local-order-times
 Scope: web/src/pages/Orders* and CHANGELOG.md; nothing else
 Acceptance: the list shows local time and zone name, also for a zone without an abbreviation
-Evidence command: cd web && npm run check
+Evidence command: (cd web && npm test -- Orders) && gh pr checks ord-02/local-order-times --watch
 Deliver: open the PR
 Stop when: a fix needs another file, or the API does not return UTC
 Report to: only the bot that started you, once, with worker_done

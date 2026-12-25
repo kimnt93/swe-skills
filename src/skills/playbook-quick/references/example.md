@@ -8,7 +8,7 @@ and `Developer (example)` are bots. The project, files, numbers and names are ma
 |---|---|---|---|
 | 1 | CTO/CEO | creates the parent and two issues; the contract is in both | [parent](../assets/example/parent.md), [API issue](../assets/example/issue-api.md), [web issue](../assets/example/issue-web.md) |
 | 2 | CTO/CEO | runs the gate on both: allowed, opened by an account with write access; sends wave 1 (API); ends the turn | [brief](../assets/example/developer-brief.md) (the web one; the API one is alike) |
-| 3 | Developer | builds, runs the `Done when` on the committed head, opens the PR, waits for the required checks, sends it back with the full head SHA | [PR body](../assets/example/pr.md), [return report](../assets/example/return-report.md) |
+| 3 | Developer | builds, runs what CI does not run of the `Done when` on the committed head, opens the PR, waits for its checks, sends it back with the full head SHA | [PR body](../assets/example/pr.md), [return report](../assets/example/return-report.md) |
 | 4 | CTO/CEO | without reading the diff: `@PLUGIN@-work merge 54 --unreviewed --head 4f2c9a1d8b7e6c5a4f3e2d1c0b9a8f7e6d5c4b3a`, the head from the report; every gate says `ok`, and it merges and **confirms** | [merge comment](../assets/example/merge.md) |
 | 6 | CTO/CEO, Developer | says `MERGED`; the developer checks and removes its worktree; the CTO confirms it is gone | [message](../assets/example/cleanup-merged.md), [report](../assets/example/cleanup-report.md) |
 
