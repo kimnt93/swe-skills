@@ -49,6 +49,7 @@ spec.loader.exec_module(tool)
 other = json.loads(sys.argv[2])
 now, ahead = time.time, other.pop("CLOCK", 0)
 time.time = lambda: now() + ahead
+tool.in_memory = lambda folder: ""  # these folders may lie in memory: build_slot_test.py has a test for that line
 for name, value in other.items():
     assert hasattr(tool, name), name
     setattr(tool, name, value)
@@ -74,10 +75,12 @@ if not host:
     sys.exit(f"ssh: connect to host {words[0]} port 22: Connection timed out" * (words[0] != "") or 255)
 time.sleep(host.get("delay", 0))
 env = {"HOME": host["home"], "PATH": "/usr/local/bin:/usr/bin:/bin", "USER": "builder", "LANG": "C.UTF-8", "SSH_CONNECTION": "x"}
-command = " ".join(words[1:])
+machine = ("import os, pathlib, types; read = pathlib.Path.read_text; "  # how busy the real one is changes no test
+           "pathlib.Path.read_text = lambda path, *a, **k: "
+           f"\\"avg60={host.get('pressure', 0)}\\" if str(path).startswith(\\"/proc/pressure/\\") else read(path, *a, **k); ")
 if "uname" in host:
-    name = f"import os, types; os.uname = lambda: types.SimpleNamespace(nodename=\\"{host['uname']}\\"); "
-    command = command.replace("-c 'import ", f"-c '{name}import ", 1)
+    machine += f"os.uname = lambda: types.SimpleNamespace(nodename=\\"{host['uname']}\\"); "
+command = " ".join(words[1:]).replace("-c 'import ", f"-c '{machine}import ", 1)
 child = subprocess.Popen([host.get("shell", "bash"), "-c", command], cwd=host["home"], env=env, start_new_session=True,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -786,7 +789,8 @@ class ThereTest(unittest.TestCase):
         plain = [sys.executable, str(self.script)]
 
         def own(*words: str, **env: str) -> subprocess.CompletedProcess:
-            return subprocess.run([*plain, *words], env={**self.env, **config, **env}, capture_output=True, text=True, timeout=WAIT)
+            return subprocess.run([*plain, *words], env={**self.env, **config, **env}, cwd="/", capture_output=True, text=True,
+                                  timeout=WAIT)
 
         self.know(entry)
         run = own(*plain, *plain, "echo", "in one place", SWE_BUILD_SLOT_TIMEOUT="5")
@@ -877,6 +881,14 @@ class ThereTest(unittest.TestCase):
             run = self.there("--only-there", "true")
             self.assertEqual(run.returncode, 75, run.stderr)
             self.assertSays(run, rf"{self.a['name']}: {why}\n")
+
+    def test_one_whose_work_waits_for_memory_gets_no_job(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in says how busy a computer is")
+        self.hosts["host-a"]["pressure"] = 35
+        self.know(self.a, self.b)
+        run = self.there("true")
+        self.assertSays(run, "a: its work waited for memory 35% of the last minute\n", "runs on b, ")
 
     def test_one_whose_clock_is_off_gets_no_job(self) -> None:
         run = self.there("--only-there", "true", CLOCK=20)
