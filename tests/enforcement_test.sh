@@ -1187,7 +1187,9 @@ if tuple(template) != T.ROWS or any([x[1:] for x in lines] != [["<harness>", "<m
 SLOT = "`@PLUGIN@-build-slot"
 BUILDS = [f"every build or test run of more than a minute with {SLOT} --there <command>`",
           f"shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with {SLOT} <command>`, "
-          f"heavy tests with {SLOT} --no-slot <command>`"]
+          f"heavy tests with {SLOT} --no-slot <command>`",
+          "run that may take a lot of memory gets a limit of its own: `--memory 3G` before the command in any of these calls, no `systemd-run`",
+          "the project has a `logic.json`: `logic_gate.py run --full --there` takes the full logic check there by itself, and needs no git history there"]
 says = {"bot-orchestration/references/routing.md": ["| changes files (every brief that does not say `Deliver: report only`), in a table that has the row `coding` | `coding`, whatever the rating |",
                                                     "**A row of the team's own**", "**Always rated `hard`, whatever the label says:**"],
         "bot-orchestration/assets/agent-table.template.md": ["The tools read only the rows", "the row `coding`"],
@@ -1204,6 +1206,8 @@ for doc in sorted(skills.rglob("*.md")):
     text = doc.read_text(encoding="utf-8")
     for line in text.replace("\\\n", " ").splitlines():
         delegated += bool(re.search(r"@PLUGIN@-work delegate --brief", line))
+        if line.startswith("Builds and tests: "):  # one brief of several on a page
+            bad += [f"{doc.relative_to(skills)}: a brief does not say {x!r}" for x in BUILDS if x not in line]
         if "worker-start" in line and "--agent " in line:
             starts += 1
             if not re.search(r"--agent <harness> --model <model> --effort <effort>(\s|`|$)", line):

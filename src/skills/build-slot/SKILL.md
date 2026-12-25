@@ -51,6 +51,9 @@ found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-b
    `@PLUGIN@-build-slot --there <command>`: another computer runs it when it has a place, else this one does, in its queue.
    What is shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with
    `@PLUGIN@-build-slot <command>`, heavy tests with `@PLUGIN@-build-slot --no-slot <command>`.
+   A run that may take a lot of memory gets a limit of its own: `--memory 3G` before the command in any of these calls, no
+   `systemd-run`. If the project has a `logic.json`: `logic_gate.py run --full --there` takes the full logic check there by
+   itself, and needs no git history there.
    ```
 
 ## Run in the background, check, cancel
