@@ -853,6 +853,26 @@ class SliceTest(BuildSlotTest):
         finally:
             os.kill(daemon, signal.SIGKILL)
 
+    def test_the_status_counts_what_the_jobs_need_themselves(self) -> None:
+        """Not the files that the kernel keeps for them as long as there is room."""
+        folder = tempfile.TemporaryDirectory(dir="/var/tmp")  # on a disk: a file in /tmp may be memory itself
+        self.addCleanup(folder.cleanup)
+        large, group, release = Path(folder.name, "large.bin"), self.tmp / "group", self.tmp / "release"
+        with open(large, "wb") as file:
+            file.truncate(200 << 20)
+        self.releases.append(release)
+        job = self.start(["--no-slot", *py(f"import os, time\nfile = open({str(large)!r}, 'rb')\nwhile file.read(1 << 20): pass\n"
+                                           f"open({str(group)!r}, 'w').write(open('/proc/self/cgroup').read())\n"
+                                           f"while not os.path.exists({str(release)!r}): time.sleep(0.05)")])
+        wait_until(lambda: group.exists() and group.read_text().endswith("\n"), what="the job")
+        status = self.run_wrapper(["--status"]).stdout
+        counted = Path("/sys/fs/cgroup" + group.read_text().strip().partition("::")[2], "memory.current").read_text()
+        self.assertGreater(int(counted), 150 << 20, "the kernel kept no file, so this shows nothing")
+        self.assertRegex(status, rf"memory limit: {self.slice}, \d\d? MB of 300 MB used, ")
+        self.assertRegex(status, r"\n  python\S*, pid \d+: \d\d? MB, 1 processes\n")
+        release.touch()
+        self.wait_ok(job)
+
     def test_the_gate_of_logic_proof_goes_on_when_a_check_is_ended(self) -> None:
         home = self.tmp / "project"
         home.mkdir()
