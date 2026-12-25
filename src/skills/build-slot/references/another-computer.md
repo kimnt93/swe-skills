@@ -2,42 +2,73 @@
 
 For whoever looks after the computers. An agent that only wants to build needs [the skill](../SKILL.md#another-computer).
 
+## Register a computer
+
+`@PLUGIN@-cli computers` keeps one [list](#the-list) the same on all computers and opens the logins between them. Run it where
+you can log in to all of them:
+
+```bash
+@PLUGIN@-cli computers add big --ssh big --takes 'some-org/*' --sends   # --ssh is your own login there, as you use it
+@PLUGIN@-cli computers add desk --here --takes 'some-org/*' --address desk.example   # the one you are on takes builds, too
+@PLUGIN@-cli computers          # shows the list
+@PLUGIN@-cli computers check    # tries every way with a small job, and names what is missing; it changes nothing
+@PLUGIN@-cli computers apply    # makes every computer as the list says
+@PLUGIN@-cli computers remove big
+```
+
+**A new computer needs the yes of the owner, each time.** A login that works is no yes: the same user may reach a server that
+must never run a build. So `add`, `apply` and `remove` first show each step on each computer, and wait for a yes at the
+terminal. An agent has no terminal: run the command, show the owner what it printed, and only after the yes run it again with
+`--yes`.
+
+- **Which ways:** from each computer that sends builds (`--sends`: agents live there) to each other one that takes them
+  (`--takes`), and no more. Three that do both have six ways. No computer outside the list is contacted.
+- **As whom:** as a user of its own, `build-<name>`, that the command makes: no password, no `sudo`, nothing in its home folder.
+  A user who is there already and may do more is refused.
+- **With which key:** each computer that sends makes one only for this, `~/.ssh/@PLUGIN@-builds`, and the private half never
+  leaves it. The other computers let it in from its own address only, without a terminal and without forwarding (`from=` and
+  `restrict` in `authorized_keys`). Their host keys came over your login and stand in the list; no other one is accepted.
+- **What this does not stop:** a build may run any program, so whoever builds there can do all that the build user can: read
+  what its other builds left, and let somebody else in as this user. So one user for each team (`add` once for each, with
+  another name), and nothing in reach of this user that a build may not have.
+- **Root, once** on each computer that takes builds, for what is missing there: the user, [the places](#the-places), and a
+  limit for all that this user runs together (75% of the memory and no swap; change it in
+  `/etc/systemd/system/user-<uid>.slice.d`, and it stays as you wrote it). Your login does it when `sudo` asks it for no
+  password; else the command prints one line to run there, and then you repeat the command.
+
+Every command can be repeated, also after a break: it does only what is missing. When a computer was off, or has a new address,
+or you changed the list by hand, `apply` does the rest. An entry that was written by hand is used as it is; `add <name> --ssh
+<login>` takes it over, with its user and its fields.
+
+`remove` takes the entry out of every list and the keys out of every computer. The user over there with its files, the places
+and the limit stay; the command prints the line that deletes the user.
+
 ## The list
 
 One JSON file outside every repository, the same on every computer that sends builds. `"computers"` in `config.json`
 (`$SWE_CONFIG`, else `~/.config/@PLUGIN@/config.json`) names it, beside the agent table; a relative path starts in the folder
-of `config.json`. One computer for two teams, a Linux user for each:
+of `config.json`. This is what `add` writes for a computer with 16 processors and 64 GB:
 
 ```json
 {
   "computers": [
     {
-      "name": "big-a",
+      "name": "big",
       "host": "big",
-      "ssh": "build-a.big",
-      "repositories": ["team-a/*"],
-      "folder": "builds",
+      "admin": "big",
+      "sends": true,
+      "ssh": "build-big@192.0.2.7",
+      "host_key": ["ssh-ed25519 AAAAC3Nz..."],
+      "repositories": ["some-org/*"],
+      "limit": ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=MemoryMax=18G",
+                "--property=MemorySwapMax=0", "--"],
       "locks": "/var/lib/build-places",
       "places": 2,
-      "limit": ["~/bin/build-limit"],
-      "jobs": 4,
-      "memory_gb": 6,
-      "disk_gb": 30,
-      "path": ["~/.cargo/bin"]
-    },
-    {
-      "name": "big-b",
-      "host": "big",
-      "ssh": "build-b.big",
-      "repositories": ["team-b/*", "team-a/shared-library"],
       "folder": "builds",
-      "locks": "/var/lib/build-places",
-      "places": 2,
-      "limit": ["~/bin/build-limit"],
-      "jobs": 4,
-      "memory_gb": 6,
+      "jobs": 8,
+      "memory_gb": 18,
       "disk_gb": 30,
-      "path": ["~/.cargo/bin"]
+      "path": ["~/.cargo/bin", "~/.local/bin"]
     }
   ]
 }
@@ -47,54 +78,51 @@ of `config.json`. One computer for two teams, a Linux user for each:
 |---|---|
 | `name` | what `--on` and the messages call this entry |
 | `host` | what `hostname` prints on the computer. By this a computer finds its own entries: it never sends a job to itself |
-| `ssh` | the login of the builds: a host alias, or `user@host`. The list is the same everywhere, so every computer that sends has the same alias in its `~/.ssh/config` |
+| `sends` | `true`: builds are started there. An entry with only `name`, `host` and `sends` takes none |
+| `admin` | your login there, as the computer knows it on which you ran `add`. No build ever uses it |
+| `ssh`, `port` | the login of the builds: `user@host`, the same from everywhere. In an entry written by hand also an alias, which every computer that sends then needs in its `~/.ssh/config` |
+| `host_key` | the lines of `/etc/ssh/ssh_host_*_key.pub` there. An entry that has them belongs to `@PLUGIN@-cli computers`: only these keys count, and `~/.ssh/@PLUGIN@-builds` logs in. Without them your own settings of `ssh` do |
 | `repositories` | which ones it takes: `owner/name` of the remote `origin`, not the name of a folder; `owner/*` for all of an owner. What no entry names runs where it was started. One entry has to take all that go together (`--with`) |
 | `folder` | a folder below the home folder of that user; the copies are in `<folder>/work` |
 | `locks` | the folder with [the places](#the-places) of the computer, the same in all its entries |
 | `places` | with `locks`: how many should be there, a check that may be left out. Without `locks`: how many slots of that user's own queue (`~/.cache/build-slot`) it uses, for a computer with one user |
 | `limit` | the command in front of each job that [limits its memory](#what-a-computer-needs); without it nothing does |
-| `jobs` | the job count that the build tools get |
-| `memory_gb`, `disk_gb` | what must be free for one more job |
+| `jobs` | the job count that the build tools get: half the processors, unless you change it |
+| `memory_gb`, `disk_gb` | what must be free for one more job: 30% of the memory, unless you change it |
 | `path`, `env` | folders in front of `PATH`, and variables, for each job. `~` at the start is the home folder there |
 | `on` | `false`: no job goes there |
-| `admin` | the login of whoever looks after the computer. No build ever uses it |
 
-Without `on`, `admin`, `limit`, `path` and `env` an entry is complete. An entry with a mistake is not used, and one line names
-the mistake. A field that the command does not know is no mistake, since another tool may use it: `--there --status` names it.
+An entry with a mistake is not used, and one line names the mistake. A field that the command does not know is no mistake,
+since another tool may use it: `--there --status` names it.
 
 ## The places
 
 A place is a file, and a build locks it while it runs. All users of the computer share these files: the jobs that other
 computers send, for whatever user, and the computer's own builds through `@PLUGIN@-build-slot`, when its `config.json` names
-the list too. Two places are two builds, whoever they belong to. Root makes them once:
+the list too. Two places are two builds, whoever they belong to. `add` makes two of them. Root gives a computer one more with
 
 ```bash
-groupadd --force builders
-usermod -aG builders <user>          # each one who builds there, also the user whose agents live on that computer
-install -d -m 755 /var/lib/build-places
-for n in 1 2; do install -m 660 -g builders /dev/null /var/lib/build-places/place-$n.lock; done
+install -m 644 /dev/null /var/lib/build-places/place-3.lock
 ```
 
-Who may read a file may lock it, and nothing creates one: more or fewer files are more or fewer places. A new group counts
-from the next login on. Take it all back: `rm -r /var/lib/build-places`, and `locks` out of the list.
+and takes one away by deleting it; `places` in the list says the same number. Who may read a file may lock it: to keep a place
+for some users, give it to their group (`-m 640 -g <group>`).
 
 ## What a computer needs
 
 **One that takes builds** (Linux):
 
-- Python 3.9 or newer, `rsync` 3.1.3 or newer, and the tools of the builds.
-- For each team a user without rights: no password, no `sudo`, no key and no secret in its home folder (mode 0700). The code
-  of the repositories runs as this user, so give it nothing that this code may not have.
-- A limit command, if the memory shall be limited. It gets the job as arguments, keeps its environment and its folder, and
-  ends with its exit code. For a limit of each job: `["systemd-run", "--user", "--scope", "--quiet", "--collect",
-  "--property=MemoryMax=8G", "--property=MemorySwapMax=0", "--"]`. One limit for several users needs a slice of the system,
-  so a small program that `sudo` allows for exactly this. A job that is ended for memory gives exit code 137.
-- A clock that is less than a second off: a build tool compares the times of files.
+- Python 3.9 or newer, `rsync` 3.1.3 or newer, and the tools of the builds: for all users, or installed as the build user
+  (`sudo -iu build-<name>`), whose home folder starts empty.
+- An address that stays the same, and a clock that is less than a second off: a build tool compares the times of files.
+- For an entry written by hand: a user without rights for each team, whose home folder nobody else can read (mode 0700), and a
+  `limit`. That command gets the job as arguments, keeps its environment and its folder, and ends with its exit code. The one in
+  the example above limits each job. One limit for several users needs a slice of the system, so a small program that `sudo`
+  allows for exactly this. A job that is ended for memory gives exit code 137.
 
-**One that sends them** (Linux, macOS): `git`, `ssh`, `rsync` 3.1.3 or newer (the one of macOS is another program:
-`brew install rsync`), the list, and for each entry an alias and a key of its own. `ssh -o BatchMode=yes <ssh> true` has to
-work without a question. In `authorized_keys` over there `restrict` stands in front of the key: no terminal and no forwarding
-are needed.
+**One that sends them** (Linux, macOS): `git`, `ssh`, the plugin, and `rsync` 3.1.3 or newer (the one of macOS is another
+program: `brew install rsync`). For an entry written by hand also a key: `ssh -o BatchMode=yes <ssh> true` has to work without a
+question.
 
 A computer may do both. A job that was sent never goes on to a third one, so no circle can form.
 
@@ -102,11 +130,11 @@ A computer may do both. A job that was sent never goes on to a third one, so no 
 compiling, so it belongs under the same memory limit: a service of the system for each build user (`User=`, `Slice=`), each on
 a port or socket of its own, which `env` of the entry names. Never one for two teams: it hands out what the other one built.
 
-## Take a computer out
+## Take a computer out for a while
 
-`"on": false` in its entries, in the list on every computer that sends: from then on no job goes there, and what runs ends as
-usual. Its own builds still count in its places. The copies go by themselves after a week without a build, but only while
-builds come: else delete `<folder>/work` over there.
+`"on": false` in its entries, then `@PLUGIN@-cli computers apply`: from then on no job goes there, and what runs ends as usual.
+Its own builds still count in its places. The copies go by themselves after a week without a build, but only while builds come:
+else delete `<folder>/work` over there.
 
 ## What `--there --status` tells
 
@@ -115,16 +143,16 @@ It logs in to every computer of the list, tries the limit command, and runs no b
 | It says | Look at |
 |---|---|
 | `2 of 2 places free; ...` | nothing: jobs can go there. The shares of the last minute say what its work waited for |
-| `not reachable: ...` | the text of `ssh` behind it; then `ssh -o BatchMode=yes <ssh> true` by hand |
+| `not reachable: ...` | the text of `ssh` behind it; then `@PLUGIN@-cli computers check`. `Connection reset by peer`: after some failed logins `sshd` takes nobody from that address for 15 seconds and more |
 | `no answer in 8 s` | the line or the computer is busy; try again |
 | `all 2 places are busy` | nothing. Who has them: `lslocks` over there |
 | `... GB of memory free, ... needed`, `... of disk free` | what else runs there; else `memory_gb` and `disk_gb` in the entry |
 | `its work waited for memory ...` | too many jobs for its memory: fewer places, or less `jobs` |
 | `the list says 2 places, but ... has 3` | `places`, or the files in the folder |
-| `place-1.lock: Permission denied` | the group of the user (`id`), and that it logged in after it got the group |
+| `place-1.lock: Permission denied` | whether the user may read it (`ls -l`); a new group counts from its next login on |
 | `its limit command fails ...` | run it by hand: `ssh <ssh> '<limit command> true'` |
 | `its clock is ... s off` | the time service of both computers |
 | `` `hostname` prints ... `` | `host` in the entry |
 | `it has no rsync` | install it there |
-| `off in the list`, `this computer` | nothing: `on` is `false`, or you are there |
+| `off in the list`, `this computer`, `takes no builds` | nothing: `on` is `false`, or you are there, or it only sends |
 | `fields it does not know: ...` | a mistake in the name of a field, or one that another tool uses |

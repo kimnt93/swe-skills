@@ -1,6 +1,6 @@
 ---
 name: build-slot
-description: "Before a heavy compile, image build, make target or test run in any language, and when jobs fill a shared machine: `@PLUGIN@-build-slot <command>` waits for one of 2 build slots, `--there` runs it on another computer."
+description: "Before a heavy compile, image build, make target or test run in any language, when jobs fill a machine, or to register a computer for builds: `@PLUGIN@-build-slot <command>` waits for a slot, `--there` uses another computer."
 metadata:
   group: process
   summary: "Limit heavy builds on a shared machine, or run them on another one: @PLUGIN@-build-slot <command>"
@@ -77,8 +77,9 @@ it, the command runs here, in the queue, and one line says why; `--only-there` e
 - **A make target that calls `@PLUGIN@-build-slot`** needs the command there too. In a job that was sent it takes no second
   place and sends nothing on.
 
-For whoever looks after the computers:
-[the list, what a computer needs, what `--status` tells](references/another-computer.md).
+Only the computers of the list are contacted. **A new one needs the yes of the owner first**, also when somebody can log in to
+it already: a server that must never run a build may be in reach, too. `@PLUGIN@-cli computers add` registers it, and
+[this page](references/another-computer.md#register-a-computer) says how, what a computer needs, and what `--status` tells.
 
 ## Memory
 
