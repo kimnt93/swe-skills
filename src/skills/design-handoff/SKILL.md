@@ -25,10 +25,12 @@ is the pull request that carries it, the checks that hold it, and the notes for 
 
 ## The checks
 
+`<this skill>` is the folder of this `SKILL.md`.
+
 | Check | Where it runs | Fails on |
 |---|---|---|
-| `scripts/design_check.py` | `make verify`, in CI | a missing state, width or screenshot; a stale or wrong-sized screenshot; overflow; an axe violation; a console error; a colour outside the tokens; an accessibility-lint error or a rule that is not an error; a screen that cannot port; a network call; the screenshot image and Playwright at different versions |
-| `scripts/browse_states.py` | the designer, before each version, on the running design | an axe violation, a console or page error, a layout shift; it reports what changed since the last version |
+| `<this skill>/scripts/design_check.py` | `make verify`, in CI | a missing state, width or screenshot; a stale or wrong-sized screenshot; overflow; an axe violation; a console error; a colour outside the tokens; an accessibility-lint error or a rule that is not an error; a screen that cannot port; a network call; the screenshot image and Playwright at different versions |
+| `<this skill>/scripts/browse_states.py` | the designer, before each version, on the running design | an axe violation, a console or page error, a layout shift; it reports what changed since the last version |
 | unit tests and flows | `make verify` | a state the gallery lacks, a broken transition, a flow that does not reach its state |
 
 Each rule, its output and how to fix it: [checks](references/checks.md).

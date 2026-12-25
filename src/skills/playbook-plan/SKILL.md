@@ -20,8 +20,9 @@ delegate to it. A full run, from the problem to the acceptance: [example](refere
 
 All comments may appear under one repository account, so each issue and comment ends with `Created: <agent name>`.
 
-`<work-package skill>` is the folder `work-package` beside this one, or `<prefix>-work-package` in an install whose
-folders carry a prefix. `@PLUGIN@-work` not found? Run `python3 <github skill>/scripts/work.py` with the same words.
+`<work-package skill>` (any `<name skill>`) is the folder `work-package` beside this one, or `<prefix>-work-package` in an
+install whose folders carry a prefix. `@PLUGIN@-work` not found? Run `python3 <github skill>/scripts/work.py` with the same
+words.
 
 ## 1. CTO/CEO: turn the problem into a card
 

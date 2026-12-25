@@ -18,12 +18,12 @@ In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill
 
 ## Two tools
 
-- **`scripts/web_test.py` is the default:** it runs a whole plan with one command, with real clicks and keystrokes: for
+- **`web_test.py` is the default:** it runs a whole plan with one command, with real clicks and keystrokes: for
   every step a screenshot, each request with its time and the console errors, for every click a video with its frames.
   On production it is the only way: it holds each step that may change something until the owner approves it by name.
 - **agent-browser** is a browser you drive yourself: to look at the app before you write the plan, to go through a
   failure by hand, and for a function with a step the plan has no action for (a file upload, a drag, a second tab).
-  `scripts/record_step.py` records such a function in the same format ([how](references/agent-browser.md)).
+  `record_step.py` records such a function in the same format ([how](references/agent-browser.md)).
 
 `testkit.py report` merges the results of both.
 
