@@ -89,7 +89,7 @@ of `config.json`. This is what `add` writes for a computer with 16 processors an
 | `places` | with `locks`: how many should be there, a check that may be left out. Without `locks`: how many slots of that user's own queue (`~/.cache/build-slot`) it uses, for a computer with one user |
 | `limit` | the command in front of each job that [limits its memory](#what-a-computer-needs); without it nothing does |
 | `jobs` | the job count that the build tools get: half the processors, unless you change it |
-| `memory_gb`, `disk_gb` | what must be free for one more job: 30% of the memory, unless you change it. A run that asks for more with `--memory` does not go there. |
+| `memory_gb`, `disk_gb` | what must be free for one more job: 30% of the memory, unless you change it. A run that asks for more with `--memory` does not go there. When less than `disk_gb` for each place is free, [old copies go](#the-copies) |
 | `path`, `env` | folders in front of `PATH`, and variables, for each job. `~` at the start is the home folder there |
 | `on` | `false`: no job goes there |
 
@@ -136,6 +136,9 @@ worktree had that before.
   Go, `go build -a`.
 - **They go by themselves** a week after they were made, also when they are used every day, since Cargo never deletes anything
   from `target`; but only while builds come.
+- **They go earlier when the disk gets full:** while less than `disk_gb` for each place is free, the one goes that nobody used for
+  the longest time, then the next. One that was used in the last hour stays, unless less than `disk_gb` is free, since then the
+  computer takes no job at all. One under a command never goes. A user deletes only its own copies, one user at a time.
 
 ## What a computer needs
 
@@ -174,7 +177,8 @@ It logs in to every computer of the list, tries the limit command, and runs no b
 | `not reachable: ...` | the text of `ssh` behind it; then `@PLUGIN@-cli computers check`. `Connection reset by peer`: after some failed logins `sshd` takes nobody from that address for 15 seconds and more |
 | `no answer in 8 s` | the line or the computer is busy; try again |
 | `all 2 places are busy` | nothing. Who has them: `lslocks` over there |
-| `... GB of memory free, ... needed`, `... of disk free` | what else runs there; else `memory_gb` and `disk_gb` in the entry |
+| `... GB of memory free, ... needed` | what else runs there; else `memory_gb` in the entry |
+| `... GB of disk free, ... needed` | what else fills the disk. The copies are making room meanwhile: try again after some minutes; else `disk_gb` in the entry |
 | `its work waited for memory ...` | too many jobs for its memory: fewer places, or less `jobs` |
 | `the list says 2 places, but ... has 3` | `places`, or the files in the folder |
 | `place-1.lock: Permission denied` | whether the user may read it (`ls -l`); a new group counts from its next login on |
