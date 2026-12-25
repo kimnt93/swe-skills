@@ -68,6 +68,8 @@ Finding and reading a skill:
   often with it.
 - The skills say each rule once, and leave out what their template, a linter or a tool's own guide says. `principles` is one
   page with three house rules of their own, and 17 general pages of the entry skill are gone.
+- Every skill names its scripts so that an agent finds them from the project it works in. `mock-data` and `ui-design` are
+  listed beside `design-handoff`, no longer under Languages.
 - A command in a skill says which folder `<name skill>` is.
 
 Working with issues and pull requests:

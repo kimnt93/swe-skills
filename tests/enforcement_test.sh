@@ -1353,8 +1353,6 @@ for doc in sorted([*(root / "src").rglob("*"), *(root / "docs").rglob("*.md"), *
         bad += [f"{doc.relative_to(root)}: names {x}, a skill or page that is gone" for x in hits]
 for name in names:
     pages = {p: p.read_text(encoding="utf-8") for p in sorted((skills / name).rglob("*.md"))}
-    if lacks_folder(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
-        bad.append(f"{name}: uses a <name skill> folder but SKILL.md does not say which folder it is")
     if lacks_fallback(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
         bad.append(f"{name}: shows the work command but SKILL.md does not say what to run where it is not found")
     if re.search(r"<[a-z-]+ skill's folder>|\.\./[a-z-]+/scripts/", "\n".join(pages.values())):
@@ -1362,22 +1360,30 @@ for name in names:
     for page, text in pages.items():
         for number, line in enumerate(text.splitlines(), 1):
             bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line, name)]
-# the stack and method skills that use such a folder say the same sentence; the two adversarial skills leave the model to the table
-stack = """go-code py-code rust-code ts-code api-contract db-migrations db-orm data-dagster data-pathway deployment-setup service-logging
-           service-tracing service-errors principles architect tdd deslop how blast-radius interrogate correct ketchup verify-create
-           security-review replay-test logic-proof""".split()
+# in every skill: a page uses only the folder names that its SKILL.md explains, and reaches a script of the skill by such a name
+def unexplained(skill_md, pages):
+    said = " ".join(skill_md.split())
+    known = {"name"} | set(re.findall(r"`<([a-z-]+) skill>` (?:\(any `<name skill>`\) )?is the folder `\1`", said))
+    known |= set(re.findall(r"`<([a-z-]+) skill>` in a command is this skill's own folder", said))
+    known |= {"this"} if "`<this skill>` is the folder of this `SKILL.md`" in said else set()
+    used = set(re.findall(r"<([a-z-]+) skill>", pages)) - known
+    return sorted(used & {"this"} if re.search(r"\(any `<name skill>`\) is the folder|Any other, such as `<[a-z-]+ skill>`, is the folder", said) else used)
+every = said.replace("skill>` is", "skill>` (any `<name skill>`) is")
+if unexplained(said, "<github skill>/x <tdd skill>/y <this skill>/z") != ["tdd", "this"] or unexplained(every, "<tdd skill>/y <this skill>/z") != ["this"] \
+        or unexplained("`<this skill>` is the folder of this `SKILL.md`.", "<this skill>/z"):
+    bad.append("the check of folder names without their sentence does not work")
 def bare_script(line, own):  # an agent stands in the project: a plain scripts/ path is the project's folder there, not the skill's
-    return any(name in own for name in re.findall(r"(?<![\w>/.])(?:\.\./)*scripts/([\w-]+\.py)", line))
-if not bare_script("python3 scripts/a.py x", {"a.py"}) or not bare_script("`../scripts/a.py`", {"a.py"}) or bare_script("python3 <this skill>/scripts/a.py", {"a.py"}):
+    return any(name in own for name in re.findall(r"(?<![\w>/.])(?:\.\./)*scripts/([\w.-]*\w)", line))
+if not all(bare_script(x, {"a.py", "b.sh", "c"}) for x in ("python3 scripts/a.py x", "`../scripts/a.py`", "Run scripts/b.sh.", "copy `scripts/c/main.go`")) \
+        or any(bare_script(x, {"a.py", "b.sh", "c"}) for x in ("python3 <this skill>/scripts/a.py", "tools/scripts/b.sh", "scripts/health.sh")):
     bad.append("the check of plain scripts/ paths does not work")
-for home in [skills / x for x in stack]:
+for home in sorted(p.parent for p in skills.glob("*/SKILL.md")):
     pages = {p: p.read_text(encoding="utf-8") for p in sorted(home.rglob("*.md"))}
-    if re.search(r"<(this|[a-z-]+) skill>", "\n".join(pages.values())) and "`<this skill>` is the folder of this `SKILL.md`" not in pages[home / "SKILL.md"]:
-        bad.append(f"{home.name}: uses <this skill> but SKILL.md does not say which folder it is")
-    others = set(re.findall(r"<([a-z-]+) skill>", "\n".join(pages.values()))) - {"this"}
-    if others and lacks_folder(pages[home / "SKILL.md"], "\n".join(pages.values())):
-        bad.append(f"{home.name}: uses a <name skill> folder but SKILL.md does not say which folder it is")
-    own = {p.name for p in (home / "scripts").glob("*.py")}
+    for p, text in pages.items():
+        bad += [f"{p.relative_to(skills)}: uses <{x} skill> but SKILL.md does not say which folder it is" for x in unexplained(pages[home / "SKILL.md"], text)]
+    if lacks_folder(pages[home / "SKILL.md"], "\n".join(pages.values())):
+        bad.append(f"{home.name}: uses a <name skill> folder but SKILL.md does not say what it is called where the folders carry a prefix")
+    own = {p.name for p in (home / "scripts").glob("*")}
     bad += [f"{p.relative_to(skills)}:{n}: a script of the skill by a plain path: write <this skill>/scripts/"
             for p, text in pages.items() for n, line in enumerate(text.splitlines(), 1) if bare_script(line, own)]
 for name in ("interrogate", "blast-radius"):
