@@ -693,12 +693,15 @@ class NoSliceTest(WrapperTest):
 
     def test_it_looks_for_jobs_slice_or_the_name_it_is_given(self) -> None:
         del self.env["SWE_JOBS_SLICE"]
+        asked, here = self.tmp / "asked", Path("/proc/self/cgroup").read_text()
         for more, name in (({}, "jobs.slice"), ({"SWE_JOBS_SLICE": "other"}, "other.slice"), ({"SWE_JOBS_SLICE": "a.slice"}, "a.slice")):
-            self.run_wrapper(["--no-slot", *py("pass")], **self.programs(""), **more)
-            self.assertTrue((self.tmp / "asked").read_text().splitlines()[-1].endswith(f" -- {name}"), name)
-        (self.tmp / "asked").unlink()
+            calls = [["--status"], ["--no-slot", *py("pass")]]
+            for call in calls[:1] if f"/{name}/" in here else calls:  # a job started in the slice stays there and asks nobody
+                self.run_wrapper(call, **self.programs(""), **more)
+                self.assertTrue(asked.read_text().splitlines()[-1].endswith(f" -- {name}"), (name, call))
+                asked.unlink()
         self.run_wrapper(["--no-slot", *py("pass")], **self.programs(""), SWE_JOBS_SLICE="")
-        self.assertFalse((self.tmp / "asked").exists(), "an empty name turns it off")
+        self.assertFalse(asked.exists(), "an empty name turns it off")
 
     def test_without_a_limit_it_runs_as_before_and_says_nothing(self) -> None:
         for answer in ("", "LoadState=not-found\\nMemoryMax=infinity\\n", "LoadState=loaded\\nMemoryMax=infinity\\n"):
