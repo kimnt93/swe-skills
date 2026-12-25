@@ -1313,7 +1313,8 @@ def loaded(target: Path, home: Path) -> list[Path]:
 
 def clear(tree: Path, job: dict, note: dict, home: Path) -> None:
     """Takes out of the copy all that the worktrees which come now do not send and, by the note, did not leave there themselves.
-    So no command passes because of what another one left there; of that only loaded() stays."""
+    So no command passes because of what another one left there; of that only loaded() stays. A file that both have gets a new
+    time: a tool may keep elsewhere what it built for the other one, and know it by the path and the time of that file."""
     sent, had, main, old, count = job["files"], note["files"], job["main"], Path(f"{tree}.old"), itertools.count()
     files, folders = {f"{place}/{name}" for place in sent for name in sent[place]}, set()
     for name in (*files, *(f"{place}/" for place in sent)):
@@ -1341,12 +1342,14 @@ def clear(tree: Path, job: dict, note: dict, home: Path) -> None:
                 part.rename(back)
 
     def sweep(folder: str) -> None:
-        for name in os.listdir(tree / folder):
+        for name in sorted(os.listdir(tree / folder)):  # so that their new times are in the order of a new copy
             name = os.path.join(folder, name)
             if name in folders and is_folder(tree / name):
                 sweep(name)
             elif name in folders or (is_folder(tree / name) if name in files else main not in had):
                 move(tree / name)
+            elif main not in had:
+                os.utime(tree / name, follow_symlinks=False)
 
     if is_folder(tree):
         sweep("")
@@ -1366,7 +1369,7 @@ def clear(tree: Path, job: dict, note: dict, home: Path) -> None:
     put_away(old)
 
 
-def make_ready(tree: Path, job: dict, home: Path) -> str:
+def make_ready(tree: Path, job: dict, env: dict[str, str]) -> str:
     """Prepares the copy for the files that come now, and says whose it was: own, another or new."""
     note = note_of(tree)
     put_away(Path(f"{tree}.old"))  # of one that was killed in the middle
@@ -1375,11 +1378,15 @@ def make_ready(tree: Path, job: dict, home: Path) -> str:
         note = {"marks": {}, "files": {}}
     if whose != "new":
         try:
-            clear(tree, job, note, home)
+            clear(tree, job, note, cargo_home(env))
         except OSError:  # as when a job left files of another user there
             put_away(tree)
             put_away(Path(f"{tree}.old"))
             whose = "new"
+    names = {os.path.basename(name) for place in job["files"].values() for name in place}
+    if whose != "own" and "go.mod" in names and (go := shutil.which("go", path=env["PATH"])):
+        # It keeps the results of tests by their path, and does not know all that a test reads.
+        subprocess.run([go, "clean", "-testcache"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     for place in job["files"]:
         (tree / place).mkdir(parents=True, exist_ok=True)
     note = {"marks": {**note["marks"], **job["marks"]}, "files": job["files"]}
@@ -1601,8 +1608,8 @@ def over_there() -> int:
                 lock = lock_file(Path(f"{tree}.lock"), fcntl.LOCK_EX, make=True)
                 if lock is not None:
                     break
-            home = cargo_home(there_env(computer, job["env"]))
-            whose = make_ready(tree, job, home)
+            env = there_env(computer, job["env"])
+            whose, home = make_ready(tree, job, env), cargo_home(env)
             put_away(Path(f"{tree}.cargo"))  # from a line that broke
             lacks = lacking(home, job["cargo"], tried=False)
             clean(computer)

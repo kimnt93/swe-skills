@@ -562,7 +562,7 @@ class ThereTest(unittest.TestCase):
                     (root / name).rmdir()
             now, before, names = listed(root), listed(tree) if copy.exists() else {}, sent.get(root, {})
             job = {"main": "thing", "marks": {"thing": root.name}, "files": {"thing": list(now)}, "results": []}
-            whose = tool.make_ready(copy, job, home)
+            whose = tool.make_ready(copy, job, {"CARGO_HOME": str(home)})
             subprocess.run(["rsync", "-lp", "--checksum", "--from0", "--files-from=-", f"{root}/", f"{tree}/"], check=True,
                            input="\0".join(now).encode())
             why = f"seed {seed}, step {step}: {root.name} after {last}"
@@ -623,6 +623,43 @@ class ThereTest(unittest.TestCase):
         cloned("--template=")  # nothing says when this one was made
         for _ in range(2):
             self.assertEqual(self.there("sh", "-c", "ls; echo x > generated.txt", root=clone).stdout, "a.txt\n")
+
+    def test_what_a_tool_built_elsewhere_for_another_worktree_is_older_than_every_file(self) -> None:
+        """uv keeps what it built of a package in the home folder, and knows it by the path and the time of `pyproject.toml`, which
+        is the same in both. For the same worktree that counts, as it does here."""
+        aside, two = f"{self.a['folder']}/test-{self.mark}", self.worktree("two")
+        self.far(f"mkdir -p {aside}")
+        job = f"""known=~/{aside}/$(stat -c "$PWD %z" pyproject.toml | md5sum | cut -c1-32); [ -e $known ] || cp a.txt $known; cat $known"""
+        for root in (self.root, two):
+            (root / "pyproject.toml").write_text("x")
+        for root, text, there in ((self.root, "one\n", "one\n"), (self.root, "changed\n", "one\n"), (two, "two\n", "two\n"),
+                                  (two, "changed\n", "two\n"), (self.root, "three\n", "three\n")):
+            (root / "a.txt").write_text(text)
+            run = self.there("--only-there", "--on", self.a["name"], "sh", "-c", job, root=root)
+            self.assertEqual(run.stdout, there, run.stderr)
+
+    def test_go_forgets_the_results_of_its_tests_when_another_worktree_comes(self) -> None:
+        """It keeps them in the home folder by the path of the package, and does not see what a program reads that a test starts."""
+        aside, two = f"{self.a['folder']}/test-{self.mark}", self.worktree("two")
+        self.far(f"mkdir -p {aside} && cat > {aside}/go <<'END'\n#!/bin/sh\n[ ! -e ~/{aside}/kill ] || kill -9 $PPID\n"
+                 f"printf noise; cat; echo \"$*\" >> ~/{aside}/log; exit 1\nEND\nchmod +x {aside}/go")
+        self.know({**self.a, "path": [f"~/{aside}", *self.a.get("path", [])]})
+        job, cleans = ("--only-there", "sh", "-c", f"cat ~/{aside}/log; rm -f ~/{aside}/log"), "clean -testcache\n"
+        for root, module, says in ((self.root, "", ""), (two, "deep/go.mod", cleans), (two, "go.mod", ""), (self.root, "go.mod", cleans),
+                                   (self.root, "go.mod", "")):
+            if module:
+                (root / "deep").mkdir(exist_ok=True)
+                (root / module).write_text("module x\n")
+            run = self.there(*job, root=root)
+            self.assertEqual((run.returncode, run.stdout), (0, says), run.stderr)
+        self.far(f"touch {aside}/kill")  # the program over there, before it is done
+        self.assertNotEqual(self.there(*job, root=two).returncode, 0)
+        self.far(f"rm {aside}/kill {aside}/log")
+        self.assertEqual(self.there(*job, root=two).stdout, cleans)
+        self.far(f"chmod -R u+rwX {self.copy()} && rm -r {self.copy()}")
+        run = self.there(*job)
+        self.assertSays(run, "makes a new copy on")
+        self.assertEqual(run.stdout, cleans, "the path is an old one, although the copy is new")
 
     def test_two_commands_at_once_have_a_copy_each(self) -> None:
         """Of two worktrees, or of the same one. Afterwards a worktree gets the copy that it had."""
@@ -808,7 +845,7 @@ class ThereTest(unittest.TestCase):
         for mark, clear, whose in (("x", tool.clear, "new"), ("y", tool.clear, "another"), ("y", refused, "new"), ("y", tool.clear, "own")):
             tool.clear = clear
             job = {"main": "thing", "marks": {"thing": mark}, "files": {"thing": ["a"]}, "results": []}
-            self.assertEqual(tool.make_ready(copy, job, self.tmp), whose)
+            self.assertEqual(tool.make_ready(copy, job, {"CARGO_HOME": str(self.tmp)}), whose)
             self.assertEqual(sorted(path.name for path in copy.rglob("*")), ["built", "thing"] if whose == "own" else ["thing"])
             (copy / "thing/built").touch()
 
