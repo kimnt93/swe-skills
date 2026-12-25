@@ -118,6 +118,8 @@ Builds on a shared machine:
 - For a build or a test run of more than a minute, `swe-build-slot --there` is the first choice now and the queue on this
   computer the second. `build-slot` has a passage about it that a bot copies into every brief, and the brief templates have it, too.
   An older brief without that line stays valid. It also sends the full logic check there and names `--memory`.
+- `swe-build-slot --there` takes along the checkouts beside a worktree that its manifests name by path (`Cargo.toml`,
+  `pyproject.toml`, `package.json`, `go.mod`, `go.work`), and those that they name. `--with` is only for what no manifest names.
 - A call of `swe-build-slot` that has waited for ten seconds says once when another computer of the list has a free place.
 - `swe-build-slot --memory 3G` gives one run a limit of its own inside the one that all jobs share, also with `--no-slot` and
   `--there`, and says which of the two ended it. A `systemd-run --user --scope` as the command now stays in the shared limit, and

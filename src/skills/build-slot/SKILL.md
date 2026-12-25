@@ -90,8 +90,10 @@ it, the command runs here, in the queue, and one line says why; `--only-there` e
   one call: `@PLUGIN@-build-slot --there sh -c 'npm ci && npm run build'`.
 - **Private repositories in `Cargo.lock`:** nobody has a login there, so Cargo gets the locked revision from its cache here,
   when the computer takes that repository too. If the last line says that `--there` is the cause, run the command here.
-- **Other checkouts beside this one** that the command reads (`../library`): name each, `--with ../library`. They go along by
-  the same rules, when the computer takes their repositories too.
+- **Other checkouts beside this one** go along by themselves, by the same rules, when a manifest of the worktree names them by
+  path: `Cargo.toml`, `pyproject.toml` (`tool.uv.sources`), `package.json`, `go.mod` or `go.work`. So do those that they name.
+  `--with ../data` is for one that no manifest names, as when a script reads it. When one is in no git worktree, or the computer
+  does not take its repository, the command runs here, and the line names it.
 - **Comes back** only what `-o <path>` names: a report or a log. Never bring back a program, `target`, `node_modules` or
   `.venv`, and never copy them there: the other system is not the same.
 - **Cancel** it like any other command: it ends there too, also when the connection is closed, or silent for three minutes.

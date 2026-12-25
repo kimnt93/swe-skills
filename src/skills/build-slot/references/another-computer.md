@@ -83,7 +83,7 @@ of `config.json`. This is what `add` writes for a computer with 16 processors an
 | `admin` | your login there, as the computer knows it on which you ran `add`. No build ever uses it |
 | `ssh`, `port` | the login of the builds: `user@host`, the same from everywhere. In an entry written by hand also an alias, which every computer that sends then needs in its `~/.ssh/config` |
 | `host_key` | the lines of `/etc/ssh/ssh_host_*_key.pub` there. An entry that has them belongs to `@PLUGIN@-cli computers`: only these keys count, and `~/.ssh/@PLUGIN@-builds` logs in. Without them your own settings of `ssh` do |
-| `repositories` | which ones it takes: `owner/name` of the remote `origin`, not the name of a folder; `owner/*` for all of an owner. What no entry names runs where it was started. One entry has to take all that go together (`--with`). By the same rule Cargo gets what a `Cargo.lock` names: the build user has no login, so the locked revision comes from the cargo cache of the sender |
+| `repositories` | which ones it takes: `owner/name` of the remote `origin`, not the name of a folder; `owner/*` for all of an owner. What no entry names runs where it was started. One entry has to take all that go together: the worktree, and each other one that it reads. By the same rule Cargo gets what a `Cargo.lock` names: the build user has no login, so the locked revision comes from the cargo cache of the sender |
 | `folder` | a folder below the home folder of that user; [the copies](#the-copies) are in `<folder>/work` |
 | `locks` | the folder with [the places](#the-places) of the computer, the same in all its entries |
 | `places` | with `locks`: how many should be there, a check that may be left out. Without `locks`: how many slots of that user's own queue (`~/.cache/build-slot`) it uses, for a computer with one user |
@@ -123,7 +123,7 @@ worktree had that before.
   sources are the same for all, and Cargo checks the rest. Everything else goes, so that no command passes because of what
   another worktree left. That counts for the crates of the repository, too: Cargo notices neither an old file of a build script
   nor a finished program from before. The cache gives these crates back. It is the same when a checkout beside the worktree
-  (`--with`) is another one than the last time.
+  that goes along is another one than the last time.
 - **What nobody clears:** what a command writes outside its copy. To a tool that keeps things in the home folder by the path of
   the project, the next worktree is the same project. For uv and Go the command sees to it: when another worktree comes, every
   file gets a new time, so that uv builds a local package again, and Go drops the results of its tests (`go clean -testcache`),
