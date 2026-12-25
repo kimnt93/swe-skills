@@ -20,6 +20,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | API contract: `/v1`, `/docs`, `/healthz`, port 3000 | `api-contract/scripts/audit_api.py`, `probe_api.py` |
 | money-path: replay, duplicates, redelivery | `replay-test/scripts/replay.py` |
 | rules of risky logic: a proof that is none, a model without a link to the code, a rule about nothing, a fault nobody notices, a rule changed quietly, saved answers that are out of date | `logic-proof/scripts/logic_gate.py --self-test`, its examples run by `tests/logic_proof_test.sh`; it reports and blocks nothing |
+| every skill has a short README in one form, true to its folder, and the build leaves it out | `scripts/check_readmes.py`; `tests/checks_test.py`, `tests/build_test.sh` |
 | TypeScript: strict, no `any`, no `console` | the `ts-code` templates' `tsconfig.json` and ESLint config |
 | architecture: layers and imports | Go `archcheck`, Python `lint-imports` (both in `make verify`) |
 | one place sets harness, model and effort; an agent that changes files runs on the row `coding` where the table has it | `agent_table.py` (no default), `delegate.py`, the "one agent table" checks in `tests/enforcement_test.sh` |

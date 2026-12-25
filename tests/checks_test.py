@@ -4,6 +4,7 @@
     python3 tests/checks_test.py
 
 * scripts/validate_skills.py: the names and paths a page mentions (needs nothing built: it makes its own small skills)
+* scripts/check_readmes.py: the README.md of a skill, one case per reason to refuse it
 * tests/template_check.py and template_issue.py: their self-tests; no shipped template is left out of the weekly run
 * .github/workflows: every action pinned by commit, no permission nobody needs, every suite of `make test` runs or is named
 """
@@ -104,6 +105,63 @@ def names_and_paths() -> list[str]:
     return bad
 
 
+README = """# alpha
+
+You get a.
+
+**Use it when:** you want a. For b use `beta`.
+
+**Ask for it like this:** "Do a" or "Do a again", or run `/swe:alpha`.
+
+**In this folder:**
+- `scripts/run.py`: does a.
+- `references/`: more about a.
+"""
+SHORT = README.partition("\n**In this folder:**")[0].replace("alpha", "beta")
+READMES = [  # (skill, the page, words of the one finding; none: the page is right)
+    ("alpha", README, ""),
+    ("beta", SHORT, ""),
+    ("router", SHORT.replace("# beta", "# router").replace("/swe:beta", "/swe"), ""),
+    ("alpha", None, "there is no README.md"),
+    ("alpha", README.replace("# alpha", "# Alpha skill"), "the title is '# Alpha skill'"),
+    ("alpha", README.replace("You get a.\n\n", ""), "a part is missing: one or two sentences under the title"),
+    ("alpha", README.replace("**Use it when:** you want a. For b use `beta`.\n\n", ""), "a part is missing: **Use it when:**"),
+    ("alpha", README.replace('**Ask for it like this:** "Do a" or "Do a again", or run `/swe:alpha`.\n\n', ""), "a part is missing: **Ask for it"),
+    ("alpha", README.partition("\n**In this folder:**")[0], "a part is missing: **In this folder:**"),
+    ("alpha", README.replace("**Use it when:** you want a. For b use `beta`.", "**Use it when:**"), "a part is missing: **Use it when:**"),
+    ("alpha", README.replace("# alpha\n\nYou get a.", "# alpha\n\nYou get a.\n\n**Use it when:** always."), "each part stands once"),
+    ("beta", SHORT + "\n**In this folder:**\n- nothing\n", "the skill has only SKILL.md"),
+    ("alpha", README.replace(' or "Do a again"', ""), "holds two requests"),
+    ("alpha", README.replace("/swe:alpha", "/swe:beta"), "holds two requests"),
+    ("alpha", README + "- one\n" * 5, "it is too long: 16 lines"),
+    ("alpha", README.replace("You get a.", "You get a. " * 100), "characters, at most"),
+    ("alpha", README.replace("use `beta`", "use `gamma`"), "names the skill gamma"),
+    ("alpha", README.replace("`references/`", "`references/none.md`"), "names references/none.md, which is not in the folder"),
+    ("alpha", README.replace("- `scripts/run.py`: does a.\n", ""), "leaves out scripts/run.py"),
+]
+
+
+def readmes() -> list[str]:
+    checker, bad = load("scripts/check_readmes.py"), []
+    with tempfile.TemporaryDirectory() as tmp:
+        skills = Path(tmp)
+        for name in ("alpha", "beta", "router"):
+            (skills / name).mkdir()
+            (skills / name / "SKILL.md").write_text("x\n", encoding="utf-8")
+        for name in ("scripts/run.py", "scripts/__pycache__/run.pyc", "references/a.md"):
+            (skills / "alpha" / name).parent.mkdir(parents=True, exist_ok=True)
+            (skills / "alpha" / name).write_text("x\n", encoding="utf-8")
+        for name, text, words in READMES:
+            page = skills / name / "README.md"
+            if text is not None:
+                page.write_text(text, encoding="utf-8")
+            found = checker.problems(skills / name, {"alpha", "beta", "router"})
+            if not (len(found) == 1 and words in found[0] if words else not found):
+                bad.append(f"README.md of {name}: expected {words or 'nothing'!r}, got {found}\n{text}")
+            page.unlink(missing_ok=True)
+    return bad + checker.check(ROOT / "src/skills")
+
+
 def workflow_findings(name: str, text: str) -> list[str]:
     bad = [f"{name}: pin {use} by its commit" for use in re.findall(r"uses:\s*(\S+)", text) if not re.search(r"@[0-9a-f]{40}$", use)]
     top = re.search(r"(?m)^permissions:\n((?:  .*\n)+)", text)
@@ -132,12 +190,13 @@ def workflows() -> list[str]:
 
 
 def main() -> int:
-    bad = names_and_paths() + workflows()
+    bad = names_and_paths() + readmes() + workflows()
     for script in ("template_check.py", "template_issue.py"):
         done = subprocess.run([sys.executable, str(ROOT / "tests" / script), "--self-test"], capture_output=True, text=True)
         if done.returncode:
             bad.append(f"{script} --self-test:\n{done.stdout}{done.stderr}")
-    print("\n".join(bad) or f"PASS checks: {len(WRONG)} wrong names and paths found, {len(RIGHT)} right texts left alone; every template "
+    print("\n".join(bad) or f"PASS checks: {len(WRONG)} wrong names and paths found, {len(RIGHT)} right texts left alone; "
+          f"{sum(bool(words) for *_, words in READMES)} wrong README.md pages refused; every template "
           "has its weekly job; workflows pinned, with no needless permission")
     return bool(bad)
 

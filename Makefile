@@ -61,6 +61,7 @@ endif
 
 validate: build
 	@$(PY) $(DIST)/scripts/validate_skills.py
+	@$(PY) scripts/check_readmes.py
 
 docs:
 	@$(PY) scripts/gen_docs.py
