@@ -5,21 +5,20 @@ operation. `README.md` and `STACK.md` are for who uses the skills, `INSTALL.md` 
 
 ## What this repo is
 
-The source of a software-engineering plugin. `scripts/build.py` renders it into
-`dist/<PLUGIN_NAME>/` (default name `swe`): a complete plugin for Claude Code, Codex and omp, and
-plain skills for every other harness. The stack runs in **Orca**: Orca bots hold the roles and orchestrate, and Orca
-runs their agents in the harnesses, started with the `delegate` skill. Workflows are structured **playbooks**
-(`playbook-*` skills). Which harness, model and reasoning effort an agent runs on comes only from the team's **agent
-table** (`bot-orchestration`), kept outside this repository; `config.json` (`$SWE_CONFIG` or
-`~/.config/@PLUGIN@/config.json`) may name where it is. `cli/` is the `<name>-cli` command (`swe-cli`): `update`,
-`agents`, `delegate`, `playbooks`, `config`, `doctor`.
+The source of a software-engineering plugin. `scripts/build.py` renders it into `dist/swe/`: a complete plugin for
+Claude Code, Codex and omp, and plain skills for every other harness. The stack runs in **Orca**: Orca bots hold the roles
+and orchestrate, and Orca runs their agents in the harnesses, started with the `delegate` skill. Workflows are structured
+**playbooks** (`playbook-*` skills). Which harness, model and reasoning effort an agent runs on comes only from the team's
+**agent table** (`bot-orchestration`), kept outside this repository; `config.json` (`$SWE_CONFIG` or
+`~/.config/@PLUGIN@/config.json`) may name where it is. `cli/` is the command `swe-cli`: `update`, `agents`, `delegate`,
+`playbooks`, `config`, `doctor`.
 
 ## Rules
 
 1. **Edit `src/`, `cli/`, `scripts/`, `tests/`, `docs/`. Never edit `dist/`:** `make build` makes it again. `docs/skills.md`
    is generated too: run `make docs` after you change a skill's `metadata.summary` or an issue or PR template.
 2. **Never hard-code the plugin's name or the org's values.** The build fills these placeholders:
-   `@PLUGIN@` (plugin and router name), `@DOMAIN@` (hosts and URLs: `<service>.<env>.@DOMAIN@`),
+   `@PLUGIN@` (plugin and router name, always `swe`), `@DOMAIN@` (hosts and URLs: `<service>.<env>.@DOMAIN@`),
    `@OWNER@`, `@HOMEPAGE@`. Private values (a real domain) go in the git-ignored
    `plugin.local.env`, never in a tracked file. `tests/build_test.sh` fails on an org name.
 3. **Skills stay flat:** `src/skills/<name>/SKILL.md`, `name` equal to the directory, matching
@@ -49,7 +48,7 @@ make validate                               # build + validate (after every chan
 make test                                   # every test that needs no browser and no docker
 bash tests/frontend_test.sh --e2e --docker # also Playwright and the frontend images
 bash tests/build_test.sh --claude           # also load the built plugin in Claude Code (uses a few tokens)
-PLUGIN_NAME=acme PLUGIN_DOMAIN=acme.test make validate   # any name and domain must build too
+PLUGIN_DOMAIN=acme.test make validate       # any domain must build too
 ```
 
 Done means `make validate` and `make test </dev/null` pass on the committed head, the browser half ran when you changed a
