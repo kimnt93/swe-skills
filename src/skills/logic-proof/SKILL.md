@@ -62,7 +62,7 @@ Read only the pages for your own kind of logic: a pure calculation needs no TLA+
 
    ```bash
    G=<this skill>/scripts/logic_gate.py
-   python3 $G setup            # once per machine, only for Lean and TLA+; `setup --check` says what is missing
+   python3 $G setup            # once per machine, only for Lean and TLA+; `setup --check` says what is missing or old
    python3 $G check            # the manifest only
    python3 $G save             # writes what the model answers into the project, for its own tests; again after a change on purpose
    python3 $G run              # the quick set: a few minutes
