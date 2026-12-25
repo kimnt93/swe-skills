@@ -123,6 +123,8 @@ Builds on a shared machine:
 - On another computer old copies make room before their week is over when its disk gets full, so it does not stop taking builds.
 - A job on another computer survives three minutes without a sign from here, no longer only 30 seconds: a busy line or a busy
   computer ended builds.
+- When a computer closes a connection at once, as its `sshd` does for a while after some failed logins, `swe-cli computers` tries
+  again also when `ssh` says nothing about it, and `swe-build-slot --there` says so.
 - `swe-build-slot` hands on the arguments of a command as they are. In the slice, a newer systemd put its own values for
   `${x}` and `$$` into them, so a shell script given as an argument did something else.
 - An `sccache` server that is just stopping no longer counts as running, so the next build starts one. A server that a

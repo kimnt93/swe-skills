@@ -174,7 +174,7 @@ It logs in to every computer of the list, tries the limit command, and runs no b
 | It says | Look at |
 |---|---|
 | `2 of 2 places free; ...` | nothing: jobs can go there. The shares of the last minute say what its work waited for |
-| `not reachable: ...` | the text of `ssh` behind it; then `@PLUGIN@-cli computers check`. `Connection reset by peer`: after some failed logins `sshd` takes nobody from that address for 15 seconds and more |
+| `not reachable: ...` | the text of `ssh` behind it; then `@PLUGIN@-cli computers check`. `Connection reset by peer` or `the connection was closed at once`: after some failed logins `sshd` takes nobody from that address for 15 seconds and more |
 | `no answer in 8 s` | the line or the computer is busy; try again |
 | `all 2 places are busy` | nothing. Who has them: `lslocks` over there |
 | `... GB of memory free, ... needed` | what else runs there; else `memory_gb` in the entry |

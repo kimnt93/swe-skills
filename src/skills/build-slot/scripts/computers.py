@@ -58,9 +58,9 @@ KEY = f"{NAME}-builds"  # the key in ~/.ssh, and the mark of a line that this co
 ANSWER = f"{KEY} answers: "
 LOCKS, SYSTEMD = "/var/lib/build-places", "/etc/systemd/system"
 HERE = [sys.executable, "-I", "-S", "-c"]  # how a program runs on this computer
-# What ssh says when a computer takes no connection, and the seconds between two tries. After about four failed logins a new
-# sshd takes none from that address for 15 seconds and more, also none that would be right.
-SHUT, PAUSE = "kex_exchange_identification", 5.0
+# The seconds between two tries when a computer takes no connection. After about four failed logins a new sshd takes none from
+# that address for 15 seconds and more, also none that would be right.
+PAUSE = 5.0
 # Groups that lead to root.
 RIGHTS = {"root", "sudo", "wheel", "admin", "adm", "docker", "lxd", "incus-admin", "libvirt", "disk", "shadow"}
 
@@ -75,6 +75,7 @@ def load_tool() -> types.ModuleType:
 
 
 tool = load_tool()
+SHUT = ("kex_exchange_identification", "Connection reset by peer", tool.CLOSED)  # what is said then
 
 
 class Problem(Exception):
@@ -220,7 +221,7 @@ def try_way(entry: str, repository: str) -> dict:
     for wait in "0", "20":
         run = subprocess.run([build_command(), "--there", "--only-there", "--on", entry, "--wait", wait, *job], cwd=tree,
                              stdin=subprocess.DEVNULL, capture_output=True, text=True)
-        if SHUT in run.stderr:
+        if any(text in run.stderr for text in SHUT):
             time.sleep(4 * PAUSE)
         elif "places are busy" not in run.stderr:  # nothing else gets better in a few seconds
             break
@@ -269,8 +270,8 @@ def reach(words: list[str] | None, name: str, *given: object, seconds: float = 4
                 raise Away(f"no answer in {seconds:.0f} s") from None
             _, mark, found = run.stdout.decode("utf-8", "replace").rpartition(f"\n{ANSWER}")
             said.seek(0)
-            why = "" if mark else tool.last_line(said.read())
-        if SHUT not in why:
+            why = "" if mark else tool.ssh_says(run.returncode, said.read())
+        if not any(text in why for text in SHUT):
             break
         if not tries:
             print(f"{command[-2]} takes no connection just now, as sshd does for a while after some failed logins: trying again "
