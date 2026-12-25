@@ -1,6 +1,7 @@
 # On every pull request and on main: `make validate`, and every suite of `make test` that needs no harness, no login and no
 # heavy build. A suite added to `make test` runs here too. Not here: frontend_test and logic_proof_test build for many
-# minutes (the weekly run in templates.yml builds the same templates), and build_slot_test has build-slot.yml.
+# minutes (the weekly run in templates.yml builds the same templates), and build_slot_test and build_there_test have
+# build-slot.yml.
 name: checks
 
 on:
@@ -16,7 +17,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  NOT_HERE: frontend_test|logic_proof_test|build_slot_test
+  NOT_HERE: frontend_test|logic_proof_test|build_slot_test|build_there_test
 
 jobs:
   validate:

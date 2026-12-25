@@ -73,6 +73,7 @@ class WrapperTest(unittest.TestCase):
         own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "CARGO_BUILD_", "RUSTC_WRAPPER", "SCCACHE_", "CMAKE_BUILD_PARALLEL_LEVEL", "GOFLAGS",
                "PLUGIN_")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(own)}
+        self.env["SWE_CONFIG"] = str(self.tmp / "config.json")  # not there: never the user's list of computers and their places
         self.env["GOENV"] = "off"  # never the user's `go env -w` settings
         self.env["SWE_BUILD_SLOT_DIR"] = str(self.queue)
         self.env["SWE_BUILD_SLOT_MAX"] = "1"
@@ -506,9 +507,9 @@ class BuildSlotTest(WrapperTest):
         # an owner file written by an older copy holds the whole command line: --status shows only the program
         held = self.holder("h")
         wait_until(held[1].exists, what="the next build")
-        (self.queue / "slot-0.owner").write_text(f"old\n1\n/usr/bin/docker build --build-arg TOKEN={secret} .\n")
+        (self.queue / "slot-0.owner").write_text(f"old\n{held[0].pid}\n/usr/bin/docker build --build-arg TOKEN={secret} .\n")
         status = self.run_wrapper(["--status"]).stdout
-        self.assertIn("slot 0: busy  docker, wrapper pid 1\n", status)
+        self.assertIn(f"slot 0: busy  docker, wrapper pid {held[0].pid}\n", status)
         self.assertNotIn(secret, status)
 
     @unittest.skipIf(WINDOWS, "POSIX file modes")
@@ -519,8 +520,12 @@ class BuildSlotTest(WrapperTest):
         old_owner.write_text("old\n1\nmake\n")
         os.chmod(self.queue, 0o755)
         os.chmod(old_owner, 0o644)
-        self.assertEqual(self.run_wrapper(py("pass")).returncode, 0)
+        proc, started, release, _ = self.holder("h")
+        wait_until(started.exists, what="the build")
         modes = {str(p.relative_to(self.queue)): p.stat().st_mode & 0o777 for p in [self.queue, *self.queue.rglob("*")]}
+        release.touch()
+        self.wait_ok(proc)
+        self.assertIn("slot-0.owner", modes)
         for name, mode in modes.items():
             self.assertEqual(mode & 0o077, 0, f"{name} is {oct(mode)}")
         self.assertEqual(modes["."], 0o700)
@@ -544,6 +549,15 @@ class BuildSlotTest(WrapperTest):
         self.assertEqual(self.run_wrapper(["--no-slot", "--status"]).returncode, 2)
         release.touch()
         self.wait_ok(h)
+
+    def test_there_without_another_computer_runs_here_and_says_so(self) -> None:
+        """The rest of --there: tests/build_there_test.py."""
+        why = "Windows cannot use another computer" if WINDOWS else f'no list of other computers ("computers" in {self.tmp / "config.json"})'
+        result = self.run_wrapper(["--there", *py("print('here'); raise SystemExit(6)")])
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (6, "here\n", f"{COMMAND}: {why}: it runs here\n"))
+        result = self.run_wrapper(["--there", "--only-there", *py("print('here')")])
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (75, "", f"{COMMAND}: {why}; the command did not run\n"))
+        self.assertEqual(self.run_wrapper(["--there"]).returncode, 64)
 
     @unittest.skipIf(WINDOWS, "POSIX signals")
     def test_sigterm_stops_a_command_without_a_slot(self) -> None:
@@ -738,7 +752,6 @@ class SliceTest(BuildSlotTest):
         for options in ([], ["--no-slot"]):
             plain, inside = facts("", *options), facts(self.slice, *options)
             if not options:
-                self.assertEqual((self.queue / "slot-0.owner").read_text().split("\n")[3], str(inside["pid"]))
                 for run in (plain, inside):
                     self.assertRegex(run["env"].pop("BUILD_SLOT_HOLDER"), "^0:")
             self.assertIn(f"/{self.slice}/", inside["cgroup"])
@@ -746,6 +759,11 @@ class SliceTest(BuildSlotTest):
             for run in (plain, inside):
                 del run["cgroup"], run["pid"], run["group"], run["env"]["SWE_JOBS_SLICE"]
             self.assertEqual(inside, plain)
+        proc, started, release, _ = self.holder("h")
+        wait_until(lambda: started.exists() and started.read_text(), what="the build")
+        wait_until(lambda: (self.queue / "slot-0.owner").read_text().split("\n")[3] == started.read_text(), what="its pid in the owner file")
+        release.touch()
+        self.wait_ok(proc)
 
     def test_without_the_variables_of_a_login_it_finds_systemd_and_adds_none(self) -> None:
         for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "INVOCATION_ID"):
@@ -1004,7 +1022,7 @@ class InstallTest(unittest.TestCase):
         own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "PLUGIN_", "BIN_DIR")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(own)}
         self.env.update(PLUGIN_HOME=str(self.home), SWE_BUILD_SLOT_DIR=str(self.tmp / "queue"), GOENV="off",
-                        SWE_JOBS_SLICE="")
+                        SWE_CONFIG=str(self.tmp / "config.json"), SWE_JOBS_SLICE="")
         self.bin = self.home / ".local" / "bin"
         self.files = [f"{COMMAND}.cmd", f"{COMMAND}.py"] if WINDOWS else [COMMAND]
         if (DIST / "skills" / "github" / "scripts" / "work.py").exists():  # the installer's second command

@@ -3,15 +3,19 @@
 
     @PLUGIN@-build-slot <command> [args...]              run the command (as given, no shell) when a slot is free
     @PLUGIN@-build-slot --no-slot <command> [args...]    run it now, without a slot, under the memory limit below: tests
+    @PLUGIN@-build-slot --there [options] <command>      run it on another computer of the team that has a place, else here
     @PLUGIN@-build-slot --status                         print the slots, who waits, and the memory limit and its use
     @PLUGIN@-build-slot --help                           print this help
 
-Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user.
+Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user. Where the team's list of computers
+(--there, below) names a folder with the places of this one, these places are the slots: for all its users, and for the
+builds that other computers send.
 
 Environment (exported by the caller):
     SWE_BUILD_SLOT_MAX      builds that run at once (default 2); every caller of one queue should use the same
                             value: the oldest waiter takes the next slot within its own MAX, so mixed values run
-                            up to the largest MAX at once and a waiter with a smaller one holds back those behind it
+                            up to the largest MAX at once and a waiter with a smaller one holds back those behind it.
+                            Of the places in the team's list it can only leave some out (default: all)
     SWE_BUILD_SLOT_JOBS     job count given to the build tools below (default 6)
     SWE_BUILD_SLOT_TIMEOUT  seconds to wait for a slot, then exit 75 without running (default: no limit)
     SWE_BUILD_SLOT_DIR      the queue directory (default ~/.cache/build-slot)
@@ -37,6 +41,20 @@ slot is freed once they are gone. A stop of the whole process group reaches the 
 command alone leaves the build running with its slot: --status then shows "wrapper gone" and the build's pid to stop.
 Windows: ending this command (Stop-Process, taskkill) ends the build through a Job Object and frees the slot.
 
+Another computer (--there; Linux, macOS): copies this worktree, as its files are now, to a computer of the team's list and
+runs the command in the same folder there, with that computer's places, memory limit and job count. The output comes back
+as it is written, then the exit code. A command that runs on no other computer runs here, and one line says why.
+    --on NAME            only this computer               --wait SECONDS   wait that long for a place there (default 0)
+    -o PATH              bring this result back; again for another one      --only-there     never run it here: exit 75
+    -e NAME              pass this variable; no other one is passed         --big            allow more than 200 MB to send
+    --with PATH          another worktree that it reads, such as ../library                   and 100 MB of results
+    --there --status     ask the computers what is free
+Sent is what git does not ignore, never .git and never a file whose name says that it holds a secret; the second time only
+what changed. What the command builds stays there for the next one, for a week. A cancelled command ends there too, as one
+does whose caller is gone or silent for 30 seconds. A command that was sent goes no further: a call of this inside it runs
+right there, in the place that it has. "computers" in config.json ($SWE_CONFIG, else ~/.config/@PLUGIN@/config.json) names
+the list, a JSON file outside every repository: references/another-computer.md of this skill describes it.
+
 Job limits set for the command, each only when you have not set it yourself:
     CARGO_BUILD_JOBS            Cargo (build.jobs)
     CMAKE_BUILD_PARALLEL_LEVEL  cmake --build
@@ -48,16 +66,18 @@ parallel-safe). Pass those, or another tool's own limit, yourself: make -j6, nin
 
 Exit codes: the command's own; 75 the wait timed out (the command did not run); 128 + the signal when
 cancelled (129 SIGHUP, 143 SIGTERM, 130 SIGINT while waiting); 127 command not found; 126 command not
-executable; 2 usage error.
+executable; 2 usage error. With --there also: 75 no other computer ran it (--only-there); 69 the computer was lost while it
+ran; 66 a result did not come back; 64 wrong use, or too much to send; 137 ended for memory over there, or killed.
 
 Layout of the queue directory (stable; other copies of this script rely on it):
     queue.lock         locked briefly while joining, checking or leaving the queue
     counter            the last ticket number given out
     tickets/<12-digit number>-<pid>.ticket
                        one per waiter, locked by it for as long as it waits; an unlocked ticket is dead
-    slot-<n>.lock      one per slot (n from 0), locked while a build holds the slot
-    slot-<n>.owner     token, wrapper pid and program name (never the arguments) of the last holder,
-                       then the build's pid once it starts; a nested call checks its token
+    slot-<n>.lock      one per slot (n from 0), locked while a build holds the slot; with the places of the team's
+                       list the files place-<n>.lock in their folder instead
+    slot-<n>.owner     token, wrapper pid and program name (never the arguments) of the holder, then the build's
+                       pid once it starts; a nested call checks its token. Only builds of this user here have one
 On Linux and macOS the directory and its files are readable by the user only (0700 and 0600).
 
 Liveness uses OS file locks (fcntl.flock on Linux and macOS, msvcrt.locking on Windows), never PIDs,
@@ -69,16 +89,26 @@ when the wrapper's handle closes, so the build cannot outlive its slot. Standard
 
 from __future__ import annotations
 
+import base64
+import fnmatch
+import functools
+import getopt
+import hashlib
 import json
 import os
+import queue
 import re
 import secrets
 import select
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
+import threading
 import time
+import zlib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -89,20 +119,21 @@ else:
     import fcntl
     import pwd
 
+HOST = "" if WINDOWS else os.uname().nodename  # by this name a computer knows its own entries in the team's list
 EXIT_TIMEOUT = 75
 EXIT_USAGE = 2
+EXIT_WRONG, EXIT_NO_RESULT, EXIT_LOST = 64, 66, 69  # of --there
 HOLDER_ENV = "BUILD_SLOT_HOLDER"  # shared with older copies, so a nested call of either reuses the slot
+SENT_ENV = "SWE_BUILD_SLOT_SENT"  # set for a job that another computer sent: it has its place, and goes no further
+QUEUE = ".cache/build-slot"  # below the home folder
 PROG = "@PLUGIN@-build-slot"
 SLICE_ENV = "SWE_JOBS_SLICE"
 MAX_ENV, JOBS_ENV, TIMEOUT_ENV, DIR_ENV, GRACE_ENV = (
     f"SWE_BUILD_SLOT_{k}" for k in ("MAX", "JOBS", "TIMEOUT", "DIR", "GRACE"))
 RENAMED = {"BUILD_SLOT_SLOTS": MAX_ENV, "BUILD_SLOT_JOBS": JOBS_ENV, "BUILD_SLOT_TIMEOUT": TIMEOUT_ENV,
            "BUILD_SLOT_DIR": DIR_ENV}
-# Per-tool job limits: (variable, value given the job count). Each is set only when the caller has not set it.
-JOB_LIMITS = (
-    ("CARGO_BUILD_JOBS", str),  # Cargo: the build.jobs setting
-    ("CMAKE_BUILD_PARALLEL_LEVEL", str),  # cmake --build
-)
+# Variables that get the job count, each only when the caller has not set it: Cargo's build.jobs and cmake --build.
+JOB_LIMITS = ("CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL")
 POLL = 0.2
 REPORT_MIN = 5.0
 REPORT_EVERY = 60.0
@@ -135,7 +166,7 @@ def env_int(name: str, default: int, minimum: int) -> int:
 
 def queue_dir() -> Path:
     raw = os.environ.get(DIR_ENV, "").strip()
-    path = Path(raw).expanduser() if raw else Path.home() / ".cache" / "build-slot"
+    path = Path(raw).expanduser() if raw else Path.home() / QUEUE
     try:
         new = not path.exists()
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -212,7 +243,7 @@ def unlock(fd: int) -> None:
 def is_locked(path: Path) -> bool:
     """True when another open file holds the lock on path."""
     try:
-        fd = os.open(str(path), os.O_RDWR)
+        fd = os.open(str(path), os.O_RDWR if os.access(path, os.W_OK) else os.O_RDONLY)
     except OSError:
         return False
     try:
@@ -319,20 +350,44 @@ class Ticket:
             pass
 
 
-def take_free_slot(base: Path, slots: int) -> tuple[int, int] | None:
-    for index in range(slots):
-        fd = open_lock(base / f"slot-{index}.lock")
+def slot_files(base: Path) -> list[Path]:
+    """The lock file of each slot. When the team's list names a folder with the places of this computer, these are the slots:
+    so its own builds count together with those of its other users and those that others send."""
+    folder = own_places()
+    if folder:
+        try:
+            files = place_files(folder)
+            for file in files:
+                os.close(os.open(file, os.O_RDONLY))
+            return files[:env_int(MAX_ENV, len(files), 1)]
+        except OSError as error:
+            say(f"{error.filename}: {error.strerror}; so this build does not count with the others on this computer")
+    return [base / f"slot-{index}.lock" for index in range(env_int(MAX_ENV, 2, 1))]
+
+
+def place_files(folder: str) -> list[Path]:
+    """The places that all users of a computer share: a file for each. They are made once, and nothing here makes one."""
+    found = [Path(folder) / name for name in sorted(os.listdir(folder)) if re.fullmatch(r"place-\d+\.lock", name)]
+    if not found:
+        raise FileNotFoundError(0, "no file place-<number>.lock is in it", folder)
+    return found
+
+
+def take_free_slot(base: Path, files: list[Path]) -> tuple[int, int] | None:
+    for index, file in enumerate(files):
+        try:
+            fd = open_lock(file) if file.parent == base else os.open(file, os.O_RDONLY)
+        except OSError:
+            if file.parent == base:
+                raise
+            continue  # this place of the computer was taken away meanwhile
         if try_lock(fd):
             return index, fd
         os.close(fd)
     return None
 
 
-def busy_slots(base: Path, slots: int) -> int:
-    return sum(is_locked(base / f"slot-{i}.lock") for i in range(slots))
-
-
-def wait_for_slot(base: Path, slots: int, timeout: int) -> tuple[int, int]:
+def wait_for_slot(base: Path, files: list[Path], timeout: int) -> tuple[int, int]:
     queue = QueueLock(base)
     ticket = Ticket(base, queue)
     started = time.monotonic()
@@ -342,7 +397,7 @@ def wait_for_slot(base: Path, slots: int, timeout: int) -> tuple[int, int]:
         while True:
             with queue:
                 ahead = ticket.ahead()
-                taken = take_free_slot(base, slots) if ahead == 0 else None
+                taken = take_free_slot(base, files) if ahead == 0 else None
                 if taken:
                     ticket.leave()
             if taken:
@@ -357,9 +412,9 @@ def wait_for_slot(base: Path, slots: int, timeout: int) -> tuple[int, int]:
             position = ahead + 1
             if reported is None or (position != reported and now - reported_at >= REPORT_MIN) \
                     or now - reported_at >= REPORT_EVERY:
-                busy = busy_slots(base, slots)
-                say(f"waiting for a build slot: position {position} in the queue, {busy} of {slots} "
-                    f"slots busy, {now - started:.0f}s so far ({base})")
+                busy = sum(map(is_locked, files))
+                say(f"waiting for a build slot: position {position} in the queue, {busy} of {len(files)} "
+                    f"slots busy, {now - started:.0f}s so far ({files[0].parent})")
                 reported, reported_at = position, now
             time.sleep(POLL)
     finally:
@@ -369,19 +424,17 @@ def wait_for_slot(base: Path, slots: int, timeout: int) -> tuple[int, int]:
 
 # --- nested calls -----------------------------------------------------------------------------------
 
-def outer_slot(base: Path) -> int | None:
-    """The slot an outer build-slot already holds for this process tree, if any."""
+def in_slot(base: Path, files: list[Path]) -> bool:
+    """An outer build-slot already holds a slot for this process tree."""
     raw = os.environ.get(HOLDER_ENV, "")
     index, _, token = raw.partition(":")
-    if not index.isdigit() or not token:
-        return None
+    if not index.isdigit() or not token or int(index) >= len(files):
+        return False
     try:
         owner = (base / f"slot-{index}.owner").read_text(encoding="utf-8").split("\n", 1)[0]
     except OSError:
-        return None
-    if owner != token or not is_locked(base / f"slot-{index}.lock"):
-        return None
-    return int(index)
+        return False
+    return owner == token and is_locked(files[int(index)])
 
 
 # --- Windows Job Object -----------------------------------------------------------------------------
@@ -517,7 +570,7 @@ def cgroup(pid: int | str) -> str:
 
 def slice_to_join() -> Slice | None:
     """The slice for a new job; None also for a call inside a job, which stays in the scope of that job."""
-    return None if f"/{slice_name()}/" in cgroup("self") else find_slice()
+    return None if SENT_ENV in os.environ or f"/{slice_name()}/" in cgroup("self") else find_slice()
 
 
 def scope_command(jobs: Slice, program: str, on_memory: str) -> list[str]:
@@ -860,9 +913,8 @@ def go_flags(env: dict[str, str], jobs: int) -> str | None:
 
 def command_env(jobs: int, extra: dict[str, str]) -> dict[str, str]:
     env = dict(os.environ)
-    for name, value in JOB_LIMITS:
-        if name not in env:
-            env[name] = value(jobs)
+    for name in JOB_LIMITS:
+        env.setdefault(name, str(jobs))
     goflags = go_flags(env, jobs)
     if goflags is not None:
         env["GOFLAGS"] = goflags
@@ -885,17 +937,17 @@ def raise_interrupted(signum: int, _frame: object) -> None:
 def main_run(argv: list[str]) -> int:
     base = queue_dir()
     warn_renamed()
-    slots = env_int(MAX_ENV, 2, 1)
     timeout = env_int(TIMEOUT_ENV, 0, 0)
     jobs = env_int(JOBS_ENV, 6, 1)
-    if outer_slot(base) is not None:
+    files = [] if SENT_ENV in os.environ else slot_files(base)
+    if not files or in_slot(base, files):
         return run(argv, command_env(jobs, {}), None)
     previous = {}
     for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):
         if hasattr(signal, name):
             previous[name] = signal.signal(getattr(signal, name), raise_interrupted)
     try:
-        index, slot_fd = wait_for_slot(base, slots, timeout)
+        index, slot_fd = wait_for_slot(base, files, timeout)
     except KeyboardInterrupt:
         say("interrupted while waiting; left the queue, the command did not run")
         return 130
@@ -920,6 +972,10 @@ def main_run(argv: list[str]) -> int:
     try:
         return run(argv, command_env(jobs, {HOLDER_ENV: f"{index}:{token}"}), slot_fd, started)
     finally:
+        try:
+            owner.unlink()  # the next one in this slot may be a job that writes none
+        except OSError:
+            pass
         unlock(slot_fd)
         os.close(slot_fd)
 
@@ -942,25 +998,41 @@ def running(pid: int) -> bool:
     return True
 
 
+def holder(base: Path, index: int, file: Path) -> list[str]:
+    """The lines of the owner file; none when somebody else has the slot: another user, or a job that was sent here."""
+    try:
+        lines = (base / f"slot-{index}.owner").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    if sys.platform != "linux":
+        return lines
+    for pid in lines[1:2] + lines[3:4]:
+        for opened in Path(f"/proc/{pid}/fd").glob("*"):
+            try:
+                if os.path.samefile(opened, file):
+                    return lines
+            except OSError:
+                pass
+    return []
+
+
 def main_status() -> int:
     base = queue_dir()
     warn_renamed()
-    slots = env_int(MAX_ENV, 2, 1)
-    print(f"queue {base}, {slots} slots")
-    for index in range(slots):
-        held = is_locked(base / f"slot-{index}.lock")
-        detail = ""
-        if held:
-            try:
-                lines = (base / f"slot-{index}.owner").read_text(encoding="utf-8").splitlines()
-                detail = f"  {shown(lines[2])}, wrapper pid {lines[1]}"
-                if len(lines) > 3:
-                    detail += f", build pid {lines[3]}"
-                    if not running(int(lines[1])):
-                        detail += f" (wrapper gone: stop the build you started with `kill {lines[3]}`)"
-            except (OSError, IndexError):
-                pass
-        print(f"slot {index}: {'busy' if held else 'free'}{detail}")
+    files = slot_files(base)
+    shared = "" if files[0].parent == base else f": the places of this computer in {files[0].parent}"
+    print(f"queue {base}, {len(files)} slots{shared}")
+    for index, file in enumerate(files):
+        detail = "free"
+        if is_locked(file):
+            lines = holder(base, index, file)
+            detail = f"busy  {shown(lines[2])}, wrapper pid {lines[1]}" if len(lines) > 2 \
+                else "busy  with a job of another user, or one that another computer sent"
+            if len(lines) > 3:
+                detail += f", build pid {lines[3]}"
+                if not running(int(lines[1])):
+                    detail += f" (wrapper gone: stop the build you started with `kill {lines[3]}`)"
+        print(f"slot {index}: {detail}")
     waiting = [p for p in tickets(base) if is_locked(p)]
     print(f"{len(waiting)} waiting")
     for position, path in enumerate(waiting, 1):
@@ -990,6 +1062,857 @@ def print_memory() -> None:
         print(f"memory available on this machine: {size(number(Path('/proc/meminfo'), 'MemAvailable:') * 1024)}")
 
 
+# --- another computer: what runs over there -----------------------------------------------------------
+#
+# there_program() sends the functions of OVER_THERE and nothing else of this file: one argument of a command may have 128 KB,
+# and this file grows. So they use only each other and the names that there_program() sets.
+
+def pressure(kind: str) -> float:
+    """The share of the last minute in which work waited for it, in percent; 0 when the kernel does not say."""
+    try:
+        return float(re.search(r"avg60=([\d.]+)", Path(f"/proc/pressure/{kind}").read_text(encoding="ascii"))[1])
+    except (OSError, TypeError):
+        return 0.0
+
+
+def work_folder(computer: dict) -> Path:
+    folder = Path.home() / computer["folder"] / "work"
+    folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700, exist_ok=True)
+    return folder
+
+
+def places_there(computer: dict) -> list[Path]:
+    """The lock file of each place: those that all users of this computer share, else the slots of this user's own queue. So
+    a job that is sent here counts together with the builds of this computer itself."""
+    if "locks" in computer:
+        return place_files(computer["locks"])
+    found = [Path.home() / QUEUE / f"slot-{index}.lock" for index in range(computer["places"])]
+    found[0].parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for file in found:
+        file.touch(mode=0o600)
+    return found
+
+
+def lock_file(path: Path, how: int, make: bool = False) -> int | None:
+    """The file, open and locked, or None when somebody else has the lock. It is free again when the process that holds it
+    ends. Who may read a file may lock it, so it does not matter which user made it."""
+    fd = os.open(path, os.O_RDONLY | (os.O_CREAT if make else 0), 0o600)
+    try:
+        fcntl.flock(fd, how | fcntl.LOCK_NB)
+        if os.fstat(fd).st_ino == os.stat(path).st_ino:  # else clean() has just removed it
+            return fd
+    except (BlockingIOError, FileNotFoundError):
+        pass
+    os.close(fd)
+    return None
+
+
+def there_env(computer: dict, given: dict[str, str]) -> dict[str, str]:
+    """The environment of a job: that of a login here, what the list and the caller set, the job counts, and the mark."""
+    os.environ.update({name: os.path.expanduser(value) for name, value in computer.get("env", {}).items()}, **given)
+    paths = [*map(os.path.expanduser, computer.get("path", [])), os.environ.get("PATH", os.defpath)]
+    return bus_env({**command_env(computer["jobs"], {SENT_ENV: "1"}), "PATH": ":".join(paths)})
+
+
+def look(computer: dict, thorough: bool = False) -> dict:
+    """What is free here, and in `why` what keeps this computer from taking a job now."""
+    found = {"host": os.uname().nodename, "clock": time.time(), "free": 0, "places": 0, "why": "", "disk_gb": 0.0,
+             "memory_gb": number(Path("/proc/meminfo"), "MemAvailable:") / 2**20,
+             **{kind: pressure(kind) for kind in ("cpu", "memory", "io")}}
+    try:
+        found["disk_gb"] = shutil.disk_usage(work_folder(computer)).free / 1e9
+        files = places_there(computer)
+        for file in files:
+            fd = lock_file(file, fcntl.LOCK_SH)  # shared: two that only count do not see each other
+            if fd is not None:
+                found["free"] += 1
+                os.close(fd)
+    except OSError as error:
+        return {**found, "why": f"{error.filename}: {error.strerror}"}
+    found["places"] = len(files)
+    if len(files) != computer.get("places", len(files)):
+        found["why"] = f"the list says {computer['places']} places, but {computer['locks']} has {len(files)}"
+    elif not shutil.which("rsync"):
+        found["why"] = "it has no rsync"
+    elif found["memory_gb"] < computer["memory_gb"]:
+        found["why"] = f"{found['memory_gb']:.1f} GB of memory free, {computer['memory_gb']} needed"
+    elif found["disk_gb"] < computer["disk_gb"]:
+        found["why"] = f"{found['disk_gb']:.0f} GB of disk free, {computer['disk_gb']} needed"
+    elif found["memory"] > 20:
+        found["why"] = f"its work waited for memory {found['memory']:.0f}% of the last minute"
+    elif thorough and "limit" in computer:
+        try:
+            run = subprocess.run([*map(os.path.expanduser, computer["limit"]), "true"], env=there_env(computer, {}),
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+            if run.returncode:
+                found["why"] = f"its limit command fails with exit code {run.returncode}: {run.stderr.strip()[-160:]}"
+        except (OSError, subprocess.TimeoutExpired) as error:
+            found["why"] = f"its limit command fails: {error}"
+    if not found["why"] and not found["free"]:
+        found["why"] = f"all {len(files)} places are busy"
+    return found
+
+
+def clean(computer: dict) -> None:
+    """In the background: the copy of a worktree that nobody used for a week goes, with all that was built in it."""
+    if os.fork():
+        return
+    try:
+        os.setsid()
+        nothing = os.open(os.devnull, os.O_RDWR)
+        for fd in range(3):
+            os.dup2(nothing, fd)  # ssh waits for whoever has them open
+        os.nice(19)
+        work, week = work_folder(computer), time.time() - 7 * 86400
+        for files in work.glob("*.files"):
+            tree = files.with_suffix("")
+            if files.stat().st_mtime < week and lock_file(tree.with_suffix(".lock"), fcntl.LOCK_EX, make=True) is not None \
+                    and files.stat().st_mtime < week:
+                if tree.exists():
+                    tree.rename(f"{tree}-{os.getpid()}.gone")  # at once, so that nobody ever builds in half of it
+                for suffix in (".files", ".job", ".start", ".lock"):
+                    tree.with_suffix(suffix).unlink(missing_ok=True)
+        for gone in work.glob("*.gone"):
+            subprocess.run(["sh", "-c", 'chmod -R u+rwX "$1"; rm -rf "$1"', "sh", str(gone)])
+    finally:
+        os._exit(0)
+
+
+class Caller:
+    """The other end of the line. Each word comes on a line of its own; an empty one is a sign of life."""
+
+    def __init__(self) -> None:
+        self.silence, self.heard, self.text, self.gone = 30.0, time.monotonic(), b"", False
+
+    def word(self, wait: float) -> str | None:
+        """The next one, or None when none came in that time. STOP also when the line is closed or was silent for too long."""
+        until = time.monotonic() + wait
+        while b"\n" not in self.text:
+            if self.gone or time.monotonic() - self.heard > self.silence:
+                self.gone = True
+                time.sleep(0.05)
+                return "STOP"
+            if not select.select([0], [], [], max(0.0, until - time.monotonic()))[0]:
+                return None
+            data = os.read(0, 65536)
+            self.gone, self.text, self.heard = not data, self.text + data, time.monotonic()
+        word, _, self.text = self.text.partition(b"\n")
+        return word.decode()
+
+
+def forget(tree: Path, files: dict[str, int]) -> None:
+    """Deletes what an earlier call sent and the worktree does not have any more. What was built there stays."""
+    listed, root = tree.with_suffix(".files"), os.path.realpath(tree)
+    try:
+        before = json.loads(listed.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        before = {}
+    for name in set(before) - set(files):
+        gone = tree / name
+        if not f"{os.path.realpath(gone.parent)}/".startswith(f"{root}/"):  # a job made a link there that leads out of it
+            continue
+        try:
+            gone.unlink()
+            for folder in gone.parents:
+                if folder == tree:
+                    break
+                folder.rmdir()
+        except OSError:  # it is gone already, or the folder has something else in it
+            pass
+    listed.with_suffix(".new").write_text(json.dumps(files), encoding="utf-8")
+    listed.with_suffix(".new").replace(listed)
+
+
+def job_processes(child: int, scope: Path | None) -> set[int]:
+    """What runs of the job: the processes below its first one, in its session, and in the scope that was made for it."""
+    found = descendants(child)
+    for facts in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            state, _, _, session = facts.read_text().rsplit(")", 1)[1].split()[:4]
+        except (OSError, ValueError):
+            continue
+        if session == str(child) and state not in "ZX":
+            found.add(int(facts.parent.name))
+    for listed in scope.rglob("cgroup.procs") if scope else ():
+        try:
+            found.update(map(int, listed.read_text().split()))
+        except OSError:
+            pass
+    return found
+
+
+def run_there(computer: dict, job: dict, caller: Caller, tree: Path) -> tuple[bool, int]:
+    """Whether the command ran, and its exit code. It gets no input, and what it leaves running ends with it."""
+    def end(signum: int) -> None:
+        for pid in sorted(job_processes(child.pid, scope)):  # the parent first, else it goes on when its child has ended
+            try:
+                os.kill(pid, signum)
+            except OSError:
+                pass
+
+    folder, start, started = tree / job["at"], tree.with_suffix(".job"), tree.with_suffix(".start")
+    folder.mkdir(parents=True, exist_ok=True)
+    started.unlink(missing_ok=True)
+    # What the limit command gets is this file. So it cannot change the arguments, as systemd-run does with ${x}, and no log
+    # of the system shows them. It runs beside the command: wherever the limit command puts the job, this writes down in
+    # which cgroup that is, and at the end what the job used there, before the cgroup goes with the last process in it.
+    start.write_text(f"""import os, signal, subprocess, sys
+os.unlink(sys.argv[0])
+signal.signal(signal.SIGTERM, lambda *_: None)  # the command gets it too, and its exit code counts
+command = {job["command"]!a}
+with open("/proc/self/cgroup") as source, open({str(started)!a}, "w") as note:
+    place = source.read().rpartition("::")[2].strip()
+    note.write(place)
+try:
+    code = subprocess.call(command)
+except OSError as error:
+    print(f"{PROG}: {{error.strerror}}: {{command[0]}}", file=sys.stderr)
+    code = 127 if isinstance(error, FileNotFoundError) else 126
+with open({str(started)!a}, "a") as note:
+    for name in ("cpu.stat", "memory.events", "memory.peak"):
+        try:
+            with open(f"{CGROUPS}{{place}}/{{name}}") as source:
+                note.write(f"\\n{{name}} {{source.read()}}")
+        except OSError:
+            pass
+sys.exit(128 - code if code < 0 else code)
+""")
+    command = [*map(os.path.expanduser, computer.get("limit", [])), sys.executable, "-I", "-S", str(start)]
+    begun = time.monotonic()
+    try:
+        child = subprocess.Popen(command, cwd=folder, env=there_env(computer, job["env"]), stdin=subprocess.DEVNULL,
+                                 start_new_session=True, preexec_fn=first_to_go)
+    except OSError as error:
+        say(f"the limit command over there does not start: {error}")
+        return False, EXIT_TIMEOUT
+    scope, place, peak, cpu = None, "", 0, 0  # scope: the job's own cgroup, when it has one
+    cancelled = memory = ended = False
+    stop = 0.0  # since when it is being ended
+    try:
+        while True:
+            if caller.word(0.2 if place else 0.02) == "STOP" and not cancelled:
+                cancelled, stop = True, stop or time.monotonic()
+                end(signal.SIGTERM)
+            ended = ended or child.poll() is not None
+            if not place and started.exists():
+                place = started.read_text().partition("\n")[0]
+                if place.endswith(".scope") and place != cgroup("self"):  # else others may be in it too
+                    scope = CGROUPS / place.lstrip("/")
+            if scope:
+                peak = max(peak, number(scope / "memory.peak"), number(started, "memory.peak"))
+                cpu = max(cpu, number(scope / "cpu.stat", "usage_usec"), number(started, "usage_usec"))
+                if not memory and (number(scope / "memory.events", "oom_kill") or number(started, "oom_kill")):
+                    memory, stop = True, stop or time.monotonic()  # the kernel ended a part of the job: now the rest goes
+                    end(signal.SIGKILL)
+            if ended:
+                left = job_processes(child.pid, scope)
+                if not left:
+                    break
+                if not stop:
+                    stop = time.monotonic()
+                    end(signal.SIGTERM)
+            if stop and time.monotonic() - stop > job["grace"]:
+                end(signal.SIGKILL)
+                if ended and time.monotonic() - stop > 2 * job["grace"] + 5:
+                    say(f"over there {len(left)} processes of the command do not end")
+                    break
+    finally:
+        if child.poll() is None:
+            end(signal.SIGKILL)
+    code = child.returncode if child.returncode >= 0 else 128 - child.returncode
+    if cancelled:
+        code = EXIT_LOST if caller.gone else 143
+    elif memory:  # systemd may have ended the rest with SIGTERM before this looked
+        code = 137
+    if not started.exists() and not cancelled:
+        say(f"the limit command over there failed with exit code {code}, so the command did not run")
+        return False, EXIT_TIMEOUT
+    used = f", {cpu / 1e6:.0f} s of processor and at most {size(peak)} of memory" if scope else ""
+    say(f"{'stopped' if cancelled else 'ended'} over there after {time.monotonic() - begun:.1f} s, exit code {code}{used}"
+        + (" (ended for memory, or killed)" if code == 137 else "")
+        + (" (nothing was heard from here any more)" if cancelled and caller.gone else ""))
+    return True, code
+
+
+def over_there() -> int:
+    """The program over there. What it is asked comes as one line of JSON, so nothing of it stands in a list of processes."""
+    caller, asked = Caller(), None
+    while asked is None:
+        asked = caller.word(1)
+    if asked == "STOP":
+        return 143
+    asked = json.loads(asked)
+    computer, job = asked["computer"], asked.get("job")
+    state = look(computer, asked.get("thorough", False))
+    if not job:
+        print(json.dumps({**state, "has": (work_folder(computer) / asked["tree"]).is_dir()}), flush=True)
+        clean(computer)
+        return 0
+    caller.silence, place = job["silence"], 0
+    tree = work_folder(computer) / job["name"]
+    if not state["why"]:
+        for _ in range(10):  # who only counts the places has each of them for a moment
+            place = next((index for index, file in enumerate(places_there(computer), 1)
+                          if lock_file(file, fcntl.LOCK_EX) is not None), 0)
+            if place:
+                break
+            time.sleep(0.05)
+        else:
+            state["why"] = f"all {state['places']} places are busy"
+    first = not tree.exists()
+    if not state["why"]:
+        try:
+            if lock_file(tree.with_suffix(".lock"), fcntl.LOCK_EX, make=True) is None:
+                state["why"] = "this worktree already runs a command there"
+            else:
+                tree.mkdir(mode=0o700, exist_ok=True)
+                forget(tree, job["files"])
+        except OSError as error:  # as when the disk is full
+            state["why"] = str(error)
+    if state["why"]:
+        print("FULL", state["why"], flush=True)
+        return EXIT_TIMEOUT
+    print("READY", json.dumps({"place": place, "places": state["places"], "first": first, "clock": time.time()}), flush=True)
+    while (word := caller.word(1)) != "GO":
+        if word == "STOP":
+            return 143
+    try:
+        ran, code = run_there(computer, job, caller, tree)
+        sizes = {}
+        for name in job["results"]:
+            found = [tree / name, *(tree / name).rglob("*")] if os.path.lexists(tree / name) else []
+            sizes[name] = sum(os.lstat(path).st_size for path in found) if found else None
+    except Exception as error:
+        say(f"it broke over there: {error!r}")
+        return EXIT_LOST
+    if caller.gone:
+        return EXIT_LOST
+    # The end of the output is this note, and without it the caller counts the command as lost. It is no exit code, since
+    # that may also come from ssh, and not the end of the line, since ssh does not show that when it shares a connection.
+    print("\0" + job["id"] + json.dumps({"ran": ran, "code": code, "results": sizes}), flush=True)
+    while job["results"] and caller.word(1) not in ("BYE", "STOP"):  # nobody else gets this worktree until they are back
+        pass
+    return 0
+
+
+OVER_THERE = (say, number, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env, place_files,
+              pressure, work_folder, places_there, lock_file, there_env, look, clean, Caller, forget, job_processes,
+              run_there, over_there)
+
+
+# --- another computer: what runs here -----------------------------------------------------------------
+
+SSH = ("ssh", "-T", *(f"-o{option}" for option in (
+    "BatchMode=yes", "ConnectTimeout=4", "ServerAliveInterval=5", "ServerAliveCountMax=4", "ForwardAgent=no", "ForwardX11=no",
+    "ClearAllForwardings=yes", "ControlPersist=60", "LogLevel=ERROR")))
+LINES = Path()  # the folder with the socket of each open connection; main_there() makes it
+# Seconds: for the answer of a computer, between two signs of life, without one, between two tries for a place.
+ASK, BEAT, SILENCE, AGAIN = 8.0, 5.0, 30.0, 5.0
+MOST, MOST_BACK = 200e6, 100e6  # bytes that go there, and come back, without --big
+# Never sent, also when git tracks them: the names that secrets have, in lower case.
+SECRET_NAMES = """.env .env.* *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.mobileprovision *.tfstate *.tfstate.* id_rsa*
+id_dsa* id_ecdsa* id_ed25519* .netrc _netrc .npmrc .pypirc .git-credentials .pgpass .htpasswd credentials credentials.json
+auth.json kubeconfig settings.local.json secrets.json secrets.y*ml secrets.toml service-account*.json""".split()
+EXAMPLES = (".env.example", ".env.sample", ".env.template")
+# The fields of a computer in the list; references/another-computer.md says what each one means.
+FIELDS = {"name": (str,), "host": (str,), "ssh": (str,), "folder": (str,), "jobs": (int,), "memory_gb": (int, float),
+          "disk_gb": (int, float), "repositories": (list,), "on": (bool,), "locks": (str,), "places": (int,),
+          "limit": (list,), "path": (list,), "env": (dict,), "admin": (str,)}
+OPTIONAL = ("on", "locks", "places", "limit", "path", "env", "admin")
+SHAPES = {"name": (r"\S.*", "a name"), "host": (r"\S+", "what `hostname` prints on that computer"),
+          "ssh": (r"\w[\w.@-]*", "a host alias, or user@host"), "admin": (r"\w[\w.@-]*", "a host alias, or user@host"),
+          "folder": (r"(?!.*\.\.)\w[\w./-]*", "a path below the home folder over there"), "locks": (r"/.+", "a whole path")}
+
+
+class Nowhere(Exception):
+    """The command ran on no other computer. The text says why."""
+
+
+class NoList(Nowhere):
+    """This user has no list of computers."""
+
+
+def read_json(path: Path) -> dict:
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Nowhere(f"{path} cannot be read ({error})") from None
+    return found if isinstance(found, dict) else {}
+
+
+def fault(entry: object, others: list[dict]) -> str:
+    """What is wrong with a computer in the list, or nothing. `others` are those before it."""
+    if not isinstance(entry, dict):
+        return "it is not an object"
+    missing = [name for name in FIELDS if name not in entry and name not in OPTIONAL]
+    if "locks" not in entry and "places" not in entry:
+        missing.append("locks or places")
+    if missing:
+        return f"it has no {', '.join(missing)}"
+    for name, value in entry.items():
+        if name not in FIELDS:  # another tool may use it; --status names it, since it may also be a mistake
+            continue
+        texts = value if isinstance(value, list) else value.values() if isinstance(value, dict) else ()
+        if type(value) not in FIELDS[name] or not all(isinstance(text, str) for text in texts):
+            return f"{name} cannot be {json.dumps(value)}"
+        if name in SHAPES and not re.fullmatch(SHAPES[name][0], value):
+            return f"{name} must be {SHAPES[name][1]}"
+        if name in ("jobs", "places") and value < 1:
+            return f"{name} must be at least 1"
+    if not all("/" in pattern for pattern in entry["repositories"]):
+        return "a repository is written as owner/name, and all of an owner as owner/*"
+    for other in others:
+        if other["name"] == entry["name"]:
+            return "this name is there twice"
+        if other["host"] == entry["host"] and other.get("locks", "") != entry.get("locks"):
+            return f"it is the same computer as {other['name']}, so both need the same `locks`"
+    return ""
+
+
+def the_list() -> tuple[Path, list]:
+    """The file with the team's computers, and what is in it. It is the same on all of them."""
+    named = os.environ.get("SWE_CONFIG", "").strip()
+    base = os.environ.get("XDG_CONFIG_HOME", "").strip() or "~/.config"
+    config = Path(named or f"{base}/@PLUGIN@/config.json").expanduser()
+    path = read_json(config).get("computers") if config.exists() else None
+    if not path:
+        raise NoList(f'no list of other computers ("computers" in {config})')
+    path = config.parent / Path(str(path)).expanduser()
+    entries = read_json(path).get("computers")
+    if not isinstance(entries, list):
+        raise Nowhere(f'{path} has no list "computers"')
+    return path, entries
+
+
+def own_places() -> str:
+    """The folder with the places of this computer, when the list names one."""
+    try:
+        entries = the_list()[1]
+    except NoList:
+        return ""
+    except Nowhere as error:
+        say(f"{error}; so this build may not count with the others on this computer")
+        return ""
+    return next((entry["locks"] for entry in entries if isinstance(entry, dict) and entry.get("host") == HOST != ""
+                 and isinstance(entry.get("locks"), str)), "")
+
+
+def computers() -> list[dict]:
+    """The computers of the list. One with a fault is not used, and that is said."""
+    path, entries = the_list()
+    good = []
+    for index, entry in enumerate(entries, 1):
+        wrong = fault(entry, good)
+        if wrong:
+            say(f"computer {isinstance(entry, dict) and entry.get('name') or index} in {path} is not used: {wrong}")
+        else:
+            good.append(entry)
+    return good
+
+
+def takers(known: list[dict], repositories: list[str], name: str | None) -> list[dict]:
+    """The other computers that take all of these repositories."""
+    found, what = [computer for computer in known if name in (None, computer["name"])], " and ".join(repositories)
+    for repository in repositories:
+        found = [computer for computer in found
+                 if any(fnmatch.fnmatchcase(repository, pattern.lower()) for pattern in computer["repositories"])]
+    if not found:
+        raise Nowhere(f"no computer of the list {f'is called {name} and ' if name else ''}takes {what}")
+    others = [computer for computer in found if computer["host"] != HOST]
+    if not others:
+        raise Nowhere(f"{name} is this computer" if name else f"only this computer of the list takes {what}")
+    on = [computer for computer in others if computer.get("on", True)]
+    if not on:
+        raise Nowhere(f"off in the list: {', '.join(computer['name'] for computer in others)}")
+    return on
+
+
+def git(folder: Path | str, *arguments: str) -> str:
+    """What git prints; nothing when it fails."""
+    run = subprocess.run(["git", "-C", str(folder), *arguments], stdin=subprocess.DEVNULL, capture_output=True)
+    return os.fsdecode(run.stdout) if run.returncode == 0 else ""
+
+
+def origin(root: Path) -> str:
+    """owner/name of the remote `origin`, in lower case. The whole address is never shown: it may hold a token."""
+    address = git(root, "config", "--get", "remote.origin.url").strip()
+    found = re.fullmatch(r"(?:[\w+.-]+://[^/]+|[^/:]+:(?!//))/*(.+?)(?:\.git)?/*", address)
+    return found.group(1).lower() if found else ""
+
+
+def to_send(roots: list[Path], base: Path, big: bool, tell: bool) -> dict[str, int]:
+    """The files of the worktrees as they are now, without what git ignores, and their sizes. The names start in `base`, the
+    folder that has all of them in it. Tells what stays here."""
+    files, secret, others = {}, [], []
+    for root in roots:
+        tracked, folder = set(git(root, "ls-files", "-z").split("\0")), "" if root == base else f"{root.relative_to(base)}/"
+        for name in sorted(tracked.union(git(root, "ls-files", "-z", "--others", "--exclude-standard").split("\0")) - {""}):
+            try:
+                info = os.lstat(os.path.join(root, name))
+            except OSError:  # git knows it and it is deleted here
+                continue
+            last = os.path.basename(name).lower()
+            if stat.S_ISDIR(info.st_mode):
+                if root / name not in roots:
+                    others.append(folder + name)
+            elif last not in EXAMPLES and any(fnmatch.fnmatchcase(last, pattern) for pattern in SECRET_NAMES) \
+                    or last.endswith(".env") and name not in tracked:  # a committed deploy/stg.env holds settings only
+                secret.append(folder + name)
+            else:
+                files[folder + name] = info.st_size
+    for what, names in (("never sent, for their names", secret), ("not sent, repositories of their own", others)):
+        if names and tell:
+            say(f"{what}: {', '.join(names[:8])}" + (f" and {len(names) - 8} more" if len(names) > 8 else ""))
+    if not files:
+        raise Nowhere("git names no file of this worktree")
+    total = sum(files.values())
+    if total > MOST and not big:
+        say(f"{total / 1e6:.0f} MB to send, and more than {MOST / 1e6:.0f} go only with --big. The largest is "
+            f"{max(files, key=files.get)}: what was built belongs into .gitignore")
+        sys.exit(EXIT_WRONG)
+    return files
+
+
+@functools.lru_cache(maxsize=None)
+def there_program() -> str:
+    """The source of the program that runs over there."""
+    import inspect
+    return "\n\n".join((
+        "from __future__ import annotations",
+        "import fcntl, json, os, re, select, shutil, signal, subprocess, sys, time\nfrom pathlib import Path",
+        f"PROG, JOB_LIMITS, WINDOWS, CGROUPS = {PROG!r}, {JOB_LIMITS!r}, False, Path({str(CGROUPS)!r})\n"
+        f"SENT_ENV, QUEUE = {SENT_ENV!r}, {QUEUE!r}\n"
+        f"EXIT_TIMEOUT, EXIT_LOST = {EXIT_TIMEOUT}, {EXIT_LOST}",
+        *map(inspect.getsource, OVER_THERE),
+        "os._exit(over_there())\n"))
+
+
+def ssh(computer: dict, first: bool = False) -> list[str]:
+    """All that goes to a computer takes the connection that the first question opened: on a slow line a login takes seconds.
+    Where there is none, each one logs in by itself."""
+    socket = LINES / hashlib.sha256(computer["name"].encode()).hexdigest()[:8]
+    return [*SSH, f"-oControlPath={socket}", f"-oControlMaster={'auto' if first else 'no'}"]
+
+
+def hang_up() -> None:
+    """Else each connection would stay open for a minute."""
+    for socket in LINES.iterdir():
+        try:
+            subprocess.run(["ssh", f"-oControlPath={socket}", "-Oexit", "x"], stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    shutil.rmtree(LINES, ignore_errors=True)
+
+
+def over_ssh(computer: dict, first: bool = False) -> list[str]:
+    """The command that starts it. Any login shell over there reads it alike: between its quotes is no other one like them,
+    and no backslash. Without exec, some would stay and keep the output open."""
+    packed = base64.b64encode(zlib.compress(there_program().encode(), 9)).decode()
+    start = f'import base64, zlib; exec(compile(zlib.decompress(base64.b64decode("{packed}")), "over there", "exec"))'
+    return [*ssh(computer, first), computer["ssh"], f"exec python3 -I -S -c '{start}'"]
+
+
+@functools.lru_cache(maxsize=None)
+def say_once(text: str) -> None:
+    """Who waits for a place hears the same answer every few seconds."""
+    say(text)
+
+
+def last_line(text: bytes) -> str:
+    return (text.decode("utf-8", "replace").strip().splitlines() or ["it does not say why"])[-1][:200]
+
+
+def ask(asked: list[dict], tree: str = "", thorough: bool = False) -> list[dict]:
+    """What look() says on each computer, all asked at once, and whether it has a copy of this worktree. In `why` also that
+    one did not answer."""
+    begun, until, lines, states = time.time(), time.monotonic() + ASK, [], []
+    try:
+        for computer in asked:
+            said = tempfile.TemporaryFile()  # not a pipe: the connection that stays open may keep it open, too
+            line = subprocess.Popen(over_ssh(computer, first=True), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=said, start_new_session=True)
+            line.said = said
+            lines.append(line)
+            try:
+                line.stdin.write(json.dumps({"computer": computer, "tree": tree, "thorough": thorough}).encode() + b"\n")
+                line.stdin.close()
+            except OSError:  # it has ended already; why comes below
+                pass
+            line.stdin = None
+        for computer, line in zip(asked, lines):
+            state = {"computer": computer, "free": 0}
+            try:
+                out = line.communicate(timeout=max(0.1, until - time.monotonic()))[0]
+                state.update(json.loads(out[out.rfind(b"\n", 0, -1) + 1:]))
+                if not begun - 1 < state["clock"] < time.time() + 1:  # a build there could take a changed file for an old one
+                    state["why"] = f"its clock is {state['clock'] - time.time():+.0f} s off"
+                if state["host"] != computer["host"]:  # it would not know its own entry, and send jobs to itself
+                    state["why"] = f"`hostname` prints {state['host']} there, and the list says {computer['host']}"
+            except subprocess.TimeoutExpired:
+                state["why"] = f"no answer in {ASK:.0f} s"
+            except (ValueError, TypeError):  # TypeError: the login shell printed a number, and nothing else came
+                line.said.seek(0)
+                state["why"] = f"not reachable: {last_line(line.said.read())}"
+            states.append(state)
+    finally:
+        for line in lines:
+            if line.poll() is None:
+                line.kill()
+    return states
+
+
+class Line:
+    """The way to the program over there. One thread writes: what is told, and a sign of life in every pause."""
+
+    def __init__(self, computer: dict, job: dict) -> None:
+        self.words, self.mark, self.held = queue.SimpleQueue(), b"\0" + job["id"].encode(), b""
+        self.ssh = subprocess.Popen(over_ssh(computer), stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+        self.tell(json.dumps({"computer": computer, "job": job}))
+        threading.Thread(target=self.write, daemon=True).start()
+
+    def tell(self, word: str | None) -> None:
+        self.words.put(word)
+
+    def write(self) -> None:
+        word = ""
+        while word is not None:
+            try:
+                word = self.words.get(timeout=BEAT)
+            except queue.Empty:
+                word = ""
+            try:
+                if word is None:
+                    self.ssh.stdin.close()
+                else:
+                    data = f"{word}\n".encode()
+                    while data:
+                        data = data[os.write(self.ssh.stdin.fileno(), data):]
+            except OSError:  # the line is gone, as whoever reads finds out
+                return
+
+    def answer(self) -> str:
+        for line in iter(self.ssh.stdout.readline, b""):  # a login shell may print something of its own first
+            if line.startswith((b"READY ", b"FULL ")):
+                return line.decode().strip()
+        return "FULL the line broke before the command ran"
+
+    def pass_on(self) -> dict | None:
+        """The output of the command as it comes, and then the note at its end; None when the line broke before."""
+        while data := self.ssh.stdout.read1(65536):
+            output, found, note = (self.held + data).partition(self.mark)
+            self.held = b""
+            if not found:  # the first part of the mark may be there
+                part = next((n for n in range(len(self.mark) - 1, 0, -1) if output.endswith(self.mark[:n])), 0)
+                output, self.held = output[:len(output) - part], output[len(output) - part:]
+            try:
+                sys.stdout.buffer.write(output)
+                sys.stdout.buffer.flush()
+            except BrokenPipeError:  # nobody reads it any more, as in `... | head`
+                os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+                raise Interrupted(128 + signal.SIGPIPE) from None
+            if found:
+                note += self.ssh.stdout.readline() if b"\n" not in note else b""
+                return json.loads(note) if note.endswith(b"\n") else None
+        return None
+
+    def end(self) -> None:
+        self.tell(None)
+        self.ssh.wait()  # so that all it says is out
+
+
+def rsync(computer: dict, names: list[str] | dict[str, int], *arguments: str) -> subprocess.CompletedProcess:
+    """Without ./ in front rsync takes a name that starts with # for a comment."""
+    return subprocess.run(["rsync", "-lptz", "--from0", "--files-from=-", "-e", " ".join(ssh(computer)), *arguments],
+                          input=b"\0".join(os.fsencode(f"./{name}") for name in names), capture_output=True,
+                          env={**os.environ, "LC_ALL": "C"}, start_new_session=True)
+
+
+def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
+    """The exit code, or None when the command did not run there. The names of files start in `base`."""
+    name, folder = computer["name"], f"{computer['folder']}/work/{job['name']}"
+    line, running, files = Line(computer, job), False, job["files"]
+    try:
+        word, _, rest = line.answer().partition(" ")
+        if word == "FULL":
+            say_once(f"{name}: {rest}")
+            return None
+        state, begun = json.loads(rest), time.monotonic()
+        ahead = state["clock"] - time.time()  # of the clock over there, but for the way of one line
+        if state["first"]:
+            say(f"copies this worktree to {name} for the first time: {len(files)} files, {sum(files.values()) / 1e6:.1f} MB")
+        # It compares times to the nanosecond: a file that changed twice in one second would else stay as it was first.
+        copy = rsync(computer, files, "--force", "--ignore-missing-args", "--modify-window=-1", "--stats", f"{base}/",
+                     f"{computer['ssh']}:{folder}/")
+        if copy.returncode not in (0, 24):  # 24: a file went away meanwhile
+            say(f"{name}: the copy failed: {last_line(copy.stderr)}")
+            return None
+        changed, sent = (int(re.sub(r"\D", "", re.search(rf"{text}: ([\d,.]+)", copy.stdout.decode())[1]))
+                         for text in ("files transferred", "Total bytes sent"))
+        say(f"runs on {name}, place {state['place']} of {state['places']}; sent {changed} of {len(files)} files, "
+            f"{sent / 1e6:.2f} MB in {time.monotonic() - begun:.1f} s")
+        running = True
+        line.tell("GO")
+        note = line.pass_on()
+        running = False
+        if not note:
+            line.end()
+            say(f"{name} was lost while the command ran; what still runs there ends by itself within half a minute")
+            return EXIT_LOST
+        code = note["code"] if note["ran"] else None
+        if job["results"]:
+            if note["ran"] and not bring_back(computer, f"{folder}/", base, note["results"], big):
+                code = code or EXIT_NO_RESULT
+            line.tell("BYE")
+        line.end()
+        time.sleep(max(0.0, ahead + 0.01))  # else a file changed right now would look older than what was built from it there
+        return code
+    except Interrupted as stop:
+        gone = not running
+        if running:
+            line.tell("STOP")
+            try:
+                gone = bool(line.pass_on())
+                line.end()
+            except Interrupted:  # the second one does not wait
+                pass
+        say("cancelled" + ("" if gone else f"; what still runs on {name} ends by itself within half a minute"))
+        return stop.code
+    finally:
+        line.tell(None)
+
+
+def bring_back(computer: dict, folder: str, base: Path, sizes: dict[str, int | None], big: bool) -> bool:
+    found, total = [name for name in sizes if sizes[name] is not None], sum(size or 0 for size in sizes.values())
+    if total > MOST_BACK and not big:
+        say(f"no result: {total / 1e6:.0f} MB, and more than {MOST_BACK / 1e6:.0f} come back only with --big")
+        return False
+    copy = rsync(computer, found, "-r", "--no-implied-dirs", f"{computer['ssh']}:{folder}", f"{base}/")
+    if copy.returncode:
+        say(f"no result: {last_line(copy.stderr)}")
+    for name in sizes:
+        if name not in found:
+            say(f"no result: {name} is not there")
+    return len(found) == len(sizes) and not copy.returncode
+
+
+def there(command: list[str], name: str | None, wait: int, results: list[str], env: dict[str, str], big: bool,
+          beside: list[str]) -> int:
+    """The exit code. Raises Nowhere when the command ran on no other computer."""
+    known, roots, repositories = computers(), [], []
+    for folder in (".", *beside):
+        top = Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n"))
+        repositories.append(origin(top) if top.name else "")
+        if not repositories[-1]:
+            what = "this folder" if folder == "." else folder
+            raise Nowhere(f"{what} is in no git worktree whose remote `origin` is owner/name on a host")
+        roots.append(top)
+    able, root, here = takers(known, repositories, name), roots[0], os.getcwd()
+    base = Path(os.path.commonpath(roots))  # what lies beside the worktree here lies beside it there, too
+    results = [os.path.join(here, result) for result in results]
+    if any(os.path.relpath(result, root).split("/")[0] in (".", "..") for result in results):
+        say("-o names a file or a folder inside this worktree")
+        sys.exit(EXIT_WRONG)
+    label = re.sub(r"[^A-Za-z0-9]+", "-", root.name).strip("-")[:40] or "worktree"
+    key = hashlib.sha256(os.fsencode(":".join(map(str, (HOST, *roots))))).hexdigest()[:10]
+    job = {"id": secrets.token_hex(8), "name": f"{label}-{key}", "at": os.path.relpath(here, base), "command": command,
+           "env": env, "results": [os.path.relpath(result, base) for result in results], "silence": SILENCE,
+           "grace": env_int(GRACE_ENV, 10, 0)}
+    until, first = time.monotonic() + wait, True
+    while True:
+        job["files"] = to_send(roots, base, big, first)
+        states = ask(able, job["name"])
+        for state in states:
+            if state["why"] and first:
+                say(f"{state['computer']['name']}: {state['why']}")
+        # First where a build of this worktree has only to do what changed, then the most free places.
+        for state in sorted((x for x in states if not x["why"]), key=lambda x: (not x["has"], -x["free"], x["cpu"])):
+            code = run_on(state["computer"], job, base, big)
+            if code is not None:
+                return code
+        if time.monotonic() >= until:
+            raise Nowhere("no other computer has a place")
+        if first:
+            say(f"waits up to {wait} s for a place there")
+        first = False
+        time.sleep(max(0.0, min(AGAIN, until - time.monotonic())))
+
+
+def there_status() -> int:
+    known = computers()
+    states = {state["computer"]["name"]: state for state in ask([computer for computer in known if computer.get("on", True)
+                                                                 and computer["host"] != HOST], thorough=True)}
+    for computer in known:
+        state = states.get(computer["name"], {"why": "off in the list"})
+        text = f"no: {state['why']}" if state["why"] else f"{state['free']} of {state['places']} places free"
+        if computer["host"] == HOST:
+            text = f"this computer, see {PROG} --status"
+        unknown = [name for name in computer if name not in FIELDS]
+        text += f"; fields it does not know: {', '.join(unknown)}" if unknown else ""
+        if "memory_gb" in state:
+            waited = (f"{state[kind]:.0f}% for {what}" for kind, what in (("cpu", "a processor"), ("memory", "memory"),
+                                                                          ("io", "the disk")))
+            text += (f"; {state['memory_gb']:.1f} GB of memory and {state['disk_gb']:.0f} GB of disk free; "
+                     f"in the last minute its work waited {', '.join(waited)}")
+        print(f"{computer['name']}: {text}; takes {', '.join(computer['repositories'])}")
+    return 0
+
+
+def main_there(argv: list[str]) -> int:
+    global LINES
+    problem, given, options, command, wait = "", {}, [], [], 0
+    try:
+        options, command = getopt.getopt(argv, "o:e:", ["on=", "wait=", "with=", "only-there", "big", "status"])
+        given = dict(options)
+        wait = int(given.get("--wait", 0))
+    except (getopt.GetoptError, ValueError) as error:
+        problem = str(error)
+    names, results, beside = ([value for option, value in options if option == wanted] for wanted in ("-e", "-o", "--with"))
+    if not problem and not command and "--status" not in given:
+        problem = "no command"
+    for name in names:
+        if name not in os.environ:
+            problem = f"{name} is not set here"
+    if problem:
+        say(f"{problem}; `{PROG} --help` lists the options of --there")
+        return EXIT_WRONG
+    if command and SENT_ENV in os.environ:
+        say("another computer sent this job here, and it goes no further: it runs here")
+        return main_run(command)
+    before = {}
+    for signum in {signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)}:
+        if signal.getsignal(signum) != signal.SIG_IGN:  # as under nohup
+            before[signum] = signal.signal(signum, raise_interrupted)
+    try:
+        for program in ("git", "ssh", "rsync"):
+            if WINDOWS or not shutil.which(program):
+                raise Nowhere("Windows cannot use another computer" if WINDOWS else f"this computer has no {program}")
+        LINES = Path(tempfile.mkdtemp(prefix="there-", dir="/tmp"))  # not in TMPDIR: the path of a socket has to be short
+        if "--status" in given:
+            return there_status()
+        return there(command, given.get("--on"), wait, results, {name: os.environ[name] for name in names}, "--big" in given,
+                     beside)
+    except Interrupted as stop:
+        say("cancelled; the command did not run")
+        return stop.code
+    except Nowhere as error:
+        why = str(error)
+    finally:
+        for signum, handler in before.items():
+            signal.signal(signum, handler)
+        if LINES.name:
+            hang_up()
+    if "--status" in given:
+        print(why)
+        return 0
+    if "--only-there" in given:
+        say(f"{why}; the command did not run")
+        return EXIT_TIMEOUT
+    say(f"{why}: it runs here")
+    return main_run(command)
+
+
 def main(argv: list[str]) -> int:
     no_slot = argv[:1] == ["--no-slot"]
     if no_slot:
@@ -1000,11 +1923,13 @@ def main(argv: list[str]) -> int:
         pass
     elif argv[:1] == ["--status"]:
         return main_status()
+    elif argv[:1] == ["--there"]:
+        return main_there(argv[1:])
     elif argv[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
         return 0
     if not argv or argv[0].startswith("-"):
-        say(f"usage: {PROG} [--no-slot] <command> [args...]   or   {PROG} --status | --help")
+        say(f"usage: {PROG} [--no-slot | --there] <command> [args...]   or   {PROG} --status | --help")
         return EXIT_USAGE
     return main_no_slot(argv) if no_slot else main_run(argv)
 

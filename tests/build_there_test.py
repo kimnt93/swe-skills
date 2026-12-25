@@ -1,0 +1,1102 @@
+#!/usr/bin/env python3
+"""Tests of the build-slot command with --there: a build on another computer. Linux only, standard library only.
+
+    python3 tests/build_there_test.py [-j JOBS] [part of a test's name]...
+    python3 tests/build_there_test.py --list FILE [-j 1] [part of a test's name]...
+
+The first form needs no other computer. A stand-in for ssh runs what it is given on this machine as sshd would: in another
+home folder, with the environment of a login, in a session of its own, and what is written goes through it. So a killed or a
+stopped stand-in is a line that breaks or is silent. Every test has folders of its own, so they run at the same time.
+
+The second form runs the same tests on the first two entries of a real list: two users of one computer that share two places,
+each with `limit`. They start only small commands there, and delete what they sent. What only the stand-in shows is skipped.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import builtins
+import concurrent.futures
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WAIT = 60.0
+REAL: list[dict] = []  # the two computers of --list
+HAS_SYSTEMD = os.path.isdir(f"/run/user/{os.getuid()}/systemd") if hasattr(os, "getuid") else False
+SCOPE = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+NOBODY = "192.0.2.1"  # an address that belongs to no computer
+# Runs the command with other waiting times or limits, or as another computer, which the command itself lets nobody change.
+LAUNCH = """
+import importlib.util, json, sys, time
+spec = importlib.util.spec_from_file_location("tool", sys.argv[1])
+tool = sys.modules["tool"] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+other = json.loads(sys.argv[2])
+now, ahead = time.time, other.pop("CLOCK", 0)
+time.time = lambda: now() + ahead
+for name, value in other.items():
+    assert hasattr(tool, name), name
+    setattr(tool, name, value)
+sys.exit(tool.main(sys.argv[3:]))
+"""
+# Runs the command as it is installed, on a computer of another name.
+INSTALLED = """
+import os, runpy, sys, types
+os.uname = lambda: types.SimpleNamespace(nodename="caller")
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+STAND_IN = """#!PYTHON
+import json, os, subprocess, sys, threading, time
+words = sys.argv[1:]
+while words[0].startswith("-"):
+    words.pop(0)
+with open(os.environ["STAND_IN"] + ".calls", "a") as file:
+    print(words[0], file=file)
+with open(os.environ["STAND_IN"]) as file:
+    host = json.load(file).get(words[0])
+if not host:
+    sys.exit(f"ssh: connect to host {words[0]} port 22: Connection timed out" * (words[0] != "") or 255)
+time.sleep(host.get("delay", 0))
+env = {"HOME": host["home"], "PATH": "/usr/local/bin:/usr/bin:/bin", "USER": "builder", "LANG": "C.UTF-8", "SSH_CONNECTION": "x"}
+command = " ".join(words[1:])
+if "uname" in host:
+    name = f"import os, types; os.uname = lambda: types.SimpleNamespace(nodename=\\"{host['uname']}\\"); "
+    command = command.replace("-c 'import ", f"-c '{name}import ", 1)
+child = subprocess.Popen([host.get("shell", "bash"), "-c", command], cwd=host["home"], env=env, start_new_session=True,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+def pump(source, target):
+    try:
+        while data := os.read(source, 65536):
+            while data:
+                data = data[os.write(target, data):]
+    except OSError:
+        pass
+
+threading.Thread(target=lambda: (pump(0, child.stdin.fileno()), child.stdin.close()), daemon=True).start()
+out = [threading.Thread(target=pump, args=(source.fileno(), target)) for source, target in ((child.stdout, 1), (child.stderr, 2))]
+for thread in out:
+    thread.start()
+for thread in out:
+    thread.join()
+os.close(1)
+code = child.wait()
+os._exit(code if code >= 0 else 255)
+"""
+# Gives the end of an output and the note behind it to the command, cut at every place.
+PIECES = """
+import importlib.util, io, sys, types
+spec = importlib.util.spec_from_file_location("tool", sys.argv[1])
+tool = sys.modules["tool"] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+
+class Pieces(io.RawIOBase):
+    def readable(self):
+        return True
+    def readinto(self, buffer):
+        piece = self.pieces.pop(0) if self.pieces else b""
+        buffer[:len(piece)] = piece
+        return len(piece)
+
+mark = bytes(1) + b"0123456789abcdef"
+output = b"a" + bytes(1) + b"b" + mark[:5] + b"c" + mark[:-1]
+text = output + mark + b'{"code": 3}' + bytes([10])
+for one in range(len(text)):
+    for two in range(one, min(one + 4, len(text))):
+        source, line = Pieces(), tool.Line.__new__(tool.Line)
+        source.pieces = [piece for piece in (text[:one], text[one:two], text[two:]) if piece]
+        line.mark, line.held, line.ssh = mark, b"", types.SimpleNamespace(stdout=io.BufferedReader(source))
+        assert line.pass_on() == {"code": 3}, (one, two)
+        sys.stdout.buffer.write(bytes([10]))
+print(output)
+"""
+FILES = """
+import hashlib, json, os, sys
+found = {}
+for folder, folders, names in os.walk("."):
+    folders[:] = [name for name in folders if name not in (".git", "build")]
+    for name in names + [name for name in folders if os.path.islink(os.path.join(folder, name))]:
+        path = os.path.join(folder, name)
+        found[path] = os.readlink(path) if os.path.islink(path) else [
+            hashlib.sha256(open(path, "rb").read()).hexdigest(), os.access(path, os.X_OK)]
+print(json.dumps(found, sort_keys=True))
+"""
+FACTS = """
+import json, os, sys
+print(json.dumps({"folder": os.getcwd(), "arguments": sys.argv[1:], "input": sys.stdin.read(), "env": dict(os.environ)}))
+"""
+
+
+def build() -> Path:
+    """Builds the plugin (as make build does) and returns the command."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PLUGIN_")}
+    run = subprocess.run([sys.executable, str(ROOT / "scripts" / "build.py")], env=env, capture_output=True, text=True)
+    if run.returncode:
+        sys.exit(f"build failed:\n{run.stdout}{run.stderr}")
+    name = re.search(r"built dist/(\S+):", run.stdout).group(1)
+    return ROOT / "dist" / name / "skills" / "build-slot" / "scripts" / f"{name}-build-slot.py"
+
+
+def wait_until(predicate, timeout: float = WAIT, what: str = "condition") -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+class ThereTest(unittest.TestCase):
+    maxDiff = None
+    script: Path
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="there-test-"))
+        self.addCleanup(subprocess.run, f"chmod -R u+w '{self.tmp}'; rm -rf '{self.tmp}'", shell=True)
+        self.mark = self.tmp.name.rpartition("-")[2].replace("_", "x")
+        self.procs: list[subprocess.Popen] = []
+        self.count = 0
+        for folder in ("bin", "a", "b"):
+            (self.tmp / folder).mkdir()
+        self.hosts = {"host-a": {"home": str(self.tmp / "a")}, "host-b": {"home": str(self.tmp / "b")}}
+        if REAL:
+            self.a, self.b = ({**entry, "repositories": ["some-org/*"]} for entry in REAL)
+        else:
+            locks = self.tmp / "locks"
+            locks.mkdir()
+            for number in (1, 2):
+                (locks / f"place-{number}.lock").touch()
+            common = {"host": os.uname().nodename, "folder": "builds", "locks": str(locks), "jobs": 3, "memory_gb": 0.1,
+                      "disk_gb": 0.1, "repositories": ["some-org/*"], **({"limit": [*SCOPE, "--"]} if HAS_SYSTEMD else {})}
+            self.a, self.b = ({"name": name, "ssh": f"host-{name}", **common} for name in ("a", "b"))
+            (self.tmp / "bin" / "ssh").write_text(STAND_IN.replace("PYTHON", sys.executable, 1))
+            (self.tmp / "bin" / "ssh").chmod(0o755)
+        own = ("SWE_", "BUILD_SLOT", "CARGO_", "GOFLAGS", "CMAKE_BUILD", "RUSTC_", "SCCACHE_", "PLUGIN_", "GIT_")
+        self.env = {name: value for name, value in os.environ.items() if not name.startswith(own)}
+        self.env.update(PATH=f"{self.tmp / 'bin'}:{os.environ['PATH']}", STAND_IN=str(self.tmp / "hosts.json"), GOENV="off",
+                        SWE_CONFIG=str(self.tmp / "config.json"), SWE_BUILD_SLOT_DIR=str(self.tmp / "queue"), SWE_JOBS_SLICE="",
+                        SWE_BUILD_SLOT_GRACE="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        (self.tmp / "config.json").write_text('{"agent_table": "x.md", "computers": "computers.json"}')
+        self.know(self.a, self.b)
+        self.root = self.worktree("one")
+        self.addCleanup(self.clean)
+
+    def clean(self) -> None:
+        for proc in self.procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        if REAL:
+            for computer in (self.a, self.b):
+                self.far(f"cd {computer['folder']} && rm -rf work/*-{self.mark}-* test-{self.mark}", computer)
+
+    # --- helpers ------------------------------------------------------------------------------------
+
+    def know(self, *computers: object, **more: object) -> None:
+        """Writes the list of computers, and what the stand-in knows."""
+        (self.tmp / "computers.json").write_text(json.dumps({"computers": computers, **more}))
+        (self.tmp / "hosts.json").write_text(json.dumps(self.hosts))
+
+    def git(self, *words: str, root: Path | None = None) -> None:
+        subprocess.run(["git", "-C", str(root or self.root), "-c", "user.name=x", "-c", "user.email=x@example.invalid", *words],
+                       env=self.env, check=True, capture_output=True)
+
+    def worktree(self, name: str, origin: str = "git@example.invalid:some-org/thing.git") -> Path:
+        root = self.tmp / f"{name}-{self.mark}"
+        root.mkdir()
+        self.git("init", "-q", root=root)
+        self.git("remote", "add", "origin", origin, root=root)
+        (root / "a.txt").write_text("one\n")
+        return root
+
+    def write(self, name: str, text: str = "x\n", mode: int = 0o644) -> Path:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(mode)
+        return path
+
+    def command(self, words: tuple[object, ...], other: dict[str, object]) -> list[str]:
+        other = {"BEAT": 0.3, "AGAIN": 0.3, **({} if REAL else {"HOST": "caller"}), **other}
+        return [sys.executable, "-c", LAUNCH, str(self.script), json.dumps(other), "--there", *map(str, words)]
+
+    def there(self, *words: object, root: Path | None = None, env: dict[str, str] | None = None, input: str = "",
+              **other: object) -> subprocess.CompletedProcess:
+        """Runs `--there <words>` in the worktree; `other` are other waiting times and limits."""
+        return subprocess.run(self.command(words, other), cwd=root or self.root, env={**self.env, **(env or {})}, text=True,
+                              capture_output=True, input=input, timeout=WAIT, encoding="utf-8", errors="surrogateescape")
+
+    def start(self, *words: object, root: Path | None = None, **other: object) -> subprocess.Popen:
+        self.count += 1
+        log = self.tmp / f"{self.count}.log"
+        with open(log, "w") as file:
+            proc = subprocess.Popen(self.command(words, other), cwd=root or self.root, env=self.env, stdin=subprocess.DEVNULL,
+                                    stdout=file, stderr=subprocess.STDOUT, start_new_session=True)
+        proc.log = log
+        self.procs.append(proc)
+        return proc
+
+    def far(self, command: str, computer: dict | None = None) -> str:
+        """What a shell command prints over there; it starts in the home folder."""
+        ssh = [shutil.which("ssh", path=self.env["PATH"]), "-T", "-oBatchMode=yes", (computer or self.a)["ssh"], "bash -s"]
+        return subprocess.run(ssh, input=command, env=self.env, text=True, capture_output=True, timeout=WAIT).stdout.strip()
+
+    def tree(self, computer: dict | None = None, name: str = "one") -> str:
+        """The copy of a worktree over there, as a pattern."""
+        return f"{(computer or self.a)['folder']}/work/{name}-{self.mark}-*"
+
+    def nap(self) -> str:
+        """The seconds of a sleep that no other test has."""
+        self.count += 1
+        return f"300.{int(hashlib.sha256(f'{self.mark}{self.count}{secrets.token_hex(4)}'.encode()).hexdigest()[:10], 16)}"
+
+    def alive(self, nap: str, computer: dict | None = None) -> int:
+        return int(self.far(f"pgrep -fc '^sleep {nap}$'", computer) or 0)
+
+    def assertSays(self, run: subprocess.CompletedProcess, *texts: str) -> None:
+        for text in texts:
+            self.assertRegex(run.stderr, text)
+
+    def assertHere(self, run: subprocess.CompletedProcess, why: str, more: str = "") -> None:
+        """`pwd` ran here, and one line says why."""
+        self.assertEqual((run.returncode, run.stdout), (0, f"{self.root}\n"), run.stderr)
+        self.assertRegex(run.stderr, rf"^\S+-build-slot: {why}: it runs here\n{more}$")
+
+    def calls(self) -> list[str]:
+        """The names that the stand-in was called with."""
+        path = self.tmp / "hosts.json.calls"
+        return path.read_text().split() if path.exists() else []
+
+    # --- what goes there ----------------------------------------------------------------------------
+
+    def test_the_second_build_sends_only_what_changed(self) -> None:
+        """The command as it is installed, with its own waiting times."""
+        job = ["sh", "-c", "mkdir -p build; [ -e build/done ] && echo built before; cat a.txt | tee build/done"]
+        plain = [sys.executable, *([] if REAL else ["-c", INSTALLED]), str(self.script), "--there", *job]
+
+        def run() -> tuple[str, str]:
+            done = subprocess.run(plain, cwd=self.root, env=self.env, capture_output=True, text=True, timeout=WAIT)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertRegex(done.stderr, r"ended over there after \d+\.\d s, exit code 0")
+            return done.stdout, done.stderr
+
+        self.know(self.a)
+        first, said = run()
+        self.assertEqual(first, "one\n")
+        self.assertRegex(said, rf"copies this worktree to {self.a['name']} for the first time: 1 files, 0\.0 MB\n")
+        self.assertRegex(said, rf"runs on {self.a['name']}, place \d of \d+; sent 1 of 1 files, 0\.\d\d MB in \d+\.\d s\n")
+        again, said = run()
+        self.assertEqual(again, "built before\none\n")
+        self.assertRegex(said, "sent 0 of 1 files")
+        self.assertNotIn("first time", said)
+        before = os.stat(self.root / "a.txt")
+        (self.root / "a.txt").write_text("two\n")  # as long as before, and changed within the same second
+        moment = before.st_mtime_ns + (1 if before.st_mtime_ns % 10**9 < 10**9 - 1 else -1)
+        os.utime(self.root / "a.txt", ns=(moment, moment))
+        self.assertEqual(run()[0], "built before\ntwo\n")
+        self.assertFalse((self.root / "build").exists(), "what was built came back without being asked for")
+
+    def test_the_worktree_goes_as_it_is_now(self) -> None:
+        list_there, list_here = ("python3", "-c", FILES), [sys.executable, "-c", FILES]
+
+        def same() -> None:
+            run = self.there(*list_there)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            here = subprocess.run(list_here, cwd=self.root, capture_output=True, text=True, check=True).stdout
+            self.assertEqual({name: value for name, value in json.loads(run.stdout).items()},
+                             {name: value for name, value in json.loads(here).items() if not name.endswith(".log")})
+
+        self.write(".gitignore", "*.log\nbuild/\n")
+        self.write("changed.txt")
+        self.write("deleted.txt")
+        self.write("becomes-a-folder")
+        self.write("becomes-a-file/inner.txt")
+        self.write("run.sh", "#!/bin/sh\necho ran\n", 0o755)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "x")
+        self.write("changed.txt", "not committed\n")
+        (self.root / "deleted.txt").unlink()
+        self.write("only/one/new.txt")
+        self.write("ignored.log")
+        self.write("build/ignored.txt")
+        (self.root / "link").symlink_to("changed.txt")
+        (self.root / "folder-link").symlink_to("only")
+        (self.root / "nowhere").symlink_to("/does/not/exist")
+        for name in ("with space.txt", "#hash.txt", "-dash.txt", ";semi.txt", "new\nline.txt", "ünï.txt", "'quote\".txt", "back\\slash"):
+            self.write(name, name)
+        (self.root / os.fsdecode(b"\xff\xfe.bin")).write_bytes(b"\0\xff")
+        same()
+        self.assertEqual(self.there("./run.sh").stdout, "ran\n")
+        self.assertEqual(self.far(f"cd {self.tree()}/ && ls -d .git build ignored.log 2>/dev/null; mkdir -p build/sub only/built; "
+                                  "echo kept > build/sub/x"), "")
+        shutil.rmtree(self.root / "only")
+        (self.root / "folder-link").unlink()
+        (self.root / "changed.txt").rename(self.root / "moved.txt")
+        (self.root / "becomes-a-folder").unlink()
+        self.write("becomes-a-folder/inner.txt")
+        shutil.rmtree(self.root / "becomes-a-file")
+        self.write("becomes-a-file")
+        same()
+        self.assertEqual(self.far(f"cd {self.tree()}/ && cat build/sub/x && ls only"), "kept\nbuilt", "what was built there is gone")
+
+    def test_a_link_that_a_job_made_there_leads_no_deletion_out_of_the_worktree(self) -> None:
+        self.write("folder/x.txt")
+        self.assertEqual(self.there("true").returncode, 0)
+        aside = f"{self.a['folder']}/test-{self.mark}"
+        self.far(f"mkdir -p {aside} && echo precious > {aside}/x.txt && cd {self.tree()}/ && rm -r folder && ln -s ~/{aside} folder")
+        shutil.rmtree(self.root / "folder")
+        self.assertEqual(self.there("true").returncode, 0)
+        self.assertEqual(self.far(f"cat {aside}/x.txt"), "precious")
+
+    def test_a_file_with_the_name_of_a_secret_never_goes(self) -> None:
+        secret = [".env", "config/.env.production", "deploy.pem", "ID_RSA_trial", "credentials.json", ".npmrc", "keys/server.key"]
+        for name in secret:
+            self.write(name, "not-a-real-secret\n")
+        settings = [".env.example", "deploy/stg.env", "environment.txt"]
+        for name in settings:
+            self.write(name)
+        self.git("add", "-Af")
+        self.git("commit", "-qm", "x")
+        self.write("local.env", "not-a-real-secret\n")  # new, so nobody has looked at it
+        run = self.there("sh", "-c", "grep -rl not-a-real-secret . ; find . -type f")
+        self.assertEqual(sorted(run.stdout.split()), sorted(f"./{name}" for name in [*settings, "a.txt"]), run.stderr)
+        said = re.search(r"never sent, for their names: (.*)\n", run.stderr).group(1)
+        self.assertEqual(set(said.split(", ")), {*secret, "local.env"})
+        (self.root / "environment.txt").rename(self.root / "secrets.toml")
+        self.assertNotIn("environment", self.there("ls").stdout, "it stayed there under its old name")
+
+    def test_a_repository_in_the_worktree_stays_here_and_is_named(self) -> None:
+        inner = self.root / "vendor" / "thing"
+        inner.mkdir(parents=True)
+        self.git("init", "-q", root=inner)
+        (inner / "x.txt").write_text("x")
+        run = self.there("find", ".", "-name", "x.txt")
+        self.assertEqual((run.returncode, run.stdout), (0, ""), run.stderr)
+        self.assertSays(run, "not sent, repositories of their own: vendor/thing/")
+        self.git("remote", "add", "origin", "git@example.invalid:some-org/inner.git", root=inner)
+        run = self.there("--with", "vendor/thing", "find", ".", "-name", "x.txt")
+        self.assertEqual((run.returncode, run.stdout), (0, "./vendor/thing/x.txt\n"), run.stderr)
+        self.assertNotIn("not sent", run.stderr)
+
+    def test_a_worktree_beside_this_one_goes_along(self) -> None:
+        """For a build that reads ../library: there it lies as it does here."""
+        library = self.worktree("library", "git@example.invalid:some-org/library.git")
+        (library / "x.txt").write_text("of the library\n")
+        (library / ".env").write_text("not-a-real-secret\n")
+        self.write("deep/y.txt")
+        beside = f"../../{library.name}"
+        job = f"cat {beside}/x.txt > ../out.txt; ls -A {beside}; mkdir -p {beside}/build; pwd"
+        for files in (r"a\.txt\nx\.txt\n", r"a\.txt\nbuild\n"):  # the second time what was built is there, and x.txt went
+            run = self.there("--with", beside, "-o", "../out.txt", "sh", "-c", job, root=self.root / "deep")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertRegex(run.stdout, rf"^{files}/.*/work/one-{self.mark}-\w+/one-{self.mark}/deep\n$")
+            self.assertSays(run, rf"never sent, for their names: {library.name}/\.env\n")
+            self.assertEqual((self.root / "out.txt").read_text(), "of the library\n" if (library / "x.txt").exists() else "")
+            (library / "x.txt").unlink(missing_ok=True)
+        beside = f"../{library.name}"
+        self.assertEqual(self.there("--with", beside, "-o", f"{beside}/a.txt", "true").returncode, 64)
+        self.git("remote", "set-url", "origin", "git@example.invalid:other-org/library.git", root=library)
+        self.assertHere(self.there("--with", beside, "pwd"), "no computer of the list takes some-org/thing and other-org/library")
+        self.assertHere(self.there("--with", "../missing", "pwd"),
+                        r"\.\./missing is in no git worktree whose remote `origin` is owner/name on a host")
+
+    def test_too_much_to_send_is_refused(self) -> None:
+        self.write("forgotten.bin", "x" * 5000)
+        self.write("small.bin", "x" * 50)
+        run = self.there("true", MOST=1000)
+        self.assertEqual(run.returncode, 64, run.stderr)
+        self.assertSays(run, r"more than 0 go only with --big. The largest is forgotten.bin: what was built belongs into .gitignore")
+        self.assertEqual(self.far(f"ls -d {self.tree()} 2>/dev/null"), "")
+        self.assertEqual(self.there("--big", "wc", "-c", "forgotten.bin", MOST=1000).stdout, "5000 forgotten.bin\n")
+        self.write(".gitignore", "*.bin\n")
+        self.assertEqual(self.there("true", MOST=1000).returncode, 0)
+
+    # --- how it runs --------------------------------------------------------------------------------
+
+    def test_it_runs_in_the_same_folder_with_the_same_arguments(self) -> None:
+        self.write("deep/er/x.txt")
+        arguments = ["a b", "", "$HOME", "`id`", "'", '"', "\\", "*", "~", "ü", "new\nline", "-x", "--there", "--", "{}", "%s"]
+        run = self.there("--", "python3", "-c", FACTS, *arguments, root=self.root / "deep" / "er", input="not for it")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        facts = json.loads(run.stdout)
+        self.assertEqual(facts["arguments"], arguments)
+        self.assertRegex(facts["folder"], rf"/work/one-{self.mark}-[0-9a-f]{{10}}/deep/er$")
+        self.assertEqual(facts["input"], "")
+
+    def test_no_variable_goes_along_but_the_named_ones(self) -> None:
+        aside = f"{self.a['folder']}/test-{self.mark}"
+        self.far(f"mkdir -p {aside} && printf '#!/bin/sh\\necho from the list\\n' > {aside}/tool-of-ours && chmod +x {aside}/tool-of-ours")
+        self.know({**self.a, "env": {"CACHE": "~/cache", "WORDS": "a ~ b", "BOTH": "list"}, "path": [f"~/{aside}"]})
+        mine = {"TOKEN_OF_THIS_COMPUTER": "x", "GIVEN": "a 'b' \"c\"\n$d", "BOTH": "caller", "CARGO_BUILD_JOBS": "99"}
+        run = self.there("-e", "GIVEN", "-e", "BOTH", "python3", "-c", FACTS, env=mine)
+        env, home = json.loads(run.stdout)["env"], self.far("echo $HOME")
+        self.assertEqual([env.get(name) for name in ("GIVEN", "BOTH", "CACHE", "WORDS", "HOME")],
+                         [mine["GIVEN"], "caller", f"{home}/cache", "a ~ b", home])
+        jobs = self.a["jobs"]
+        self.assertEqual([env.get(name) for name in ("CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL", "GOFLAGS")],
+                         [str(jobs), str(jobs), f"-p={jobs}"])
+        self.assertNotIn("TOKEN_OF_THIS_COMPUTER", env)
+        self.assertEqual([name for name in env if name.startswith("SWE_")], ["SWE_BUILD_SLOT_SENT"])
+        self.assertEqual(self.there("tool-of-ours").stdout, "from the list\n")
+        self.assertEqual(self.there("-e", "NOT_SET", "true").returncode, 64)
+
+    def test_the_exit_code_is_that_of_the_command(self) -> None:
+        for code in (1, 64, 66, 69, 75, 143, 255):  # also those that --there and ssh use themselves
+            run = self.there("--only-there", "sh", "-c", f"echo it ran; exit {code}")
+            self.assertEqual((run.returncode, run.stdout), (code, "it ran\n"), run.stderr)
+        self.assertEqual(self.there("--only-there", "sh", "-c", "kill -9 $$").returncode, 137)
+        self.assertEqual(self.there("--only-there", "no-such-program").returncode, 127)
+        self.assertEqual(self.there("--only-there", "./a.txt").returncode, 126)
+
+    def test_output_comes_back_as_it_is(self) -> None:
+        run = self.there("sh", "-c", "echo out; echo err >&2")
+        self.assertEqual(run.stdout, "out\n")
+        self.assertIn("\nerr\n", run.stderr)
+        code = "import random, sys; random.seed(7); sys.stdout.buffer.write(random.randbytes(3 << 20))"
+        run = subprocess.run(self.command(("python3", "-c", code), {}), cwd=self.root, env=self.env, capture_output=True, timeout=WAIT)
+        here = subprocess.run([sys.executable, "-c", code], capture_output=True).stdout
+        self.assertEqual(hashlib.sha256(run.stdout).hexdigest(), hashlib.sha256(here).hexdigest())
+
+    def test_the_note_behind_the_output_is_found_in_any_pieces(self) -> None:
+        run = subprocess.run([sys.executable, "-c", PIECES, str(self.script)], capture_output=True, timeout=WAIT)
+        *outputs, one, _ = run.stdout.split(b"\n")
+        self.assertEqual((run.returncode, set(outputs)), (0, {ast.literal_eval(one.decode())}), run.stderr)
+
+    def test_a_reader_that_stops_ends_the_command(self) -> None:
+        word = f"yes-{self.mark}"
+        line = f"{shlex.join(self.command(('yes', word), {}))} | head -n 1; exit ${{PIPESTATUS[0]}}"
+        run = subprocess.run(["bash", "-c", line], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=WAIT)
+        self.assertEqual((run.stdout, run.returncode), (f"{word}\n", 141), run.stderr)
+        self.assertEqual(self.far(f"pgrep -fc '^yes {word}$'"), "0")
+
+    def test_results_come_back_only_when_they_are_named(self) -> None:
+        self.write("sub/x.txt")
+        (self.root / "sub").chmod(0o700)
+        job = ("mkdir -p out/deep && printf 'a\\0b' > out/deep/r.bin && echo text > '#report one.txt' && echo no > unnamed.txt && "
+               "chmod 755 out/deep/r.bin && ln -s deep/r.bin out/link && echo made > sub/made.txt")
+        run = self.there("-o", "../out", "-o", "../#report one.txt", "-o", "made.txt", "sh", "-c", f"cd .. && {job}", root=self.root / "sub")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((self.root / "out/deep/r.bin").read_bytes(), b"a\0b")
+        self.assertTrue(os.access(self.root / "out/deep/r.bin", os.X_OK))
+        self.assertEqual(os.readlink(self.root / "out/link"), "deep/r.bin")
+        self.assertEqual([(self.root / name).read_text() for name in ("#report one.txt", "sub/made.txt")], ["text\n", "made\n"])
+        self.assertFalse((self.root / "unnamed.txt").exists())
+        self.assertEqual((self.root / "sub").stat().st_mode & 0o777, 0o700, "a folder here got the rights of the one over there")
+
+    def test_a_result_that_does_not_come_back_is_said(self) -> None:
+        run = self.there("-o", "missing.txt", "-o", "there.txt", "sh", "-c", "echo x > there.txt")
+        self.assertEqual(run.returncode, 66, run.stderr)
+        self.assertSays(run, "no result: missing.txt is not there")
+        self.assertTrue((self.root / "there.txt").exists(), "the other one did not come")
+        self.assertEqual(self.there("-o", "missing.txt", "sh", "-c", "exit 3").returncode, 3, "the command's own code is lost")
+        large = ("-o", "large.bin", "sh", "-c", "head -c 3000000 /dev/zero > large.bin")
+        run = self.there(*large, MOST_BACK=1e6)
+        self.assertEqual(run.returncode, 66, run.stderr)
+        self.assertSays(run, "no result: 3 MB, and more than 1 come back only with --big")
+        self.assertFalse((self.root / "large.bin").exists())
+        self.assertEqual(self.there("--big", *large, MOST_BACK=1e6).returncode, 0)
+        self.assertEqual((self.root / "large.bin").stat().st_size, 3000000)
+
+    # --- how it ends --------------------------------------------------------------------------------
+
+    def stubborn(self, nap: str) -> tuple[str, ...]:
+        """Four processes that a SIGTERM does not end, one of them in a session of its own and without its parent."""
+        aside = f"(setsid sleep {nap} &);" if REAL or HAS_SYSTEMD else f"sleep {nap} &"
+        return "sh", "-c", f"trap '' TERM; sleep {nap} & sleep {nap} & {aside} echo up; wait; sleep {nap} & sleep {nap}"
+
+    def test_a_cancel_ends_every_process_there(self) -> None:
+        for signum, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)):
+            with self.subTest(signum=signum):
+                nap = self.nap()
+                proc = self.start("--only-there", *self.stubborn(nap))
+                wait_until(lambda: self.alive(nap) == 3, what="the command")
+                self.assertIn("up\n", proc.log.read_text(), "the output did not come while the command ran")
+                begun = time.monotonic()
+                proc.send_signal(signum)
+                self.assertEqual(proc.wait(WAIT), code, proc.log.read_text())
+                self.assertGreater(time.monotonic() - begun, 0.9, "nobody got the time to end by itself")
+                self.assertEqual(self.alive(nap), 0)
+                self.assertRegex(proc.log.read_text(), r"stopped over there after .*\n\S+-build-slot: cancelled\n$")
+
+    def test_a_cancelled_command_can_end_by_itself(self) -> None:
+        nap = self.nap()
+        proc = self.start("--only-there", "sh", "-c", f"trap 'echo bye; exit 0' TERM; echo up; sleep {nap} & wait")
+        wait_until(lambda: "up\n" in proc.log.read_text(), what="the command")
+        proc.terminate()
+        self.assertEqual(proc.wait(WAIT), 143)
+        self.assertIn("\nbye\n", proc.log.read_text())
+        self.assertEqual(self.alive(nap), 0)
+
+    def test_a_second_cancel_does_not_wait(self) -> None:
+        nap = self.nap()
+        self.env["SWE_BUILD_SLOT_GRACE"] = "8"
+        proc = self.start("--only-there", *self.stubborn(nap))
+        wait_until(lambda: "up\n" in proc.log.read_text(), what="the command")
+        proc.terminate()
+        time.sleep(1)
+        self.assertIsNone(proc.poll())
+        proc.terminate()
+        begun = time.monotonic()
+        self.assertEqual(proc.wait(WAIT), 143)
+        self.assertLess(time.monotonic() - begun, 3)
+        self.assertIn("ends by itself within half a minute", proc.log.read_text())
+        wait_until(lambda: self.alive(nap) == 0, what="the processes to end")
+
+    def test_a_caller_that_is_killed_leaves_nothing_there(self) -> None:
+        nap = self.nap()
+        proc = self.start("--only-there", *self.stubborn(nap))
+        wait_until(lambda: self.alive(nap) == 3, what="the command")
+        proc.kill()
+        proc.wait()
+        wait_until(lambda: self.alive(nap) == 0, what="the processes to end")
+
+    def lines(self, proc: subprocess.Popen) -> list[int]:
+        return [int(pid) for pid in Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()]
+
+    def test_a_line_that_breaks_ends_the_command_there(self) -> None:
+        nap = self.nap()
+        proc = self.start("--only-there", *self.stubborn(nap))
+        wait_until(lambda: self.alive(nap) == 3, what="the command")
+        line, = self.lines(proc)
+        os.kill(line, signal.SIGKILL)
+        self.assertEqual(proc.wait(WAIT), 69, proc.log.read_text())
+        self.assertIn(" was lost while the command ran", proc.log.read_text())
+        wait_until(lambda: self.alive(nap) == 0, what="the processes to end")
+
+    def test_a_silent_line_ends_the_command_there(self) -> None:
+        nap = self.nap()
+        proc = self.start("--only-there", *self.stubborn(nap), SILENCE=2.0)
+        wait_until(lambda: self.alive(nap) == 3, what="the command")
+        time.sleep(3)
+        self.assertEqual(self.alive(nap), 3, "it ended although signs of life came")
+        both = [proc.pid, *self.lines(proc)]
+        for pid in both:
+            os.kill(pid, signal.SIGSTOP)
+        try:
+            wait_until(lambda: self.alive(nap) == 0, what="the processes to end")
+        finally:
+            for pid in both:
+                os.kill(pid, signal.SIGCONT)
+        self.assertEqual(proc.wait(WAIT), 69, proc.log.read_text())
+        self.assertIn("(nothing was heard from here any more)", proc.log.read_text())
+
+    def test_what_the_command_leaves_running_ends_with_it(self) -> None:
+        if not REAL and not HAS_SYSTEMD:
+            self.skipTest("no systemd for this user")
+        nap = self.nap()
+        run = self.there("--only-there", "sh", "-c", f"(setsid sleep {nap} >/dev/null 2>&1 &); sleep 0.5; exit 5")
+        self.assertEqual(run.returncode, 5, run.stderr)
+        self.assertEqual(self.alive(nap), 0)
+
+    def test_too_much_memory_ends_the_command(self) -> None:
+        """A limit of its own, so that nobody else over there is touched."""
+        if not REAL and not HAS_SYSTEMD:
+            self.skipTest("no systemd for this user")
+        limit, hog = [*SCOPE, "--property=MemoryMax=80M", "--property=MemorySwapMax=0", "--"], ["python3", "-c", "x = bytearray(300 << 20)"]
+        run = self.there("--only-there", "sh", "-c", f"{shlex.join([*limit, *hog])}; exit 143")
+        self.assertEqual(run.returncode, 143, "the memory of another job in the same slice counted")
+        self.know({**self.a, "limit": limit})
+        run = self.there("--only-there", *hog)
+        self.assertEqual(run.returncode, 137, run.stderr)
+        self.assertSays(run, r"exit code 137, .* and at most \d+ MB of memory \(ended for memory, or killed\)")
+        nap = self.nap()  # a part of the job is ended, and the rest would go on, as make or cargo do
+        run = self.there("--only-there", "sh", "-c", f"{shlex.join(hog)}; echo went on; sleep {nap}")
+        self.assertEqual(run.returncode, 137, run.stderr)
+        self.assertEqual(self.alive(nap), 0)
+
+    # --- which computer -----------------------------------------------------------------------------
+
+    def test_a_computer_that_is_off_is_passed_by(self) -> None:
+        off = {**self.a, "name": "gone", "ssh": NOBODY}
+        self.know(off, self.a)
+        run = self.there("--only-there", "pwd")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertSays(run, rf"gone: not reachable: ssh: connect to host {NOBODY} port 22: .*\n", rf"runs on {self.a['name']}")
+        self.know(off)
+        run = self.there("pwd")
+        self.assertEqual((run.returncode, run.stdout), (0, f"{self.root}\n"), run.stderr)
+        self.assertSays(run, "no other computer has a place: it runs here\n")
+        run = self.there("--only-there", "touch", "ran")
+        self.assertEqual(run.returncode, 75, run.stderr)
+        self.assertSays(run, "no other computer has a place; the command did not run\n")
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_one_that_does_not_answer_holds_nobody_up(self) -> None:
+        self.hosts["host-a"]["delay"] = 30
+        self.know(self.a, self.b) if not REAL else self.know(self.a)
+        run = self.there("--only-there", "true", ASK=0.01 if REAL else 3.0)
+        self.assertSays(run, rf"{self.a['name']}: no answer in \d s\n")
+        self.assertEqual(run.returncode, 75 if REAL else 0, run.stderr)
+
+    def test_all_are_asked_at_once(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in answers as late as this test needs")
+        for host in self.hosts.values():
+            host["delay"] = 2
+        self.know(self.a, self.b, {**self.a, "name": "c"}, {**self.a, "name": "d"})
+        begun = time.monotonic()
+        self.assertEqual(self.there("--status").stdout.count("places free"), 4)
+        self.assertLess(time.monotonic() - begun, 6)
+
+    def test_it_takes_the_one_with_the_most_free_places(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in has two computers")
+        a, b = ({**{name: value for name, value in computer.items() if name != "locks"}, "places": 2} for computer in (self.a, self.b))
+        self.hosts["host-b"]["uname"] = b["host"] = "another"
+        self.know(a, b)
+        nap = self.nap()
+        self.start("--only-there", "--on", a["name"], "sleep", nap)
+        wait_until(lambda: self.alive(nap, a) == 1, what="the command")
+        self.assertSays(self.there("true", root=self.worktree("two")), rf"runs on {b['name']}, place 1 of 2")
+        three = self.worktree("three")
+        self.assertSays(self.there("--on", a["name"], "true", root=three), rf"runs on {a['name']}, place 2 of 2")
+        self.assertSays(self.there("true", root=three), rf"runs on {a['name']}, place 2 of 2")  # what it built is there already
+
+    def test_all_users_of_a_computer_share_its_places(self) -> None:
+        """One job as each of two users, and a third one has to wait."""
+        naps = [self.nap(), self.nap()]
+        jobs = []
+        for computer, nap, root in ((self.a, naps[0], self.root), (self.b, naps[1], self.worktree("two"))):
+            jobs.append(self.start("--only-there", "--on", computer["name"], "sleep", nap, root=root))
+            wait_until(lambda: self.alive(nap, computer) == 1, what="the command")
+        third = self.worktree("three")
+        run = self.there("--only-there", "touch", "ran", root=third)
+        self.assertEqual(run.returncode, 75, run.stderr)
+        for computer in (self.a, self.b):
+            self.assertSays(run, rf"{computer['name']}: all 2 places are busy\n")
+        run = self.there("pwd", root=third)
+        self.assertEqual((run.returncode, run.stdout), (0, f"{third}\n"), run.stderr)
+        waiting = self.start("--only-there", "--wait", "50", "echo", "got it", root=third)
+        wait_until(lambda: "waits up to 50 s for a place there" in waiting.log.read_text(), what="the wait")
+        self.assertRegex(self.there("--status").stdout, "no: all 2 places are busy; .* GB of memory")
+        time.sleep(1)
+        self.assertIsNone(waiting.poll())
+        jobs[1].terminate()
+        self.assertEqual(waiting.wait(WAIT), 0, waiting.log.read_text())
+        self.assertRegex(waiting.log.read_text(), rf"runs on {self.a['name']}|runs on {self.b['name']}")
+        self.assertEqual(waiting.log.read_text().count("places are busy"), 2, "it says the same again and again")
+
+    def test_a_computer_sends_nothing_to_itself(self) -> None:
+        """The same list is on every computer, so each one finds itself in it."""
+        if REAL:
+            self.skipTest("the stand-in plays the computer that calls, too")
+        own = {"HOST": self.a["host"]}
+        self.assertHere(self.there("pwd", **own), "only this computer of the list takes some-org/thing")
+        self.assertHere(self.there("--on", "a", "pwd", **own), "a is this computer")
+        self.assertEqual(self.there("--only-there", "touch", "ran", **own).returncode, 75)
+        self.assertFalse((self.root / "ran").exists())
+        self.assertRegex(self.there("--status", **own).stdout, r"^a: this computer, see \S+-build-slot --status; takes some-org/\*\nb: this")
+        self.assertEqual(self.calls(), [], "it asked itself")
+        self.hosts["host-b"]["uname"] = "another"
+        self.know(self.a, {**self.b, "host": "another"})
+        self.assertSays(self.there("true", **own), "runs on b, ")
+        self.assertEqual(set(self.calls()), {"host-b"})
+
+    def test_a_wrong_host_name_in_the_list_is_said(self) -> None:
+        """With it that computer would not know its own entry."""
+        self.know({**self.a, "host": "wrong"})
+        run = self.there("--only-there", "true")
+        self.assertEqual(run.returncode, 75, run.stderr)
+        self.assertSays(run, rf"{self.a['name']}: `hostname` prints {re.escape(self.a['host'])} there, and the list says wrong\n")
+
+    def on(self, computer: dict, *words: str, env: str = "") -> str:
+        """The command, as this computer itself runs it for its own user, with the same list."""
+        folder = f"{self.a['folder']}/test-{self.mark}"
+        files = {"tool.py": self.script.read_text(), "config.json": '{"computers": "computers.json"}',
+                 "computers.json": (self.tmp / "computers.json").read_text()}
+        self.far(f"mkdir -p {folder}", computer)
+        for name, text in files.items():
+            self.far(f"cat > {folder}/{name} <<'END OF {self.mark}'\n{text}\nEND OF {self.mark}", computer)
+        env += " SWE_BUILD_SLOT_DIR=queue" if REAL else ""
+        return f"cd {folder} && {env} SWE_CONFIG=config.json SWE_JOBS_SLICE= python3 tool.py {shlex.join(words)}"
+
+    def test_own_and_sent_jobs_share_the_places(self) -> None:
+        """One job of the computer itself and one that was sent have both places, whoever comes third."""
+        alone = {**{name: value for name, value in self.a.items() if name != "locks"}, "places": 2}
+        for computers in ((self.a, self.b), (alone,)):  # shared by all users, and those of this user
+            if REAL and len(computers) == 1:
+                continue  # the user over there may have jobs of its own
+            with self.subTest(computers=len(computers)):
+                self.know(*computers)
+                first, last, own, sent = computers[0], computers[-1], self.nap(), self.nap()
+                if not REAL:  # as a build leaves it whose build-slot was killed, and other processes have its numbers now
+                    self.far(f"mkdir -p .cache/build-slot && printf 'x\\n%s\\nold\\n' {os.getpid()} > .cache/build-slot/slot-1.owner", first)
+                self.far(f"({self.on(first, 'sleep', own)}) >/dev/null 2>&1 &", first)
+                wait_until(lambda: self.alive(own, first) == 1, what="the job of the computer itself")
+                job = self.start("--only-there", "--on", last["name"], "sleep", sent)
+                wait_until(lambda: self.alive(sent, last) == 1, what="the job that is sent")
+                self.assertRegex(job.log.read_text(), "place 2 of 2")
+                run = self.there("--only-there", "true", root=self.worktree(f"third-{len(computers)}"))
+                self.assertEqual(run.returncode, 75, run.stderr)
+                self.assertSays(run, f"{first['name']}: all 2 places are busy")
+                said = self.far(f"{self.on(first, 'true', env='SWE_BUILD_SLOT_TIMEOUT=1')} 2>&1; echo $?", first)
+                self.assertRegex(said, r"(?s)position 1 in the queue, 2 of 2 slots busy.*no slot after 1s.*\n75$")
+                said = self.far(self.on(first, "--status"), first)
+                self.assertRegex(said, r"slot 0: busy  sleep, wrapper pid \d+, build pid \d+\n"
+                                       r"slot 1: busy  with a job of another user, or one that another computer sent\n")
+                self.assertEqual("the places of this computer in" in said, len(computers) == 2)
+                self.far(f"pkill -f '^sleep {own}$'", first)
+                self.assertEqual(self.there("--only-there", "--wait", "20", "true", root=self.worktree(f"next-{len(computers)}")).returncode, 0)
+                job.terminate()
+                job.wait(WAIT)
+
+    def test_a_job_that_was_sent_goes_no_further(self) -> None:
+        """Neither to another computer nor to a second place: it has one, and here that is the only one."""
+        aside = f"{self.a['folder']}/test-{self.mark}"
+        home = self.far(f"mkdir -p {aside}/one && touch {aside}/one/place-1.lock && echo $HOME")
+        here = {**self.a, "locks": f"{home}/{aside}/one", "path": [str(self.tmp / "bin")]}
+        here.pop("places", None)
+        self.write("tool.py", self.script.read_text())
+        self.write("config.json", '{"computers": "computers.json"}')
+        self.write("computers.json", json.dumps({"computers": [here, {**self.b, "host": "elsewhere"}]}))
+        inner = "SWE_BUILD_SLOT_TIMEOUT=2 python3 tool.py"
+        for options in ("--there", "--there --only-there -o x", "", "--no-slot"):
+            with self.subTest(options=options):
+                run = self.there("--only-there", "--on", here["name"], "-e", "SWE_CONFIG", "-e", "STAND_IN", "sh", "-c",
+                                 f"{inner} {options} pwd", env={"SWE_CONFIG": "config.json"})
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertRegex(run.stdout, rf"^{home}/{self.a['folder']}/work/one-{self.mark}-\w+\n$")
+                self.assertEqual(run.stderr.count("it goes no further: it runs here"), "--there" in options)
+                self.assertNotIn("waiting for", run.stderr)
+        self.assertEqual(set(self.calls()), set() if REAL else {"host-a"})
+
+    def test_its_own_builds_take_the_places_of_the_list(self) -> None:
+        """Without --there: a nested call has its place already, a lower limit holds, and a folder that is no use stops nobody."""
+        config = {"SWE_CONFIG": str(self.tmp / "config.json")}
+        locks = self.tmp / "places"
+        locks.mkdir()
+        (locks / "place-1.lock").touch(0o444)
+        entry = {**self.a, "host": os.uname().nodename, "locks": str(locks)}
+        plain = [sys.executable, str(self.script)]
+
+        def own(*words: str, **env: str) -> subprocess.CompletedProcess:
+            return subprocess.run([*plain, *words], env={**self.env, **config, **env}, capture_output=True, text=True, timeout=WAIT)
+
+        self.know(entry)
+        run = own(*plain, *plain, "echo", "in one place", SWE_BUILD_SLOT_TIMEOUT="5")
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "in one place\n", ""))
+        self.assertIn(f"1 slots: the places of this computer in {locks}\nslot 0: free\n", own("--status").stdout)
+        ended = own("sh", "-c", "echo $BUILD_SLOT_HOLDER").stdout.strip()
+        take = "import fcntl, sys, time; f = open(sys.argv[1]); fcntl.flock(f, fcntl.LOCK_EX); print('up', flush=True); time.sleep(60)"
+        self.procs.append(subprocess.Popen([sys.executable, "-c", take, str(locks / "place-1.lock")], stdout=subprocess.PIPE))
+        self.assertEqual(self.procs[-1].stdout.readline(), b"up\n")
+        run = own("echo", "x", BUILD_SLOT_HOLDER=ended, SWE_BUILD_SLOT_TIMEOUT="1")  # a daemon that an ended build left behind
+        self.assertEqual((run.returncode, run.stdout), (75, ""), "it took the place of another user for its own")
+        self.procs[-1].terminate()
+        self.procs[-1].communicate()
+        (locks / "place-2.lock").touch()
+        self.assertIn(", 2 slots: ", own("--status").stdout)
+        self.assertIn(", 1 slots: ", own("--status", SWE_BUILD_SLOT_MAX="1").stdout)
+        self.assertIn(", 2 slots: ", own("--status", SWE_BUILD_SLOT_MAX="9").stdout)
+        self.assertEqual(sorted(path.name for path in locks.iterdir()), ["place-1.lock", "place-2.lock"])
+        for change in (lambda: (locks / "place-1.lock").chmod(0), lambda: shutil.rmtree(locks)):
+            change()
+            run = own("echo", "still runs")
+            self.assertEqual((run.returncode, run.stdout), (0, "still runs\n"), run.stderr)
+            self.assertRegex(run.stderr, rf"^\S+: {locks}\S*: .*; so this build does not count with the others on this computer\n$")
+        self.know({**entry, "host": "another"})
+        self.assertEqual(own("echo", "x").stderr, "")
+
+    def test_a_wait_can_be_cancelled(self) -> None:
+        self.know({**self.a, "memory_gb": 1e6})
+        proc = self.start("--wait", "50", "touch", "ran")
+        wait_until(lambda: "waits up to" in proc.log.read_text(), what="the wait")
+        proc.terminate()
+        self.assertEqual(proc.wait(WAIT), 143)
+        self.assertIn("cancelled; the command did not run\n", proc.log.read_text())
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_the_same_worktree_runs_one_command_there(self) -> None:
+        nap = self.nap()
+        self.start("--only-there", "--on", self.a["name"], "sleep", nap)
+        wait_until(lambda: self.alive(nap) == 1, what="the command")
+        run = self.there("--only-there", "--on", self.a["name"], "true")
+        self.assertEqual(run.returncode, 75, run.stderr)
+        self.assertSays(run, rf"{self.a['name']}: this worktree already runs a command there\n")
+
+    def test_the_places_are_the_files_that_are_there(self) -> None:
+        """Files that this user can only read, in a folder where it can create none, as root makes them."""
+        aside = f"{self.a['folder']}/test-{self.mark}"
+        self.far(f"mkdir -p {aside}/three {aside}/none && cd {aside}/three && touch place-1.lock place-2.lock place-3.lock notes.txt "
+                 "&& chmod 444 * && chmod 555 .")
+        three, none = ({**self.a, "locks": f"{self.far('echo $HOME')}/{aside}/{name}"} for name in ("three", "none"))
+        three.pop("places", None)
+        self.know(three)
+        self.assertSays(self.there("--only-there", "true"), "place 1 of 3;")
+        self.assertRegex(self.there("--status").stdout, "3 of 3 places free")
+        for entry, why in (({**three, "places": 2}, "the list says 2 places, but /.*/three has 3"),
+                           (none, "/none: no file place-<number>.lock is in it"),
+                           ({**none, "locks": "/does/not/exist"}, "/does/not/exist: No such file or directory")):
+            self.know(entry)
+            run = self.there("--only-there", "true")
+            self.assertEqual(run.returncode, 75, run.stderr)
+            self.assertSays(run, why)
+        self.far(f"chmod 755 {aside}/three")
+
+    def test_another_linux_user_made_the_place(self) -> None:
+        """In a folder where Linux refuses to open the file of another user when the program asks to create it if missing."""
+        if REAL or os.environ.get("TWO_USERS") != "1":
+            self.skipTest("needs sudo; the hosted checks run it, and --list with two users")
+        locks = self.tmp / "shared"
+        locks.mkdir()
+        locks.chmod(0o1777)
+        self.tmp.chmod(0o755)
+        other = ["sudo", "-n", "-u", "nobody"]
+        subprocess.run([*other, "touch", str(locks / "place-1.lock")], check=True)
+        self.know({**self.a, "locks": str(locks)})
+        self.assertSays(self.there("--only-there", "true"), "place 1 of 1;")
+        holder = subprocess.Popen([*other, "flock", str(locks / "place-1.lock"), "sleep", "5"])
+        time.sleep(1)
+        self.assertSays(self.there("--only-there", "true"), "all 1 places are busy")
+        holder.wait(WAIT)
+        nap = self.nap()
+        self.start("--only-there", "sleep", nap)
+        wait_until(lambda: self.alive(nap) == 1, what="the command")
+        self.assertEqual(subprocess.run([*other, "flock", "-n", str(locks / "place-1.lock"), "true"]).returncode, 1)
+
+    def test_one_short_of_memory_or_disk_gets_no_job(self) -> None:
+        for change, why in (({"memory_gb": 1000000}, r"\d+\.\d GB of memory free, 1000000 needed"),
+                            ({"disk_gb": 1000000}, r"\d+ GB of disk free, 1000000 needed")):
+            self.know({**self.a, **change})
+            run = self.there("--only-there", "true")
+            self.assertEqual(run.returncode, 75, run.stderr)
+            self.assertSays(run, rf"{self.a['name']}: {why}\n")
+
+    def test_one_whose_clock_is_off_gets_no_job(self) -> None:
+        run = self.there("--only-there", "true", CLOCK=20)
+        self.assertEqual(run.returncode, 75, run.stderr)
+        self.assertSays(run, rf"{self.a['name']}: its clock is -(19|20) s off\n")
+
+    def test_a_limit_command_that_fails_runs_nothing(self) -> None:
+        for limit, why, status in ((["false"], "failed with exit code 1, so the command did not run", "fails with exit code 1"),
+                                   (["/does/not/exist"], "does not start: .*No such file", "fails: .*No such file")):
+            self.know({**self.a, "limit": limit})
+            run = self.there("--only-there", "touch", "ran")
+            self.assertEqual(run.returncode, 75, run.stderr)
+            self.assertSays(run, f"the limit command over there {why}")
+            self.assertEqual(self.far(f"ls {self.tree()}/ran 2>/dev/null"), "")
+            self.assertRegex(self.there("--status").stdout, f"{self.a['name']}: no: its limit command {status}")
+        run = self.there("pwd")
+        self.assertEqual((run.returncode, run.stdout), (0, f"{self.root}\n"), run.stderr)
+
+    def test_a_copy_that_nobody_used_for_a_week_goes(self) -> None:
+        for name in ("two", "three"):
+            self.assertSays(self.there("--on", self.a["name"], "true", root=self.worktree(name)), f"runs on {self.a['name']}")
+        nap = self.nap()
+        self.start("--only-there", "--on", self.a["name"], "sleep", nap)
+        wait_until(lambda: self.alive(nap) == 1, what="the command")
+        for name in ("one", "two"):
+            self.far(f"touch -d '8 days ago' {self.tree(name=name)}.files")
+        self.there("--status")
+        work = f"cd {self.a['folder']}/work && ls -d *-{self.mark}-* | grep -v lock | sed 's/-.*[.]/./; s/-.*//' | sort | tr '\\n' ' '"
+        kept = "one one.files one.start three three.files three.start"
+        wait_until(lambda: self.far(work) == kept, what=f"the old copy to go; there is {self.far(work)}")
+
+    # --- the list -----------------------------------------------------------------------------------
+
+    def test_only_the_repositories_that_an_entry_names_go_there(self) -> None:
+        """By the remote, not by the name of a folder."""
+        taken = ("git@example.invalid:Some-Org/Thing.git", "https://me:dummy-token@example.invalid/some-org/thing",
+                 "ssh://git@example.invalid:22/some-org/group/thing.git/")
+        others = ("git@example.invalid:other-org/thing.git", "https://me:dummy-token@example.invalid/other-org/thing", "/srv/some-org/thing.git",
+                  "file:///srv/some-org/thing.git", "../some-org/thing", "thing")
+        self.root = self.worktree("some-org")
+        for origin in (*taken, *others):
+            with self.subTest(origin=origin):
+                self.git("remote", "set-url", "origin", origin)
+                run = self.there("pwd")
+                if origin in taken:
+                    self.assertSays(run, "runs on ")
+                elif "other-org" in origin:
+                    self.assertHere(run, "no computer of the list takes other-org/thing")
+                else:
+                    self.assertHere(run, "this folder is in no git worktree whose remote `origin` is owner/name on a host")
+                self.assertNotIn("token", run.stderr)
+
+    def test_without_a_list_it_runs_here_and_says_so(self) -> None:
+        config, table = self.tmp / "config.json", self.tmp / "computers.json"
+        none = rf"no list of other computers \(\"computers\" in {re.escape(str(config))}\)"
+        broken = rf"\S+: {self.tmp}/\S+ .*; so this build may not count with the others on this computer\n"
+        for text, why in (('{"agent_table": "x.md"}', none), (None, none), ("{broken", rf"{config} cannot be read \(.*\)")):
+            config.unlink(missing_ok=True)
+            if text:
+                config.write_text(text)
+            self.assertHere(self.there("pwd"), why, broken if text == "{broken" else "")
+            run = self.there("--only-there", "touch", "ran")
+            self.assertEqual((run.returncode, run.stderr.count("\n")), (75, 1), run.stderr)
+            self.assertFalse((self.root / "ran").exists())
+            self.assertRegex(self.there("--status").stdout, why)
+        self.assertEqual(self.there("sh", "-c", "exit 7").returncode, 7)
+        config.write_text('{"computers": "computers.json"}')
+        for text, why in (("[]", 'has no list "computers"'), ("", "cannot be read")):
+            table.write_text(text)
+            self.assertHere(self.there("pwd"), rf"{table} {why}.*", broken)
+        table.unlink()
+        self.assertHere(self.there("pwd"), rf"{table} cannot be read \(.*No such file.*\)", broken)
+
+    def test_here_means_in_the_queue(self) -> None:
+        (self.tmp / "config.json").write_text("{}")
+        queue = {"SWE_BUILD_SLOT_MAX": "1", "SWE_BUILD_SLOT_TIMEOUT": "1"}
+        holder = subprocess.Popen([sys.executable, str(self.script), "sh", "-c", "echo up; sleep 60"], env={**self.env, **queue},
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.procs.append(holder)
+        self.assertEqual(holder.stdout.readline(), b"up\n")
+        run = self.there("true", env=queue)
+        holder.terminate()
+        holder.communicate(timeout=WAIT)
+        self.assertEqual(run.returncode, 75, run.stderr)
+        self.assertSays(run, "no slot after 1s")
+
+    def test_an_entry_with_a_fault_is_named_and_not_used(self) -> None:
+        good = {**self.a, "repositories": ["some-org/*"]}
+        good.setdefault("places", 2)
+
+        def without(name: str) -> dict:
+            return {key: value for key, value in good.items() if key != name}
+
+        for entry, why in ((without("jobs"), "it has no jobs"), (without("host"), "it has no host"),
+                           ({**good, "host": "a b"}, "host must be what `hostname` prints on that computer"),
+                           ({**good, "locks": "~/locks"}, "locks must be a whole path"),
+                           ({**good, "admin": "-x"}, "admin must be a host alias, or user@host"),
+                           ({**good, "jobs": "3"}, 'jobs cannot be "3"'), ({**good, "jobs": True}, "jobs cannot be true"),
+                           ({**good, "places": 0}, "places must be at least 1"), ({**good, "on": 0}, "on cannot be 0"),
+                           ({**good, "ssh": "-oProxyCommand=x"}, "ssh must be a host alias, or user@host"),
+                           ({**good, "folder": "/builds"}, "folder must be a path below the home folder over there"),
+                           ({**good, "folder": "a/../../b"}, "folder must be a path below"),
+                           ({**good, "folder": "a b"}, "folder must be a path below"), ({**good, "locks": "locks"}, "locks must be a whole path"),
+                           ({**good, "repositories": ["thing*"]}, "a repository is written as owner/name, and all of an owner as owner/*"),
+                           ({**good, "limit": "nice"}, 'limit cannot be "nice"'), ({**good, "env": {"A": 1}}, 'env cannot be {"A": 1}'),
+                           ({key: value for key, value in good.items() if key not in ("places", "locks")}, "it has no locks or places"),
+                           ("x", "it is not an object")):
+            with self.subTest(why=why):
+                self.know(entry)
+                run = self.there("pwd")
+                name = re.escape(entry["name"]) if isinstance(entry, dict) else "1"
+                self.assertRegex(run.stderr, rf"^\S+: computer {name} in \S+/computers.json is not used: {re.escape(why)}")
+                self.assertEqual(run.stdout, f"{self.root}\n")
+        self.know({**self.b, "ssh": "-x"}, self.a)
+        self.assertSays(self.there("true"), f"{self.b['name']} in .* is not used", f"runs on {self.a['name']}")
+        self.know(self.a, {**self.b, "name": self.a["name"]})
+        self.assertSays(self.there("true"), "is not used: this name is there twice", f"runs on {self.a['name']}")
+        for more in ({"locks": "/elsewhere"}, {"locks": None, "places": 2}):  # each user would count alone
+            other = {name: value for name, value in {**self.b, **more}.items() if value is not None}
+            self.know(self.a, other)
+            self.assertSays(self.there("true"), f"{self.b['name']} in .* is not used: it is the same computer as {self.a['name']}, "
+                            "so both need the same `locks`", f"runs on {self.a['name']}")
+
+    def test_a_computer_is_taken_out_with_one_word(self) -> None:
+        self.know({**self.a, "on": False})
+        self.assertHere(self.there("pwd"), f"off in the list: {self.a['name']}")
+        self.know({**self.a, "on": False}, self.b)
+        self.assertSays(self.there("true"), f"runs on {self.b['name']}")
+
+    def test_one_computer_can_be_asked_for(self) -> None:
+        for computer in (self.a, self.b):
+            self.assertSays(self.there("--on", computer["name"], "true"), f"runs on {computer['name']}")
+        self.assertHere(self.there("--on", "nobody", "pwd"), "no computer of the list is called nobody and takes some-org/thing")
+
+    def test_wrong_use_is_refused(self) -> None:
+        for words, why in ((["--no-such-option", "true"], "option --no-such-option not recognized"), ([], "no command"), (["--"], "no command"),
+                           (["--wait", "soon", "true"], "invalid literal"), (["--on"], "option --on requires argument"),
+                           (["-e", "NOT_SET_ANYWHERE", "true"], "NOT_SET_ANYWHERE is not set here"),
+                           (["-o", "../x", "true"], "-o names a file or a folder inside this worktree"),
+                           (["-o", "/etc/hosts", "true"], "-o names a file or a folder inside this worktree"),
+                           (["-o", ".", "true"], "-o names a file or a folder inside this worktree")):
+            with self.subTest(words=words):
+                run = self.there(*words)
+                self.assertEqual((run.returncode, run.stdout), (64, ""), run.stderr)
+                self.assertSays(run, why)
+
+    def test_the_status_names_every_computer(self) -> None:
+        self.know(self.a, {**self.a, "name": "gone", "ssh": NOBODY}, {**self.b, "on": False, "admin": "x@y", "limits": 1, "later": {}})
+        run = self.there("--status", root=self.tmp)
+        self.assertEqual(run.stderr, "")
+        a, gone, b = run.stdout.splitlines()
+        self.assertRegex(a, rf"^{self.a['name']}: \d of \d places free; \d+\.\d GB of memory and \d+ GB of disk free; in the last minute its "
+                            r"work waited \d+% for a processor, \d+% for memory, \d+% for the disk; takes some-org/\*$")
+        self.assertRegex(gone, r"^gone: no: not reachable: .*; takes some-org/\*$")
+        self.assertEqual(b, f"{self.b['name']}: no: off in the list; fields it does not know: limits, later; takes some-org/*")
+
+    # --- the program that is sent -------------------------------------------------------------------
+
+    def test_the_program_that_is_sent_is_complete_and_small(self) -> None:
+        spec = importlib.util.spec_from_file_location(f"tool_{self.mark}", self.script)
+        tool = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        text = tool.there_program()
+        nodes = list(ast.walk(ast.parse(text)))
+        known = {node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
+        known |= {node.name for node in nodes if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.ExceptHandler))}
+        known |= {node.arg for node in nodes if isinstance(node, ast.arg)}
+        known |= {name.name for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom)) for name in node.names}
+        used = {node.id for node in nodes if isinstance(node, ast.Name)}
+        self.assertEqual(used - known - set(dir(builtins)), set(), "it uses names that are not sent")
+        self.assertNotIn("def run_on", text)
+        *_, line = tool.over_ssh({"name": "x", "ssh": "x"})
+        self.assertLess(len(line), 32000, "one argument of a command may have 128 KB")
+        self.assertEqual((line.count("'"), line.count("\\")), (2, 0))
+
+    def test_any_login_shell_will_do(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in has them all")
+        shells = [shell for shell in ("bash", "dash", "zsh", "fish", "tcsh") if shutil.which(shell)]
+        for shell in shells:
+            with self.subTest(shell=shell):
+                self.hosts["host-a"]["shell"] = shell
+                self.know(self.a)
+                run = self.there("--only-there", "-o", "r.txt", "sh", "-c", "echo there > r.txt; pwd")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn(f"/work/one-{self.mark}", run.stdout)
+
+
+def run(case: unittest.TestCase) -> tuple[unittest.TestCase, unittest.TestResult, float]:
+    result, begun = unittest.TestResult(), time.monotonic()
+    case.run(result)
+    return case, result, time.monotonic() - begun
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--list", type=Path, help="a real list of computers: the first two are used")
+    parser.add_argument("-j", "--jobs", type=int, default=8, help="tests that run at the same time")
+    parser.add_argument("names", nargs="*", help="only the tests with one of these in their name")
+    options = parser.parse_args()
+    if sys.platform != "linux":
+        print("build_there_test: skipped, the other computers run Linux")
+        return 0
+    if options.list:
+        REAL.extend(json.loads(options.list.read_text())["computers"][:2])
+    signal.signal(signal.SIGINT, signal.default_int_handler)  # a shell that runs this in the background may have it ignored
+    ThereTest.script = build()
+    cases = [case for case in unittest.defaultTestLoader.loadTestsFromTestCase(ThereTest)
+             if not options.names or any(name in case.id() for name in options.names)]
+    begun, bad = time.monotonic(), 0
+    with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
+        for done in concurrent.futures.as_completed([pool.submit(run, case) for case in cases]):
+            case, result, took = done.result()
+            faults, name = [text for _, text in result.failures + result.errors], case.id().rpartition(".")[2]
+            state = "FAILED" if faults else f"skipped: {result.skipped[0][1]}" if result.skipped else "ok"
+            print(f"{state:8} {took:5.1f} s  {name}", *faults, sep="\n" if faults else "", flush=True)
+            bad += bool(faults)
+    print(f"{len(cases)} tests in {time.monotonic() - begun:.0f} s, {bad} failed")
+    return 1 if bad or not cases else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
