@@ -76,7 +76,8 @@ def body(told: str) -> str:
 ## Expected result
 
 Each template named here passes again: correct the version or range in the template, or the template itself, and every page
-that states the version. When a dependency has no fixed release yet, narrow the range and say why beside it.
+that states the version. When a dependency has no fixed release yet, narrow the range and say why beside it. `logic-tools` is the
+`setup` of the logic gate: `docs/development.md` says how to take another file of a TLA+ checker.
 
 ## Done when
 

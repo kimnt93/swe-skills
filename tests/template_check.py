@@ -11,7 +11,9 @@ A failed step does not hide the next one; only a failed install ends the templat
 --out <dir> writes <name>.json (the failed steps with the end of their output) for template_issue.py.
 
 It runs weekly (.github/workflows/templates.yml). By hand a run compiles a lot: put `swe-build-slot` in front.
-Not here: the live tests against PostgreSQL, Redis, Kafka and S3, Docker images, browsers and devices, and Lean and TLA+.
+`logic-tools` is no template: it is the `setup` of the logic gate into an empty folder, so that a pinned file that changed at its
+address is told here first (about 1 GB to load, 3.4 GB on disk).
+Not here: the live tests against PostgreSQL, Redis, Kafka and S3, Docker images, browsers and devices, and what Lean and TLA+ check.
 """
 
 from __future__ import annotations
@@ -46,7 +48,7 @@ NO_FIX = {"data-pathway": {"GHSA-rr9w-vmjp-9cg9": "pillow, which pathway brings;
 @dataclass
 class Template:
     folder: str  # in src/skills
-    language: str  # go, node, python or rust: its install, its audit
+    language: str  # go, node, python or rust: its install, its audit; none has neither
     steps: list[tuple[str, str]]  # (name, shell line), run in the copy
     prepare: Callable[[Path], None] | None = None  # files the page tells an agent to add
     install: str = ""  # the language's own when empty
@@ -201,19 +203,22 @@ TEMPLATES = {
     "service-tracing-rust": Template("service-tracing/assets/templates/rust", "rust", [("cargo test", "cargo test")], in_src),
     "service-errors-rust": Template("service-errors/assets/templates/rust", "rust", [("cargo test", "cargo test")], service_errors_rust),
     "logic-rust": Template("logic-proof/assets/properties/rust", "rust", [("cargo test", "cargo test")]),
+    "logic-tools": Template("logic-proof/scripts", "none", [("setup", 'LOGIC_TOOLS="$PWD/../tools" python3 logic_gate.py setup')]),
 }
 # files of a template that another entry puts into place
 PLACED = {"rust-code/assets/pyrust-polars": "pyrust-polars", "service-errors/assets/templates/python": "service-errors-python"}
 INSTALL = {"node": "npm install --no-audit --no-fund", "python": "uv sync --upgrade", "go": "go mod tidy && go get -u -t ./... && go mod tidy",
-           "rust": "cargo update && cargo fetch"}
-VERSIONS = {"node": "npm ls --depth 0", "python": "uv tree --depth 1", "go": "go list -m all | head -60", "rust": "cargo tree --depth 1"}
+           "rust": "cargo update && cargo fetch", "none": "true"}
+VERSIONS = {"node": "npm ls --depth 0", "python": "uv tree --depth 1", "go": "go list -m all | head -60", "rust": "cargo tree --depth 1",
+            "none": "true"}
 
 
 def audit(name: str, language: str) -> str:
     return {"node": f"npm audit --json 2>/dev/null | python3 '{ROOT}/tests/npm_audit_check.py' {name}",
             "python": "uv audit --preview-features audit" + "".join(f" --ignore-until-fixed {known}" for known in NO_FIX.get(name, {})),
             "go": f"go run {GOVULNCHECK} ./...",
-            "rust": "cargo deny --all-features --config ../deny.toml check advisories"}[language]
+            "rust": "cargo deny --all-features --config ../deny.toml check advisories",
+            "none": "true"}[language]
 
 
 def shell(line: str, folder: Path, env: dict[str, str]) -> tuple[int, str]:
@@ -281,7 +286,6 @@ def self_test() -> int:
                 copy = Path(tmp) / name
                 shutil.copytree(SKILLS / template.folder, copy, ignore=JUNK)
                 template.prepare(copy)
-    INSTALL["none"], VERSIONS["none"] = "true", "echo x 1.0"
     good = check_quietly(Template("go-code/assets/template", "none", [("one", "echo fine")]))
     if good["failed"]:
         bad.append(f"a good template fails: {good['failed']}")
