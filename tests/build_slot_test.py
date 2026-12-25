@@ -912,7 +912,8 @@ class SliceTest(BuildSlotTest):
                     f"runs = [subprocess.Popen({[*how, *py(shows)]!r}) for _ in range(4)]\nraise SystemExit(sum(x.wait() for x in runs))")
             for outer in (["--no-slot"], ["--memory", "200M"]):
                 result = self.run_wrapper([*outer, *py(code)], SWE_BUILD_SLOT_MAX="6")
-                self.assertEqual((result.returncode, result.stderr), (0, ""), how)
+                said = re.sub(r"(?m)^swe-build-slot: (waiting for a build|got) slot.*\n", "", result.stderr)  # four at once may queue
+                self.assertEqual((result.returncode, said), (0, ""), how)
                 job, *runs = [line.split() for line in result.stdout.splitlines()]
                 self.assertEqual(job[1:], ["209715200", "0"] if "--memory" in outer else ["max", "max"])
                 self.assertEqual([run[1:] for run in runs], [["83886080", swap]] * 4)
