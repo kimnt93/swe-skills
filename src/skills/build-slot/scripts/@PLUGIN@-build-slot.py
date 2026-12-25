@@ -692,6 +692,31 @@ def say_memory(jobs: Slice, code: int) -> None:
 
 # --- running the command ----------------------------------------------------------------------------
 
+def in_memory(folder: str) -> str:
+    """The whole path of a folder whose files lie in memory and not on a disk; else nothing. Only Linux tells."""
+    try:
+        path = made = Path(os.path.abspath(folder))
+        while not made.exists():  # the build will make it
+            made = made.parent
+        device = made.stat().st_dev
+        mounts = Path("/proc/self/mountinfo").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    place = f"{os.major(device)}:{os.minor(device)}"
+    kinds = {mount.partition(" - ")[2].split()[0] for mount in mounts if mount.split()[2] == place}
+    return str(path) if kinds & {"tmpfs", "ramfs"} else ""
+
+
+def say_in_memory() -> None:
+    """What a build writes there stays in memory after the job, and in the share of the slice that did it."""
+    target = os.environ.get("CARGO_TARGET_DIR", "")
+    folders = (("the current folder", in_memory(".")), ("CARGO_TARGET_DIR", target and in_memory(target)))
+    found = " and ".join(f"{what} {folder}" for what, folder in folders if folder)
+    if found:
+        say(f"this is memory, not a disk: {found}. What is built there counts against the limit of all builds until somebody "
+            "deletes it. Build in the worktree, or in a folder on the disk that you delete with the job")
+
+
 def resolve(argv: list[str]) -> list[str]:
     """On Windows find npm.cmd and the like by PATHEXT; CreateProcess alone finds only .exe."""
     if WINDOWS:
@@ -942,6 +967,7 @@ def main_run(argv: list[str]) -> int:
     files = [] if SENT_ENV in os.environ else slot_files(base)
     if not files or in_slot(base, files):
         return run(argv, command_env(jobs, {}), None)
+    say_in_memory()
     previous = {}
     for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):
         if hasattr(signal, name):
@@ -983,6 +1009,8 @@ def main_run(argv: list[str]) -> int:
 def main_no_slot(argv: list[str]) -> int:
     if WINDOWS:
         windows_job()
+    if HOLDER_ENV not in os.environ:  # a call inside a job: the job was told
+        say_in_memory()
     return run(argv, dict(os.environ), None)
 
 

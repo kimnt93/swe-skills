@@ -88,6 +88,9 @@ nor the others. It exits `137` and says `the command was ended for memory`. Then
 `--status`, wait for the others, or run it with fewer jobs or test workers. Without that slice nothing limits the memory:
 `--status` says so.
 
+What a build writes to a folder in memory (a tmpfs, as `/tmp` is on many systems) counts there, too, and stays after the job
+until somebody deletes it. So build in the worktree, or in a folder on the disk that you delete with the job.
+
 What Docker runs, and an emulator, is not in the slice.
 
 ## What to run through a slot

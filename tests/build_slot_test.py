@@ -30,6 +30,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
+DISK = ROOT.anchor  # where the commands run: /tmp lies in memory on many systems, and there they have one more line to say
 
 
 def build() -> tuple[str, Path]:
@@ -104,7 +105,7 @@ class WrapperTest(unittest.TestCase):
         elif group:  # a shell running this in the background may have set SIGINT to ignored
             kwargs["preexec_fn"] = lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)
         wrapper = [sys.executable, str(SCRIPT)] if wrapper is None else wrapper
-        proc = subprocess.Popen(wrapper + command, env={**self.env, **env},
+        proc = subprocess.Popen(wrapper + command, env={**self.env, **env}, cwd=DISK,
                                 stdout=log, stderr=subprocess.STDOUT, **kwargs)
         proc.log = self.tmp / f"wrapper-{self.count}.log"
         log.close()
@@ -112,7 +113,7 @@ class WrapperTest(unittest.TestCase):
         return proc
 
     def run_wrapper(self, command: list[str], **env: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(SCRIPT)] + command, env={**self.env, **env},
+        return subprocess.run([sys.executable, str(SCRIPT)] + command, env={**self.env, **env}, cwd=DISK,
                               capture_output=True, text=True, timeout=WAIT)
 
     def holder(self, name: str, **env: str):
@@ -560,6 +561,31 @@ class BuildSlotTest(WrapperTest):
         self.assertEqual(self.run_wrapper(["--there"]).returncode, 64)
 
     @unittest.skipIf(WINDOWS, "POSIX signals")
+    @unittest.skipUnless(sys.platform == "linux", "only Linux says where a folder lies")
+    def test_a_build_folder_in_memory_is_named_and_the_command_runs(self) -> None:
+        def said(folder: str, *options: str, **env: str) -> str:
+            run = subprocess.run([sys.executable, str(SCRIPT), *options, *py("print('built')")], cwd=folder, capture_output=True,
+                                 text=True, env={**self.env, **env}, timeout=WAIT)
+            self.assertEqual((run.returncode, run.stdout), (0, "built\n"), run.stderr)
+            return run.stderr
+        for options in [], ["--no-slot"]:
+            for folder, env, named in [
+                    ("/dev/shm", {}, "the current folder /dev/shm"),
+                    (DISK, {"CARGO_TARGET_DIR": "/dev/shm/not/there/yet"}, "CARGO_TARGET_DIR /dev/shm/not/there/yet"),
+                    (DISK, {"CARGO_TARGET_DIR": "dev/shm/target"}, "CARGO_TARGET_DIR /dev/shm/target"),
+                    ("/dev/shm", {"CARGO_TARGET_DIR": "a"}, "the current folder /dev/shm and CARGO_TARGET_DIR /dev/shm/a")]:
+                with self.subTest(options=options, folder=folder, env=env):
+                    line, = said(folder, *options, **env).splitlines()
+                    self.assertIn(f"this is memory, not a disk: {named}. ", line)
+            for env in {}, {"CARGO_TARGET_DIR": "/proc"}, {"CARGO_TARGET_DIR": ""}, {"TMPDIR": "/dev/shm"}:
+                with self.subTest(options=options, folder=DISK, env=env):
+                    self.assertEqual(said(DISK, *options, **env), "")
+        self.assertFalse(Path("/dev/shm/not").exists())
+        inside = shlex.join([sys.executable, str(SCRIPT), "true"])
+        run = subprocess.run([sys.executable, str(SCRIPT), "sh", "-c", f"{inside}; {inside.replace(' true', ' --no-slot true')}"],
+                             cwd="/dev/shm", capture_output=True, text=True, env=self.env, timeout=WAIT)
+        self.assertEqual((run.returncode, run.stderr.count("this is memory")), (0, 1), "once for a job, not for each call in it")
+
     def test_sigterm_stops_a_command_without_a_slot(self) -> None:
         wrapper, build, child = self.build_tree("free", options=["--no-slot"])
         wrapper.terminate()
@@ -740,11 +766,8 @@ class SliceTest(BuildSlotTest):
                   f"open({str(self.tmp / 'went-on')!r}, 'w').close()\ntime.sleep(20)")
 
     def test_the_command_is_the_same_but_for_its_cgroup(self) -> None:
-        work = self.tmp / "work"
-        work.mkdir()
-
         def facts(name: str, *options: str) -> dict:
-            run = subprocess.run([sys.executable, str(SCRIPT), *options, *py(FACTS)], cwd=work, capture_output=True, text=True,
+            run = subprocess.run([sys.executable, str(SCRIPT), *options, *py(FACTS)], cwd=DISK, capture_output=True, text=True,
                                  env={**self.env, "SWE_JOBS_SLICE": name, "A": "a b\n$c"}, timeout=WAIT,
                                  preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
             self.assertEqual((run.returncode, run.stderr), (0, ""))
@@ -962,8 +985,8 @@ while True:
                  "pathlib.Path.read_text = lambda path, **how: '' if '/proc/net/' in str(path) else read(path, **how)\n"
                  "sys.argv.pop(0)\nrunpy.run_path(sys.argv[0], run_name='__main__')")
         env = {**self.env, "PATH": f"{tools}{os.pathsep}{self.env['PATH']}", "RUSTC_WRAPPER": "sccache", **env}
-        run = subprocess.run([sys.executable, "-c", alone, str(SCRIPT), "--no-slot", *py("pass")], env=env, capture_output=True,
-                             text=True, timeout=WAIT)
+        run = subprocess.run([sys.executable, "-c", alone, str(SCRIPT), "--no-slot", *py("pass")], env=env, cwd=DISK,
+                             capture_output=True, text=True, timeout=WAIT)
         self.assertEqual((run.returncode, run.stderr), (0, ""))
         return dict(x.split("=", 1) for x in seen.read_text().split("\0") if x)
 

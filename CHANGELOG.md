@@ -112,6 +112,8 @@ Builds on a shared machine:
 - An `sccache` server that is just stopping no longer counts as running, so the next build starts one. A server that a
   service of yours runs is used.
 - Where the list of computers names the places of a computer, its own builds and those that others send count together.
+- `swe-build-slot` says when the current folder or `CARGO_TARGET_DIR` lies in memory, as `/tmp` does on many systems: what is
+  built there counts against the limit of all builds until somebody deletes it. It only says so.
 
 Services, data and frontends:
 
