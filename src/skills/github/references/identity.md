@@ -16,7 +16,7 @@ Pass it with `--author` on each call, or set `AGENT_NAME` (shells may not keep i
 Never plain `git commit`. Every command that writes history goes through the script:
 
 ```bash
-S=<this skill>/scripts/agent_identity.py
+S=<github skill>/scripts/agent_identity.py
 python3 $S git --author "<agent name>" -- commit -m "feat(api-03): add the cancel route"
 python3 $S git --author "<agent name>" -- rebase origin/main        # also merge, cherry-pick, revert
 python3 $S check --author "<agent name>" --base origin/main        # before every push: 0 problems

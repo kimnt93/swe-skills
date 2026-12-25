@@ -1,6 +1,7 @@
 # Repo setup
 
-`scripts/setup_repo.sh <owner>/<repo> [--check verify-job-name] [--approvals N] [--dry-run]` applies, with `gh`:
+`bash <this skill>/scripts/setup_repo.sh <owner>/<repo> [--check verify-job-name] [--approvals N] [--dry-run]` applies,
+with `gh`:
 
 | Setting | Value |
 |---|---|

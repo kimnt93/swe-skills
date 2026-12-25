@@ -18,8 +18,8 @@ schemas/                   goose migrations, never edited once released
 
 1. Copy `assets/template/.` into the new repository. Replace the module path
    (`grep -rl example.com/service . | xargs sed -i 's#example.com/service#<module>#g'`) and `example-service` in
-   `.env.example`. Copy this skill's `scripts/structcheck` and `scripts/archcheck` into `tools/skills/go-code/scripts/`:
-   `make verify` runs them there, so CI runs what you run.
+   `.env.example`. Copy `<this skill>/scripts/structcheck` and `<this skill>/scripts/archcheck` into
+   `tools/skills/go-code/scripts/`: `make verify` runs them there, so CI runs what you run.
 2. Delete the adapters the service does not use, with their loader in `internal/config` and their lines in `config.go`,
    `bootstrap` and `.env.example`. A service without Kafka builds with `CGO_ENABLED=0`.
 3. Keep the sample `item` as the pattern for the first feature ([feature](feature.md)), or rename it.
