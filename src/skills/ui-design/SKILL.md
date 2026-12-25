@@ -2,7 +2,7 @@
 name: ui-design
 description: "Design a screen, a flow, a feature's UI or a design system, or change a design: a running React app on mock data, every state at desktop, tablet and mobile width. Its PR: design-handoff; the whole run: playbook-design."
 metadata:
-  group: language
+  group: process
   summary: "Design by writing it: a Vite + React app on mock data, tokens first, every state at every width"
 ---
 

@@ -2,7 +2,7 @@
 name: mock-data
 description: "Mock data, fixtures or a mock API for a design, prototype or frontend that has no API yet: loading, error, slow, large and realtime states, and the data contract for an API still to be built. Never real customer data."
 metadata:
-  group: language
+  group: process
   summary: "Seeded, typed mock data: the API contract, a mock API, realtime simulators, edge-case sets"
 ---
 

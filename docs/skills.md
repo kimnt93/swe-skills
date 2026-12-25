@@ -44,12 +44,14 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 | [logic-proof](../src/skills/logic-proof/SKILL.md) | State the rules of risky logic, prove them on the real code, report in one section |
 | [mobile-build](../src/skills/mobile-build/SKILL.md) | Build a mobile app and run it on your own Android emulator or iOS simulator (Mac over SSH) |
 | [mobile-testing](../src/skills/mobile-testing/SKILL.md) | Test a phone or tablet app as a user: real taps, a video per tap, pass or fail with evidence |
+| [mock-data](../src/skills/mock-data/SKILL.md) | Seeded, typed mock data: the API contract, a mock API, realtime simulators, edge-case sets |
 | [principles](../src/skills/principles/SKILL.md) | House rules: when to ask, money path, business rules; the other principles on one page |
 | [project](../src/skills/project/SKILL.md) | Run a project's docs, GitHub repo setup, backlog and status |
 | [replay-test](../src/skills/replay-test/SKILL.md) | Prove money-path code on a recorded day, with duplicate and redelivery runs |
 | [reviewer](../src/skills/reviewer/SKILL.md) | Reviewer: one SHA, correctness and security, proven findings; fixes only in build and ship |
 | [security-review](../src/skills/security-review/SKILL.md) | Security check of every PR: proven findings block, and no data leaves unless the issue asks |
 | [tdd](../src/skills/tdd/SKILL.md) | Failing test first, then the smallest change that makes it pass |
+| [ui-design](../src/skills/ui-design/SKILL.md) | Design by writing it: a Vite + React app on mock data, tokens first, every state at every width |
 | [verify-create](../src/skills/verify-create/SKILL.md) | make verify and a skill that drives the app like a user: write them, keep them true, sweep main |
 | [web-testing](../src/skills/web-testing/SKILL.md) | Test a web app as a user: real clicks, screenshots, a video per click, pass or fail with evidence |
 | [work-package](../src/skills/work-package/SKILL.md) | Package branch, commits and PR text, and the one linter and label catalog |
@@ -62,11 +64,9 @@ Written by `make docs` from each skill's `metadata.summary`: change it there, no
 |---|---|
 | [go-code](../src/skills/go-code/SKILL.md) | Default for APIs, services and Kafka consumers: Go with Fiber v3, Postgres, Redis, S3 |
 | [mobile-code](../src/skills/mobile-code/SKILL.md) | Phone and tablet apps: Expo (React Native) + TypeScript, with a tested template |
-| [mock-data](../src/skills/mock-data/SKILL.md) | Seeded, typed mock data: the API contract, a mock API, realtime simulators, edge-case sets |
 | [py-code](../src/skills/py-code/SKILL.md) | ML and data in Python: polars, msgspec, and Litestar to serve a model |
 | [rust-code](../src/skills/rust-code/SKILL.md) | Performance: hot paths, Rust cores for Python via PyO3, low-latency services |
 | [ts-code](../src/skills/ts-code/SKILL.md) | Frontends: Next.js (App Router) or Vite + React + TypeScript, with tested templates |
-| [ui-design](../src/skills/ui-design/SKILL.md) | Design by writing it: a Vite + React app on mock data, tokens first, every state at every width |
 
 ## Data
 
