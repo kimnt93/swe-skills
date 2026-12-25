@@ -46,6 +46,7 @@ them. `make publish` refuses a version without an entry.
 - **`security-review`:** a check of every reviewed pull request for risks and for data that leaves, with a scanner that
   lists what to look at first.
 - **`logic-proof`:** the rules of risky logic in plain words, checked on the real code. It reports and blocks no merge.
+  `logic_gate.py run --full --there` makes the same report on another computer.
 - **Testing as a user:** `web-testing`, `api-cli-testing` and `mobile-testing` give pass or fail per function with
   screenshots, videos and bugs ready to file, all in one report.
 - **Mobile apps:** `mobile-code` with a tested Expo template, and `mobile-build` for an Android emulator here and an iOS

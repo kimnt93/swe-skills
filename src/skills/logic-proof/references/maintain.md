@@ -7,7 +7,7 @@ Outcome per rule: **in sync**, **updated** (it describes the code again, and hol
 the rule), or **blocked** (say why).
 
 1. **Find the checks:** every `logic.json` in the repository. It names the rules, the covered files and the commands.
-2. **Run them as they are:** `python3 $G run --full`. Record the result. A pass here only says that the old description still holds.
+2. **Run them as they are:** `python3 $G run --full --there` (on another computer of the team, else here). Record the result. A pass here only says that the old description still holds.
 3. **Read every change to covered code** since the checks were last touched: `git log -p <last commit of logic.json>..HEAD -- <files>`.
    Follow renames, and look for new code that does the same work outside `covered`. Put each change in one class: no effect; the
    model no longer describes the code; the promise changed on purpose (name the plan or issue); the promise may be broken.

@@ -20,7 +20,7 @@ Paths in it are relative to it. `python3 $G check` says everything that is wrong
 6. Add `.lake/`, `states/`, `.hypothesis/` and `**/testdata/rapid/` to `.gitignore`, those that apply. Commit `logic.json`, the models and
    `lake-manifest.json` if `lake` writes one.
 7. `python3 $G check`, then `save` (it needs code and model to agree, and names the first case where they do not), then `run`, then plant
-   one fault per rule, then `run --full`.
+   one fault per rule, then `run --full --there`.
 
 **These files belong to every card with risky logic, also when the card does not list them:** `logic.json`, `logic/`, the property test
 library in the dependency and lock file (for tests only) and the lines in `.gitignore`. Name them under `Scope` in the PR body.
@@ -101,6 +101,7 @@ on several lines, still one JSON array.
 |---|---|
 | `run` | property tests at 100,000 cases, Lean build and audit, 200,000 fresh shared cases, the small model with each protection off, the recorded runs and their damaged copies. TLA+ is checked by everystate; no Java starts |
 | `run --full` | the same, and the large model; TLC on what everystate passed (the small and the large world, each recorded run; not the damaged copies, the switched-off protections or the planted faults); every planted fault, one damaged saved answer and run, a second check of the proofs by `leanchecker` |
+| `run --full --there` | the same on another computer of the team's list, else here: [below](#on-another-computer) |
 | `save` | writes the saved answers and runs into the project; the only command that writes there. The seed is fixed: saving twice changes nothing |
 | `run --rule PAY-R1 --kind property` | one part while you work; both may be repeated. Kinds: `property`, `lean`, `cases`, `tla`, `runs`, `faults` |
 | `run --seed 7` | the shared cases of an earlier report again |
@@ -114,6 +115,22 @@ systemd has a memory limit for all jobs (that skill's page), each check runs und
 check that is ended for memory is "not proved", and the others go on. Only one TLC runs at a time, with a small heap. It starts for a model only when no rule of it is broken, but for those marked
 `known_broken`. Without Java `run`, `save` and `changed` work as usual, and `run --full` says "not proved: the final check needs Java" for the
 rules with a model, exit 2. In CI run it nightly, or by hand; it is not a required check.
+
+### On another computer
+
+`--there` goes with every `run`. It sends the project as it is now through the [build-slot](../../build-slot/SKILL.md#another-computer)
+skill, and the report is the one you would get here, but for the time and "on another computer" in the line `Run`. It runs here, and
+one line says why, when there is no list of computers, no remote `origin` (the list goes by its address) or no free place, and also
+when something would not be the same there: a file that is never sent, a file that changed meanwhile, a `prepare` that fails there,
+crates that cargo cannot load there for a command with `--offline`.
+
+- **The tools** have to be there once: `setup`, as the user of the builds, and Java. A missing one ends as it does here, with exit 2.
+- **Fewer checks run at once** there, as many as the job has processors and memory for, so it may take longer. When its memory is full
+  the whole run ends without a report, exit 2: then run it without `--there`. A `timeout` counts there as here.
+- **The logs stay there.** The last lines of each failed check come back on stderr, before the report.
+- **Every worktree starts clean:** what another one had built there is gone, so its first run builds all again. Variables that you
+  set here do not go along.
+- Do not wrap this call, or any other of the gate, in `@PLUGIN@-build-slot`: the gate calls it.
 
 ## The report
 

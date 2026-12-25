@@ -66,7 +66,8 @@ Read only the pages for your own kind of logic: a pure calculation needs no TLA+
    python3 $G check            # the manifest only
    python3 $G save             # writes what the model answers into the project, for its own tests; again after a change on purpose
    python3 $G run              # the quick set: a few minutes
-   python3 $G run --full       # also the large model, TLC's word on every TLA+ result (needs Java), a second proof check, every planted fault
+   python3 $G run --full --there   # also the large model, TLC's word on every TLA+ result (needs Java), a second proof check, every
+                               # planted fault; on another computer of the team, else here
    python3 $G changed          # does this diff touch a covered file? If not, no gate is needed
    ```
 
@@ -113,4 +114,4 @@ changed" are notes for the reader.
 - [ ] The rules are those of the accepted plan or of the issue, word for word, when there is one; else the PR body says that
       nobody has accepted them yet.
 - [ ] `save` ran after the last change on purpose, and what it wrote is committed.
-- [ ] `run --full` ran on the committed head; its section is in the PR body, unchanged.
+- [ ] `run --full --there` ran on the committed head; its section is in the PR body, unchanged.
