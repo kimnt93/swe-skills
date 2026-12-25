@@ -52,6 +52,7 @@ incremental = false
 
 [profile.test]
 debug = 0
+strip = "symbols"            # names are about three quarters of a large test program; a panic still names its file and line
 incremental = false
 
 [profile.release]
