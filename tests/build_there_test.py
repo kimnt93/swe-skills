@@ -216,6 +216,12 @@ def closing_server(case: unittest.TestCase) -> tuple[int, list[bool]]:
     return server.getsockname()[1], closed
 
 
+def silent_ssh(path: Path) -> None:
+    """What the real one does when the reset comes before its own first line. It writes a line for each call beside itself."""
+    path.write_text('#!/bin/sh\necho >> "$0.calls"\nexit 255\n')
+    path.chmod(0o755)
+
+
 def wait_until(predicate, timeout: float = WAIT, what: str = "condition") -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -1517,14 +1523,18 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         self.assertEqual(run.returncode, 75 if REAL else 0, run.stderr)
 
     def test_a_connection_that_is_closed_at_once_is_called_so(self) -> None:
-        (self.tmp / "bin/ssh").unlink(missing_ok=True)  # the real one
+        ssh = self.tmp / "bin/ssh"
+        ssh.unlink(missing_ok=True)
+        silent_ssh(ssh)
+        self.know(self.a)
+        self.assertIn(": no: not reachable: the connection was closed at once; takes ", self.there("--status").stdout)
+        ssh.unlink()  # the real one now, which is silent only when the reset comes early enough
         if not shutil.which("ssh"):
             self.skipTest("no ssh here")
         port, closed = closing_server(self)
         self.know(*({**self.a, "name": f"n{number}", "ssh": "x@127.0.0.1", "port": port} for number in range(40)))
         said = [line.partition(": ")[2].partition("; takes")[0] for line in self.there("--status", ASK=40.0).stdout.splitlines()]
         self.assertEqual((len(said), len(closed)), (40, 40))
-        self.assertIn("no: not reachable: the connection was closed at once", said)
         self.assertEqual([text for text in said if not re.fullmatch("no: not reachable: (the connection was closed at once|"
                                                                     ".*: Connection reset by peer)", text)], [])
 
