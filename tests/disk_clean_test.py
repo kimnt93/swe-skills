@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -390,7 +391,7 @@ class BuildOutput(Case):
         for name in ("package-lock.json", "uv.lock"):
             (repo / name).unlink()
         self.file(repo / "Cargo.lock")  # says nothing about Python
-        self.assertIn("0 with build output", self.clean("--apply"))
+        self.assertIn("0 with something that may go", self.clean("--apply"))
         self.here(*folders)
 
     def test_a_file_of_another_user_keeps_its_part(self):
@@ -434,18 +435,22 @@ class BuildOutput(Case):
         inner = self.target(self.repo("tree"))
         goes = [inner, self.target(cache / "job/build"), self.target(cache / "gate/work/a-1/tree"), self.target(cache, "job2")]
         stays = [self.file(cache / "job/build/notes.txt"), self.modules(cache / "loose"), self.venv(cache / "loose")]
-        read = goes[1] / "debug/liba.d"
-        self.new(read, reading=True)  # outside a worktree only a change counts
+        self.new(goes[1] / "debug/liba.d", reading=True)  # outside a worktree only the reading of a program counts
         stays += [self.target(cache / name) / "debug/deps/liba.rlib" for name in ("uv", "x/.cache/pnpm", "tagged/store", "old.hg/a")]
         self.file(cache / "tagged/CACHEDIR.TAG", TAG)
         (cache / "old.hg/.hg").mkdir()
-        for name, mark in (("no-tag", "CACHEDIR.TAG"), ("no-info", ".rustc_info.json")):
+        goes.append(self.target(cache / "maturin"))  # it made the folder, so cargo wrote no tag
+        (goes[-1] / "CACHEDIR.TAG").unlink()
+        for name in ("no-info", "one-mark"):
             stays.append(self.target(cache / name) / "debug/deps/liba.rlib")
-            (cache / name / "target" / mark).unlink()
+        (cache / "no-info/target/.rustc_info.json").unlink()
+        for name in ("CACHEDIR.TAG", "debug/.fingerprint", "x86_64-unknown-linux-gnu/release/.fingerprint"):
+            path = cache / "one-mark/target" / name
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
         elsewhere = self.target(self.home / "loose")
         report = self.clean(folder="")
         self.assertIn(f"looks in {self.home}, {cache};", report)
-        self.assertIn("1 worktrees and clones, 3 Rust targets outside them; 4 with build output that may go", report)
+        self.assertIn("1 worktrees and clones, 4 Rust targets outside them, 0 test runs of pytest; 5 with something that may go", report)
         self.assertIn("are due, more than", self.clean("--apply", "--max-gb", "0.0001", folder="", code=1))
         self.here(*goes)
         self.clean("--apply", folder="")
@@ -465,7 +470,12 @@ class BuildOutput(Case):
 
     def test_a_target_outside_a_worktree_stays(self):
         cache = self.home / ".cache"
-        kept = {name: self.target(cache / name) for name in ("changed", "used", "variable", "named", "linked", "odd")}
+        kept = {name: self.target(cache / name) for name in ("changed", "used", "variable", "named", "linked", "odd", "run", "example")}
+        for name, place in (("run", "debug/app"), ("example", "x86_64-unknown-linux-gnu/release/examples/show")):  # started, never built again
+            program = self.file(kept[name] / place, ELF)
+            program.chmod(0o755)
+            os.link(program, kept[name] / f"debug/deps/{program.name}-{HASH}")  # as cargo does
+            self.new(program, reading=True)
         self.new(kept["changed"] / "debug/liba.d")
         self.file(self.home / "tools/x")
         (self.home / "tools/release").symlink_to(kept["linked"])
@@ -478,11 +488,78 @@ class BuildOutput(Case):
         # another user's environment, and that of a system program on a Mac, cannot be read: there only the date protects it
         checked = [name for name in kept if name not in ("odd", *(() if os.path.isdir("/proc/self/fd") else ("variable",)))]
         self.here(*(kept[name] / "debug/deps/liba.rlib" for name in checked), odd)
-        self.assertIn("changed in the last days", out)
+        self.assertIn("stay: 1, changed in the last days", out)
+        self.assertIn("stay: 2, a program was run or read in the last days", out)
         self.assertIn(f"a link leads to it: {self.home}/tools/release", out)
         odd.unlink()  # its marks stayed, so the rest is still known
         self.clean("--apply", "--keep", "changed", folder="")
         self.gone(kept["odd"])
+
+    def runs(self, place: Path, *numbers: int) -> Path:
+        """What pytest leaves in its folder for temporary files."""
+        folder = place / f"pytest-of-{pwd.getpwuid(os.getuid()).pw_name}"
+        folder.mkdir(parents=True)
+        folder.chmod(0o700)
+        for number in numbers:
+            self.file(folder / f"pytest-{number}/test_a0/data.csv")
+            (folder / f"pytest-{number}/test_empty0").mkdir()
+        (folder / "pytest-current").symlink_to(folder / f"pytest-{numbers[-1]}")
+        return folder
+
+    def test_old_test_runs_of_pytest(self):
+        cache = self.home / ".cache"
+        old = self.runs(cache / "job", 0, 1, 2)
+        self.code = old / "pytest-1/test_git0"  # tests make repositories, sockets and folders that nobody may write to
+        self.code.mkdir()
+        self.target(self.repo())
+        (old / "pytest-2/test_a0").chmod(0o500)
+        os.mkfifo(old / "pytest-2/pipe")
+        some = self.runs(cache / "some", 3, 4, 5, 6, 7)
+        self.new(some / "pytest-4/test_a0/data.csv")
+        self.new(some / "pytest-5/test_empty0")  # nothing but a new folder
+        (self.home / "result").symlink_to(some / "pytest-6/test_a0")
+        self.code = self.home / "code"
+        report = self.clean("--keep", "pytest-7", folder="")
+        self.assertIn("0 worktrees and clones, 0 Rust targets outside them, 8 test runs of pytest; 4 with something that may go", report)
+        self.assertIn(f"{old}/pytest-1 (test run of pytest)", report)
+        with subprocess.Popen(["sleep", "300"], cwd=some / "pytest-3") as process:
+            out = self.clean("--apply", "--keep", "pytest-7", folder="")
+            process.kill()
+        self.gone(old)
+        self.here(cache / "job", *(some / f"pytest-{number}/test_a0/data.csv" for number in (3, 4, 5, 6, 7)), some / "pytest-current")
+        self.assertIn(f"{some}/pytest-6: a link leads to it: {self.home}/result", out)
+        self.assertIn("a test run of the last days", out)
+        self.clean("--apply", "--keep", "pytest-7", folder="")
+        self.gone(some / "pytest-3")
+
+    def test_only_what_has_the_shape_that_pytest_makes(self):
+        cache = self.home / ".cache"
+        folders = {name: self.runs(cache / name, 0) for name in ("mixed", "open", "renamed", "file")}
+        self.file(folders["mixed"] / "notes.txt")
+        folders["open"].chmod(0o755)
+        folders["renamed"] = folders["renamed"].rename(folders["renamed"].with_name("pytest-of-somebody"))
+        self.file(folders["file"] / "pytest-1")
+        folders["home"] = self.runs(self.home / "job", 0)  # not named, and not in the cache folder
+        out = self.clean("--apply", folder="")
+        self.here(*(folder / "pytest-0/test_a0/data.csv" for folder in folders.values()))
+        self.assertIn(f"stays: {folders['mixed']}: pytest did not make everything in it: notes.txt", out)
+        self.assertIn(f"stays: {folders['file']}: pytest did not make everything in it: pytest-1", out)
+        self.clean("--apply", folder=self.home / "job")
+        self.gone(folders["home"])
+
+    def test_test_runs_in_a_worktree(self):
+        """Only where git ignores them. Whoever runs tests in a worktree works in it, so its own output stays then."""
+        ignored, seen, busy = self.repo("ignored", "target/\ntmp/\n"), self.repo("seen"), self.repo("busy", "target/\ntmp/\n")
+        folders = [self.runs(repo / "tmp", 0, 1) for repo in (ignored, seen, busy)]
+        targets = [self.target(repo) for repo in (ignored, seen, busy)]
+        self.new(folders[2] / "pytest-1/test_a0/data.csv")
+        self.new(folders[2] / "pytest-1")
+        out = self.clean("--apply")
+        self.gone(folders[0], folders[2] / "pytest-0", targets[0], targets[1])
+        self.here(folders[1] / "pytest-0", folders[1] / "pytest-1", folders[2] / "pytest-1/test_a0/data.csv", targets[2] / "debug/liba.d")
+        self.assertIn("stay: 2, test runs in a worktree, and git does not ignore them", out)
+        self.clean("--apply")
+        self.here(targets[2] / "debug/liba.d")
 
     def test_a_folder_inside_a_worktree_is_no_place_of_its_own(self):
         repo = self.repo(ignore="nothing\n")
