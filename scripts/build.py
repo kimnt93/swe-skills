@@ -11,6 +11,7 @@ What the build does:
     (and @PLUGIN@ in the skills' file names),
     and @SKILL_INDEX@ (grouped by metadata.group) in the router
   * ships each Claude Code subagent without a `model:` line: only the team's agent table sets a model
+  * leaves out the README.md of each skill: it is for people who look through the repository, no agent reads it
   * renders the plugin manifests from src/manifests, dropping fields left empty
   * copies the installer, the validator and CHANGELOG.md, and writes build.json,
     LICENSE and README.md
@@ -253,6 +254,8 @@ def render(cfg: dict[str, str], dist: Path) -> dict:
         "@OWNER@": cfg["PLUGIN_OWNER"],
         "@HOMEPAGE@": cfg["PLUGIN_HOMEPAGE"],
     }
+    for page in skills.glob("*/README.md"):
+        page.unlink()
     for path in skills.rglob("*"):
         if path.is_file():
             substitute(path, mapping)
