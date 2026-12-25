@@ -1341,6 +1341,9 @@ def main() -> int:
     if sys.platform != "linux":
         print("build_there_test: skipped, the other computers run Linux")
         return 0
+    for signum in (signal.SIGINT, signal.SIGHUP):
+        if signal.getsignal(signum) == signal.SIG_IGN:  # so a script starts what runs in its background, and the command keeps to it
+            signal.signal(signum, signal.SIG_DFL)
     if given.list:
         REAL.extend(json.loads(given.list.read_text())["computers"][:2])
     ThereTest.script = build()
