@@ -956,6 +956,7 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
             return self.far(f"cd {work} && ls -d *-{self.mark}-?")
 
         wait_until(lambda: left() == self.copy(1).rpartition("/")[2], what=f"the other copy to go; there is {left()}")
+        self.assertEqual(self.far(f"flock -w {WAIT} {work} echo done"), "done")  # the cleaner, for which this one is next
         self.assertEqual(self.alive(nap), 1)
         self.know(self.a)
         self.far(f"pkill -f '^sleep {nap}$'")
