@@ -35,6 +35,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | a test run: allowed targets, production approvals, secrets and evidence outside repositories | `web-testing/scripts/testkit.py`, `web_test.py`, `api-cli-testing/scripts/io_test.py`; their self-tests and `tests/testing_skills_test.sh` |
 | a mobile run: one virtual device per run by serial or UDID, claimed; stop and delete only what it made; only git's files go to the Mac, one folder per worktree under one parent; the Mac is never named in a file | `mobile-build/scripts/android.py`, `ios.py`, `mobile_common.py`, `mobile-testing/scripts/mobile_test.py`; their self-tests (fake `adb`, `ssh`, `xcrun`, `agent-device`) and `tests/enforcement_test.sh` |
 | heavy builds share one FIFO queue of build slots: order, MAX, job limits, dead waiters, nested calls, cancel (SIGTERM, SIGHUP, SIGKILL, process group), the installed command | `build-slot/scripts/@PLUGIN@-build-slot.py`, `scripts/install.py`; `tests/build_slot_test.py` (Linux, macOS and Windows in `.github/workflows/build-slot.yml`) |
+| the disk clean-up deletes only what has the mark of a build or a download, is old and is used by nobody; what cannot be checked stays | `disk-cleanup/scripts/clean.py`; `tests/disk_clean_test.py` with a stand-in for Docker, and on GitHub's machines with the real one |
 | all jobs share one memory limit: in the slice a command keeps its pid, signals, exit code, folder, environment and slot; one that takes too much ends alone and says so; without a slice nothing changes | the same script, and `logic_gate.py` for its checks; `SliceTest` and `NoSliceTest` in `tests/build_slot_test.py`, in a small slice of their own |
 
 ## Make targets
@@ -49,7 +50,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | `make skills` | list the skills |
 | `make <harness> REMOVE=1` | uninstall (only what this tool installed) |
 | `make cli` | link the `swe-cli` command into `~/.local/bin` |
-| `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot, installer and cli tests |
+| `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot, installer, disk clean-up and cli tests |
 | `make docs` | write `docs/skills.md` and the `.github` copies of the issue and PR templates |
 | `make package` | `dist/swe-<version>.zip` |
 | `make publish` | release `dist/swe/` into a publish repo, commit and tag (`PUSH=1` pushes) |
