@@ -57,10 +57,11 @@ as it is written, then the exit code. A command that runs on no other computer r
     --there --status     ask the computers what is free
 Sent is what git does not ignore, never .git and never a file whose name says that it holds a secret; later only what differs.
 The copy there belongs to the repository: a worktree finds in it what it built the last time, unless another one had it since.
-Of what that one left only the crates stay that cargo had loaded. A week after it was made the copy goes. Nobody has a login
-there, so cargo gets the revisions that a Cargo.lock names from the cargo cache here, of the repositories that the computer
-takes. A cancelled command ends there too, as one does whose caller is gone or silent for 30 seconds. A command that was sent
-goes no further: a call of this inside it runs right there, in the place that it has.
+Of what that one left only the crates stay that cargo had loaded. A week after it was made the copy goes, and earlier when the
+disk there gets full: first the one that nobody used for the longest time. Nobody has a login there, so cargo gets the
+revisions that a Cargo.lock names from the cargo cache here, of the repositories that the computer takes. A cancelled command
+ends there too, as one does whose caller is gone or silent for 30 seconds. A command that was sent goes no further: a call of
+this inside it runs right there, in the place that it has.
 "computers" in config.json ($SWE_CONFIG, else ~/.config/@PLUGIN@/config.json) names the list, a JSON file outside every
 repository: references/another-computer.md of this skill describes it.
 
@@ -1293,9 +1294,60 @@ def put_away(path: Path) -> None:
         path.rename(f"{path}-{time.time_ns()}.gone")
 
 
+def made(lock: Path) -> float:
+    """When this copy was made: the file of its lock is as old."""
+    return lock.stat().st_mtime
+
+
+def used(lock: Path) -> float:
+    """When the last command in this copy began or ended: then its note is written."""
+    note = lock.with_name(f"{lock.name[:-len('.lock')]}.json")
+    return note.stat().st_mtime if note.exists() else made(lock)
+
+
+def give_up(lock: Path, when, before: float) -> bool:
+    """Puts a copy away, when no command has it and `when` says a time before that one."""
+    if when(lock) >= before or (held := lock_file(lock, fcntl.LOCK_EX)) is None:
+        return False
+    try:
+        if when(lock) >= before:  # a command came and went meanwhile
+            return False
+        tree = str(lock)[:-len(".lock")]
+        for folder in (tree, f"{tree}.cargo", f"{tree}.old"):
+            put_away(Path(folder))
+        for suffix in ("json", "new", "files", "job", "start", "lock"):  # files: of an older version of this command
+            Path(f"{tree}.{suffix}").unlink(missing_ok=True)
+        return True
+    finally:
+        os.close(held)
+
+
+def delete(work: Path) -> None:
+    """Deletes what was put away, also what comes meanwhile, and tries each only once."""
+    tried = set()
+    while new := set(work.glob("*.gone")) - tried:
+        for gone in new:
+            subprocess.run(["sh", "-c", 'chmod -R u+rwX "$1"; rm -rf "$1"', "sh", str(gone)])
+        tried |= new
+
+
+def make_room(computer: dict, work: Path) -> None:
+    """While less than disk_gb for each place is free, the copy goes that nobody used for the longest time. One of the last hour
+    stays, unless so little is free that this computer takes no job at all."""
+    while True:
+        free = shutil.disk_usage(work).free / 1e9
+        if free >= computer["disk_gb"] * len(places_there(computer)):
+            return
+        before = time.time() - (3600 if free >= computer["disk_gb"] else 0)
+        if not any(give_up(lock, used, before) for lock in sorted(work.glob("*.lock"), key=used)):
+            return
+        delete(work)
+        subprocess.run(["sync", "-f", str(work)])  # some file systems count what was deleted as free only then
+
+
 def clean(computer: dict) -> None:
     """In the background: a copy goes a week after it was made, however often it is used, since cargo never deletes anything
-    that it built. The file of its lock is as old as the copy."""
+    that it built, and earlier when the disk gets full."""
     if os.fork():
         return
     try:
@@ -1305,16 +1357,15 @@ def clean(computer: dict) -> None:
             os.dup2(nothing, fd)  # ssh waits for whoever has them open
         os.closerange(3, 1024)  # the job that starts this has locks
         os.nice(19)
-        work, week = work_folder(computer), time.time() - 7 * 86400
+        work = work_folder(computer)
+        if lock_file(work, fcntl.LOCK_EX) is None:  # one for each user, and it also takes what comes meanwhile
+            return
+        if "locks" in computer:  # and one at a time for all users: two that see the same full disk would delete twice as much
+            fcntl.flock(os.open(computer["locks"], os.O_RDONLY), fcntl.LOCK_EX)
         for lock in work.glob("*.lock"):
-            if lock.stat().st_mtime < week and (held := lock_file(lock, fcntl.LOCK_EX)) and os.fstat(held).st_mtime < week:
-                tree = str(lock)[:-len(".lock")]
-                for folder in (tree, f"{tree}.cargo", f"{tree}.old"):
-                    put_away(Path(folder))
-                for suffix in ("json", "new", "files", "job", "start", "lock"):  # files: of an older version of this command
-                    Path(f"{tree}.{suffix}").unlink(missing_ok=True)
-        for gone in work.glob("*.gone"):
-            subprocess.run(["sh", "-c", 'chmod -R u+rwX "$1"; rm -rf "$1"', "sh", str(gone)])
+            give_up(lock, made, time.time() - 7 * 86400)
+        delete(work)
+        make_room(computer, work)
     finally:
         os._exit(0)
 
@@ -1723,6 +1774,8 @@ def over_there() -> int:
             result = tree / job["main"] / name
             found = [result, *result.rglob("*")] if os.path.lexists(result) else []
             sizes[name] = sum(os.lstat(path).st_size for path in found) if found else None
+        if ran:
+            Path(f"{tree}.json").touch()  # used until now
     except Exception as error:
         say(f"it broke over there: {error!r}")
         return EXIT_LOST
@@ -1731,15 +1784,16 @@ def over_there() -> int:
     # The end of the output is this note, and without it the caller counts the command as lost. It is no exit code, since
     # that may also come from ssh, and not the end of the line, since ssh does not show that when it shares a connection.
     print("\0" + job["id"] + json.dumps({"ran": ran, "code": code, "results": sizes, "lacks": lacks}), flush=True)
+    clean(computer)  # the command may have filled the disk
     while job["results"] and caller.word(1) not in ("BYE", "STOP"):  # nobody else gets this copy until they are back
         pass
     return 0
 
 
 OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env,
-              place_files, pressure, work_folder, places_there, lock_file, there_env, look, put_away, clean, Caller, note_of,
-              is_own, copies, loaded, clear, make_ready, cargo_home, cached, has_revision, lacking, bring_in, job_processes,
-              run_there, over_there)
+              place_files, pressure, work_folder, places_there, lock_file, there_env, look, put_away, made, used, give_up,
+              delete, make_room, clean, Caller, note_of, is_own, copies, loaded, clear, make_ready, cargo_home,
+              cached, has_revision, lacking, bring_in, job_processes, run_there, over_there)
 
 
 # --- another computer: what runs here -----------------------------------------------------------------

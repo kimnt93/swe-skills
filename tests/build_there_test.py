@@ -9,7 +9,8 @@ home folder, with the environment of a login, in a session of its own, and what 
 stopped stand-in is a line that breaks or is silent. Every test has folders of its own, so they run at the same time.
 
 The second form runs the same tests on the first two entries of a real list: two users of one computer that share two places,
-each with `limit`. They start only small commands there, and delete what they sent. What only the stand-in shows is skipped.
+each with `limit`. They start only small commands there, in a folder of their own, so that the command, which makes room on a full
+disk, finds no copy there but theirs. They delete it at the end. What only the stand-in shows is skipped.
 """
 
 from __future__ import annotations
@@ -84,6 +85,8 @@ env = {"HOME": host["home"], "PATH": host.get("path", "") + "/usr/local/bin:/usr
 machine = ("import os, pathlib, types; read = pathlib.Path.read_text; "  # how busy the real one is changes no test
            "pathlib.Path.read_text = lambda path, *a, **k: "
            f"\\"avg60={host.get('pressure', 0)}\\" if str(path).startswith(\\"/proc/pressure/\\") else read(path, *a, **k); ")
+if "machine" in host:
+    machine += f"exec(open(\\"{host['machine']}\\").read()); "
 if "uname" in host:
     machine += f"os.uname = lambda: types.SimpleNamespace(nodename=\\"{host['uname']}\\"); "
 command = " ".join(words[1:]).replace("-c 'import ", f"-c '{machine}import ", 1)
@@ -211,7 +214,7 @@ class ThereTest(unittest.TestCase):
             (self.tmp / folder).mkdir()
         self.hosts = {"host-a": {"home": str(self.tmp / "a")}, "host-b": {"home": str(self.tmp / "b")}}
         if REAL:
-            self.a, self.b = ({**entry, "repositories": ["some-org/*"]} for entry in REAL)
+            self.a, self.b = ({**entry, "repositories": ["some-org/*"], "folder": f"there-test-{self.mark}"} for entry in REAL)
         else:
             locks = self.tmp / "locks"
             locks.mkdir()
@@ -239,8 +242,7 @@ class ThereTest(unittest.TestCase):
                 proc.wait()
         if REAL:
             for computer in (self.a, self.b):
-                self.far(f"cd {computer['folder']} && chmod -R u+rwX work/*-{self.mark}-*; rm -rf work/*-{self.mark}-* test-{self.mark}",
-                         computer)
+                self.far(f"chmod -R u+rwX there-test-{self.mark}; rm -rf there-test-{self.mark}", computer)
 
     # --- helpers ------------------------------------------------------------------------------------
 
@@ -834,9 +836,118 @@ class ThereTest(unittest.TestCase):
             run = self.there("pwd")
             self.assertIn(f"/{self.tree(1)}\n", run.stdout)
             self.assertSays(run, "place 1 of 2")
-        self.assertGreater(self.alive(nap), 0)
+        self.assertEqual(self.alive(nap), 1)
+        wait_until(lambda: self.cleaners() == 1, timeout=5, what="the other cleaners to leave it to the first one")
         self.far(f"pkill -f '^sleep {nap}$'")
         wait_until(lambda: self.far("ls builds/work | grep gone") == "", what="it to go")
+
+    def full(self, megabytes: int, **places: object) -> None:
+        """Both users share a disk of that size, and 20 MB of it have to be free for each of the two places."""
+        if REAL:
+            self.skipTest("the stand-in plays the full disk")
+        (self.tmp / "disk.py").write_text(f"""
+import itertools, os, shutil, subprocess, time, types
+def disk_usage(path):
+    count = 0
+    for folder, _, names in itertools.chain(*map(os.walk, {[str(self.tmp / 'a'), str(self.tmp / 'b')]!r})):
+        for name in names:
+            try:
+                count += os.lstat(os.path.join(folder, name)).st_size
+            except OSError:  # it goes just now
+                pass
+    return types.SimpleNamespace(free={megabytes} * 1e6 - count)
+def slow(command, run=subprocess.run, **more):  # so that two at once see the same full disk
+    time.sleep(0.5 if "rm -rf" in str(command) else 0)
+    return run(command, **more)
+shutil.disk_usage, subprocess.run = disk_usage, slow
+""")
+        for host in self.hosts.values():
+            host["machine"] = str(self.tmp / "disk.py")
+        self.a, self.b = ({**computer, "disk_gb": 0.02, **places} for computer in (self.a, self.b))
+
+    def old_copy(self, name: str, minutes: int, megabytes: int = 20, computer: dict | None = None) -> None:
+        """A copy that was made two days ago, and used so many minutes ago."""
+        name = f"builds/work/{name}-1"
+        self.far(f"mkdir -p {name}/thing/target && truncate -s {megabytes}M {name}/thing/target/built && echo '{{}}' > {name}.json && "
+                 f"touch {name}.start && touch -d '{minutes} minutes ago' {name}.json && touch -d '2 days ago' {name}.lock", computer)
+
+    def names(self, computer: dict | None = None) -> str:
+        return " ".join(sorted(self.far("cd builds/work && ls -d *-1", computer).replace("-1", "").split()))
+
+    def cleaners(self) -> int:
+        """How many programs of this test run over there: the cleaners, when no call is under way."""
+        return sum(self.read(path).startswith(b"python3\0-I\0-S\0-c") and str(self.tmp).encode() in self.read(path.with_name("environ"))
+                   for path in Path("/proc").glob("[0-9]*/cmdline"))
+
+    def cleaned(self) -> str:
+        """Asks the computers, so that they clean, and says what is there when no cleaner is at work any more."""
+        self.assertNotIn("not reachable", self.there("--status").stdout)
+        time.sleep(0.2)
+        wait_until(lambda: self.cleaners() == 0, what="the cleaners to end")
+        self.assertEqual(self.far("ls builds/work | grep gone"), "")
+        return self.names()
+
+    def test_copies_go_before_their_week_when_the_disk_gets_full(self) -> None:
+        self.full(105)
+        self.know(self.a)
+        for name, minutes in (("three", 180), ("five", 300), ("two", 120), ("now", 30)):
+            self.old_copy(name, minutes)
+        self.assertEqual(self.cleaned(), "now three two", "not only the one that nobody used for the longest time went")
+        self.assertEqual(self.cleaned(), "now three two", "one went though there was room enough")
+        self.assertEqual(self.far("ls -d builds/work/five*"), "", "something of the copy stayed")
+        self.far("truncate -s 5M more")  # now there is not enough for both places
+        self.assertEqual(self.cleaned(), "now two")
+        self.far("truncate -s 45M more")
+        self.assertEqual(self.cleaned(), "now", "the last hour counts as long as a job can start")
+        self.far("truncate -s 70M more")
+        self.assertSays(self.there("--only-there", "true"), "a: 1[0-9] GB of disk free|a: 0 GB of disk free, 0.02 needed")
+        self.assertEqual(self.cleaned(), "", "a computer that takes no job keeps its copies")
+
+    def test_a_job_that_fills_the_disk_makes_room_for_the_next_one(self) -> None:
+        self.full(105)
+        self.know(self.a)
+        self.old_copy("old", 180)
+        self.assertEqual(self.there("--only-there", "truncate", "-s", "50M", "built").returncode, 0)
+        wait_until(lambda: "old" not in self.names(), what="the old copy to go")
+
+    def test_a_copy_under_a_command_never_goes(self) -> None:
+        """Not even when nothing is free at all. It counts as used until the command has ended."""
+        nap = self.nap()
+        proc = self.start("--only-there", "--on", self.a["name"], "sleep", nap)
+        wait_until(lambda: self.alive(nap) == 1, what="the command")
+        self.there("--only-there", "--on", self.a["name"], "true", root=self.worktree("two"))
+        work, note = f"{self.a['folder']}/work", f"{self.copy(1)}.json"
+        self.far(f"touch -d '5 days ago' {note} {self.copy(2)}.json")
+        self.know({**self.a, "disk_gb": 1000000})
+        self.assertRegex(self.there("--status").stdout, "GB of disk free, 1000000 needed")
+
+        def left() -> str:
+            return self.far(f"cd {work} && ls -d *-{self.mark}-?")
+
+        wait_until(lambda: left() == self.copy(1).rpartition("/")[2], what=f"the other copy to go; there is {left()}")
+        self.assertEqual(self.alive(nap), 1)
+        self.know(self.a)
+        self.far(f"pkill -f '^sleep {nap}$'")
+        proc.wait(WAIT)
+        self.assertLess(int(self.far(f"echo $(($(date +%s) - $(stat -c %Y {note})))")), 60, "it counts as unused since it began")
+
+    def test_two_cleaners_do_not_delete_twice_as_much(self) -> None:
+        """Neither those of two users of one computer, nor two of one user. Each deletes only its own copies."""
+        for users, places in (("two", {}), ("one", {"places": 2})):
+            with self.subTest(users=users):
+                self.full(105, **places)
+                if places:
+                    self.a.pop("locks")
+                for number, computer in enumerate((self.a, self.b if users == "two" else self.a)):
+                    for age in (1, 2):
+                        self.old_copy(f"{'xy'[number]}{age}", 60 * age + 60 + number, computer=computer)
+                self.know(self.a, {**(self.b if users == "two" else self.a), "name": "b"})
+                self.cleaned()
+                left = f"{self.names(self.a)} {self.names(self.b)}".split()
+                self.assertEqual(len(left), 3, left)
+                self.assertTrue({"x1", "y1"} <= set(left), "a younger copy went before an older one")
+                self.far("rm -r builds/work", self.a)
+                self.far("rm -r builds/work", self.b)
 
     def test_a_copy_that_cannot_be_cleared_goes_as_a_whole(self) -> None:
         """As when a job left files of another user there. Nothing of it may stay, and the command runs all the same."""

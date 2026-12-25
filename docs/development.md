@@ -36,7 +36,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | a mobile run: one virtual device per run by serial or UDID, claimed; stop and delete only what it made; only git's files go to the Mac, one folder per worktree under one parent; the Mac is never named in a file | `mobile-build/scripts/android.py`, `ios.py`, `mobile_common.py`, `mobile-testing/scripts/mobile_test.py`; their self-tests (fake `adb`, `ssh`, `xcrun`, `agent-device`) and `tests/enforcement_test.sh` |
 | heavy builds share one FIFO queue of build slots: order, MAX, job limits, dead waiters, nested calls, cancel (SIGTERM, SIGHUP, SIGKILL, process group), the installed command | `build-slot/scripts/@PLUGIN@-build-slot.py`, `scripts/install.py`; `tests/build_slot_test.py` (Linux, macOS and Windows in `.github/workflows/build-slot.yml`) |
 | all jobs share one memory limit: in the slice a command keeps its pid, signals, exit code, folder, environment and slot; one that takes too much ends alone and says so; one with `--memory` ends by its own limit, also in a script and with a `systemd-run`; without a slice nothing changes | the same script, and `logic_gate.py` for its checks; `SliceTest` and `NoSliceTest` in `tests/build_slot_test.py`, in a small slice of their own |
-| a build on another computer: what goes there and never goes, also for Cargo, what stays there for the next worktree, its places, limits, exit codes, cancel, a lost line, no second hop, a list with mistakes | the same script; `tests/build_there_test.py`, with a stand-in for `ssh` |
+| a build on another computer: what goes there and never goes, also for Cargo, what stays there for the next worktree, its places, limits, exit codes, cancel, a lost line, no second hop, a list with mistakes; old copies make room, once and never under a command; who waits here hears of a free place there | the same script; `tests/build_there_test.py`, with a stand-in for `ssh` |
 | the computers that build for each other: nothing before a yes, one list for all, ways from who sends to who takes and no other, one key for each computer that sends and only from its address, a build user without rights, the rest after a break | `build-slot/scripts/computers.py`; `tests/computers_test.py`, with stand-ins for `ssh`, `sudo`, `useradd` and the others |
 | the disk clean-up deletes only what has the mark of a build or a download, is old and is used by nobody; what cannot be checked stays | `disk-cleanup/scripts/clean.py`; `tests/disk_clean_test.py` with a stand-in for Docker, and on GitHub's machines with the real one |
 
@@ -108,7 +108,7 @@ These run only on a machine of yours, so run them before a pull request that tou
 - `bash tests/testing_skills_test.sh --browser`;
 - `python3 tests/build_there_test.py --list <file> -j 1` after a change of `--there`: every case against two entries of your own
   [list](../src/skills/build-slot/references/another-computer.md#the-list), two users of one computer. It starts small commands
-  there and deletes what it sent.
+  there, in a folder of its own that it deletes.
 
 **A skill that goes away:** add its name to `RETIRED` in `scripts/validate_skills.py`, and no page can send an agent there
 again. A name that is also an ordinary word goes into the check of removed skills in `tests/enforcement_test.sh` instead.
