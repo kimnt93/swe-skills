@@ -8,6 +8,7 @@ Worktree: ord-02/local-order-times
 Scope: web/src/pages/Orders* and CHANGELOG.md; nothing else
 Acceptance: the list shows local time and zone name, also for a zone without an abbreviation
 Evidence command: (cd web && npm test -- Orders) && gh pr checks ord-02/local-order-times --watch
+Builds and tests: start every build or test run of more than a minute with `@PLUGIN@-build-slot --there <command>`; what is shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with `@PLUGIN@-build-slot <command>`, heavy tests with `@PLUGIN@-build-slot --no-slot <command>`
 Deliver: open the PR
 Stop when: a fix needs another file, or the API does not return UTC
 Report to: only the bot that started you, once, with worker_done

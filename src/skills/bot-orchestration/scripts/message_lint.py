@@ -7,6 +7,7 @@
 The template is the rule. Each line 'Key: <...>' must appear with the placeholder replaced; a line without a
 placeholder is a fixed rule and must appear exactly, with nothing added to it; a first line '<A | B>: ...' means the message starts with
 one of those words. An angle-bracket list such as '<simple | medium | hard>' limits the value to those words.
+A line that ends with '<!-- optional -->' may be missing or changed: an older brief, or an agent that has no use for it.
 The 'Row:' of an agent brief is any name: the team's agent table decides what is a row (delegate.py).
 AGENT_TEMPLATES=<dir> overrides the templates.
 Exit 0 = clean, 1 = findings, 2 = usage, or a file that cannot be read. Standard library only.
@@ -23,6 +24,7 @@ from pathlib import Path
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 KINDS = ("delegate", "agent-brief", "agent-report", "bot-report", "follow-up")
 CHOICES_RE = re.compile(r"^<([\w /]+(?: \| [\w /]+)+)>")
+OPTIONAL = "<!-- optional -->"
 PLACEHOLDER_RE = re.compile(r"<[^<>\n]+>")
 # a template placeholder left in a message; an example may still write <owner>/<repo> in a link
 UNFILLED_RE = re.compile(r"<[a-z][^<>\n]*[ |][^<>\n]*>|<url>|<ID[^<>]*>")
@@ -54,6 +56,8 @@ def lint(kind: str, body: str) -> list[str]:
             problems.append(f"the first line is '<{' | '.join(words)}>: ...' with every placeholder replaced")
         wanted = wanted[1:]
     for rule in wanted:
+        if rule.endswith(OPTIONAL):
+            continue
         if not PLACEHOLDER_RE.search(rule):
             if rule not in lines:
                 problems.append(f"missing the rule line, exactly as the template writes it: '{rule}'")
@@ -87,6 +91,8 @@ def self_test() -> int:
     brief = good["agent-brief"]
     without = "\n".join(x for x in brief.splitlines() if not x.startswith("Message no other"))
     assert "rule line" in lint("agent-brief", without)[0], "an agent must be told to message nobody else"
+    older = re.sub(r"(?m)^Builds and tests: .*\n", "", brief)
+    assert older != brief and lint("agent-brief", older) == [], "a brief from before the line about builds stays valid"
     for row in ("planner/architect", "coding", "night research (loop)"):
         assert lint("agent-brief", re.sub(r"(?m)^Row: .*$", f"Row: {row}", brief)) == [], f"the table decides what is a row: {row}"
     for row in ("", "<the row>", "medium\nRow: hard"):

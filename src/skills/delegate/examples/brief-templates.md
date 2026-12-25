@@ -42,6 +42,8 @@ Implement client-side and server-side pagination for TableView component, includ
 - Deliver the whole feature with its unit tests and functional tests, or say why one kind cannot apply.
 
 ## Verification Gate
+Builds and tests: start every build or test run of more than a minute with `@PLUGIN@-build-slot --there <command>`; what is shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with `@PLUGIN@-build-slot <command>`, heavy tests with `@PLUGIN@-build-slot --no-slot <command>`.
+
 Run and ensure this command passes:
 `npm test -- src/components/TableView.test.tsx`
 ```
@@ -68,6 +70,8 @@ Fix race condition where cache entries are read after invalidation has triggered
 - Add regression test reproducing the concurrent access pattern.
 
 ## Verification Gate
+Builds and tests: start every build or test run of more than a minute with `@PLUGIN@-build-slot --there <command>`; what is shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with `@PLUGIN@-build-slot <command>`, heavy tests with `@PLUGIN@-build-slot --no-slot <command>`.
+
 `pytest tests/test_cache_manager.py`
 ```
 
@@ -92,5 +96,7 @@ Refactor feed aggregation query from sequential N+1 ORM fetches into a single ba
 - Preserve the exact API output contract for get_feed_for_user.
 
 ## Verification Gate
+Builds and tests: start every build or test run of more than a minute with `@PLUGIN@-build-slot --there <command>`; what is shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with `@PLUGIN@-build-slot <command>`, heavy tests with `@PLUGIN@-build-slot --no-slot <command>`.
+
 `pytest tests/test_feed_repository.py`
 ```
