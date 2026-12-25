@@ -1,6 +1,6 @@
 # disk-cleanup
 
-Gives a build computer its disk space back: old build output, Docker things and package caches that nobody uses any more.
+Gives a build computer its disk space back: old build output and test runs, Docker things and package caches that nobody uses any more.
 Your files, databases and unpushed work stay.
 
 **Use it when:** a disk is full or fills up every week. To clean up a code change, use `deslop`.

@@ -12,8 +12,9 @@ What goes, and only when nothing uses it and it is older than --days:
   build output   in a worktree where no file was changed or read for that long, ignored by git, and with the mark of
                  its tool: a Rust target, node_modules, a Python environment, .next, Gradle and Expo output, the caches of
                  pytest, mypy and ruff, object files of make and CMake. Inside it only what the tool puts there goes.
-                 Outside every worktree only a Rust target that cargo marked and where nothing was changed for that long,
-                 in ~/.cache and in the folders that you name.
+                 Outside every worktree only a Rust target that cargo marked, where nothing was changed and none of its programs
+                 was read for that long, in ~/.cache and in the folders that you name.
+  test runs      there too: each run in a `pytest-of-<user>` folder where nothing was changed for that long.
   Docker         containers, counted from the time they stopped; images without a name or with a newer image of the same
                  repository; volumes without a name; networks of Compose; build cache.
   package caches what `uv cache prune` and `pnpm store prune` find unused.
@@ -38,6 +39,7 @@ import datetime
 import fnmatch
 import json
 import os
+import pwd
 import re
 import shutil
 import signal
@@ -51,6 +53,8 @@ DAY = 86400
 GB = 10**9
 TOOL_DIRS = ("/usr/local/bin", "/opt/homebrew/bin", "~/.local/bin", "~/.cargo/bin", "~/.local/share/pnpm")  # ssh has a short PATH
 PATH_IN_TEXT = re.compile(r"/[^\s\0\"'`=:;,()<>|&]+")
+RUNS = "test run of pytest"
+MIXED = "pytest did not make everything in it"
 DOCKER = "/var/lib/docker"
 MOUNTS = "/proc/self/mountinfo"
 CACHE_TAG = b"Signature: 8a477f597d28d172789f06886806bc55"  # https://bford.info/cachedir/
@@ -372,11 +376,15 @@ def node_parts(folder: str, names: set[str]) -> set[str]:
 
 
 def marked_target(folder: str, names: set[str]) -> Output | None:
-    """A Rust target that proves itself, with no worktree around it: both files that cargo writes into each are there."""
-    tag = read(f"{folder}/CACHEDIR.TAG") if {"CACHEDIR.TAG", ".rustc_info.json"} <= names else b""
-    if tag.startswith(CACHE_TAG) and b"created by cargo" in tag and "rustc_fingerprint" in table(f"{folder}/.rustc_info.json"):
-        return Output("Rust target", folder, rust_parts(folder, names), "CACHEDIR.TAG")
-    return None
+    """A Rust target that proves itself, with no worktree around it: what cargo knows of the compiler, and a second mark.
+    cargo writes no tag where another tool made the folder first, such as maturin."""
+    if ".rustc_info.json" not in names or "rustc_fingerprint" not in table(f"{folder}/.rustc_info.json"):
+        return None
+    tag, parts = read(f"{folder}/CACHEDIR.TAG") if "CACHEDIR.TAG" in names else b"", rust_parts(folder, names)
+    tagged = tag.startswith(CACHE_TAG) and b"created by cargo" in tag
+    if not tagged and not any(part.endswith("/.fingerprint") for part in parts):
+        return None
+    return Output("Rust target", folder, parts, "CACHEDIR.TAG" if tagged else ".rustc_info.json")
 
 
 def recognise(folder: str, names: set[str], root: str) -> Output | None:
@@ -429,6 +437,18 @@ def is_object(path: str) -> bool:
     return start[:4] == b"\xcf\xfa\xed\xfe" and start[12:16] == b"\1\0\0\0"
 
 
+def is_pytest(folder: str) -> bool:
+    """`pytest-of-<user>` as pytest makes it: named after its owner, and open to nobody else."""
+    if not os.path.basename(folder).startswith("pytest-of-"):
+        return False
+    try:
+        status = os.lstat(folder)
+        owner = pwd.getpwuid(status.st_uid).pw_name
+    except (OSError, KeyError):
+        return False
+    return stat.S_ISDIR(status.st_mode) and stat.S_IMODE(status.st_mode) == 0o700 and os.path.basename(folder) == f"pytest-of-{owner}"
+
+
 class Tree:
     """A git worktree or clone."""
 
@@ -456,7 +476,7 @@ class Tree:
 
 
 class Loose(Tree):
-    """A Rust target outside every worktree. Only a change in it counts: no sources lie around it that somebody reads."""
+    """A Rust target outside every worktree. A change in it counts, and the reading of a program: somebody may only run it."""
 
     def __init__(self, path: str, limit: float):
         self.path, self.limit, self.why = path, limit, ""
@@ -464,6 +484,22 @@ class Loose(Tree):
 
     def see(self, status: os.stat_result, path: str, reading: bool = True) -> None:
         super().see(status, path, reading=False)
+        folder = os.path.dirname(path).removesuffix("/examples")
+        if status.st_atime > self.limit and stat.S_ISREG(status.st_mode) and status.st_mode & 0o111 and any(
+                f"{output.path}/{mark}" == f"{folder}/.fingerprint" for output in self.outputs for mark in output.marks):
+            self.why = self.why or f"a program was run or read in the last days: {os.path.relpath(path, self.path)}"
+
+
+class TestRun(Loose):
+    """One `pytest-<number>`, or the whole `pytest-of-<user>` when something else is in it. Only a change in it counts."""
+
+    def __init__(self, path: str, limit: float, around: Tree | None):
+        super().__init__(path, limit)
+        self.around = around  # the worktree that it lies in
+
+    def see(self, status: os.stat_result, path: str, reading: bool = True) -> None:
+        if status.st_mtime > self.limit or status.st_nlink == 1 and status.st_ctime > self.limit:
+            self.why = self.why or f"a test run of the last days: {os.path.relpath(path, self.path)}"
 
 
 def cache_folder() -> str:
@@ -502,6 +538,14 @@ class Builds:
                     tree.why = tree.why or f"cannot be read: {folder}"
                 continue
             names = {entry.name for entry in entries}
+            if is_pytest(folder):  # copies and clones made by tests: nothing to look for in them
+                if tree:
+                    for path in [entry.path for entry in entries]:
+                        with contextlib.suppress(OSError):
+                            tree.see(os.lstat(path), path, reading=False)  # who runs tests in a worktree works in it
+                if any(inside(folder, place) for place in self.loose) and (tree or outside(folder)):
+                    trees += self.runs(folder, entries, tree)
+                continue
             if ".git" in names:
                 inner = Tree(folder, self.limit)
                 if inner.submodule and tree:
@@ -556,6 +600,36 @@ class Builds:
                         tree.why = tree.why or f"cannot be read: {entry.path}"
         return trees
 
+    def runs(self, folder: str, entries: list[os.DirEntry], around: Tree | None) -> list[Tree]:
+        """Each run in a `pytest-of-<user>`. pytest itself deletes all but the last three, so none is meant to stay."""
+        found, other = [], []
+        for entry in entries:
+            if re.fullmatch(r"pytest-\d+", entry.name) and entry.is_dir(follow_symlinks=False):
+                tree = TestRun(entry.path, self.limit, around)
+                tree.why = self.uses.why(entry.path)
+                tree.outputs.append(Output(RUNS, folder, {entry.name}))
+                found.append(tree)
+            elif entry.name != "pytest-current" or not entry.is_symlink():
+                other.append(entry.name)
+        if other:
+            whole = TestRun(folder, self.limit, around)
+            whole.why = f"{MIXED}: {', '.join(sorted(other)[:3])}"
+            return [whole]
+        return found
+
+    def again(self, tree: Tree) -> Tree | None:
+        """The same thing, looked at once more."""
+        try:
+            if isinstance(tree, TestRun):
+                folder = os.path.dirname(tree.path)
+                with os.scandir(folder) as entries:
+                    found = self.runs(folder, list(entries), tree.around) if is_pytest(folder) else []
+            else:
+                found = self.walk(tree.path, alone=True, loose=isinstance(tree, Loose))
+        except OSError:
+            return None
+        return next((one for one in found if one.path == tree.path), None)
+
     def link(self, link: str, tree: Tree | None) -> None:
         target = os.path.realpath(link)
         if not (tree and inside(target, tree.path)):
@@ -574,14 +648,14 @@ class Builds:
         try:
             self.add_objects(tree)
             paths = [output.path for output in tree.outputs if output.kind != "object files"]
-            if isinstance(tree, Loose):
-                ignored = set(paths)
-            else:
-                ignored = self.git(tree, "check-ignore", "-z", "--stdin", text="\0".join(paths)) if paths else set()
+            asked = tree.around if isinstance(tree, TestRun) else None if isinstance(tree, Loose) else tree
+            ignored = self.git(asked, "check-ignore", "-z", "--stdin", text="\0".join(paths)) if paths and asked else set(paths)
         except Keep as error:
             tree.why = str(error)
             return
-        for output in tree.outputs:
+        if isinstance(tree, TestRun) and not ignored:
+            tree.why = "test runs in a worktree, and git does not ignore them"
+        for output in tree.outputs if not tree.why else ():
             if output.kind != "object files":
                 self.scan(tree, output, ignored)
             if tree.why:
@@ -632,6 +706,7 @@ class Builds:
             made = {"/".join(part.split("/")[:depth]) for part in output.parts for depth in range(1, 4)}
             rest = [os.path.join(place, name) for place in {os.path.dirname(part) for part in output.parts} | {""}
                     for name in os.listdir(os.path.join(output.path, place)) if os.path.join(place, name) not in made]
+            rest = [] if output.kind == RUNS else rest  # the runs beside it, each looked at by itself
         except OSError as error:
             tree.why = f"cannot be read: {error.filename}"
             return
@@ -654,14 +729,17 @@ class Builds:
                             continue
                         with os.scandir(path) as found:
                             inner = [entry.name for entry in found]
-                        if {".hg", ".svn", ".jj"} & set(inner) or {"HEAD", "objects", "refs"} <= set(inner) or ".git" in inner:
+                        if output.kind == RUNS:
+                            tree.see(status, path)  # a run may have made nothing but folders
+                        elif {".hg", ".svn", ".jj"} & set(inner) or {"HEAD", "objects", "refs"} <= set(inner) or ".git" in inner:
                             why = why or "a repository is in it"
                         todo += [f"{path}/{name}" for name in inner]
                     else:
                         tree.see(status, path)
                         files.append((path, status.st_ino, status.st_mtime_ns))
                         counted.append(status)
-                        if not (stat.S_ISREG(status.st_mode) or stat.S_ISLNK(status.st_mode)):
+                        plain = stat.S_ISREG(status.st_mode) or stat.S_ISLNK(status.st_mode)
+                        if not plain and not (output.kind == RUNS and (stat.S_ISSOCK(status.st_mode) or stat.S_ISFIFO(status.st_mode))):
                             why = why or "it holds more than files"
                     if status.st_uid != os.getuid():
                         why = why or "another user owns a file in it"
@@ -711,6 +789,11 @@ def remove(output: Output) -> None:
             except PermissionError:
                 write(os.path.dirname(folder))
                 os.rmdir(folder)
+    if output.kind == RUNS:
+        with contextlib.suppress(OSError):
+            last = f"{output.path}/pytest-current"
+            if os.listdir(output.path) == ["pytest-current"] and os.path.islink(last) and not os.path.exists(last):
+                os.unlink(last)
     if output.kind != "object files":
         places = {os.path.dirname(f"{output.path}/{part}") for part, _, _ in output.found}
         for folder in sorted(places | {os.path.dirname(place) for place in places}, key=len, reverse=True):
@@ -1033,9 +1116,10 @@ class Run:
             builds.judge(tree)
         due = [tree for tree in trees if not tree.why and any(output.found for output in tree.outputs)]
         total = sum(output.bytes for tree in due for output in tree.outputs)
-        loose = sum(isinstance(tree, Loose) for tree in trees)
-        self.say(f"\n{len(trees) - loose} worktrees and clones, {loose} Rust targets outside them; "
-                 f"{len(due)} with build output that may go: {size(total)}")
+        runs = sum(isinstance(tree, TestRun) for tree in trees)
+        loose = sum(isinstance(tree, Loose) for tree in trees) - runs
+        self.say(f"\n{len(trees) - loose - runs} worktrees and clones, {loose} Rust targets outside them, {runs} test runs of pytest; "
+                 f"{len(due)} with something that may go: {size(total)}")
         for tree in trees:
             if not tree.why and not (apply and tree in due):  # what goes is told when it went
                 self.tell(tree, "would go")
@@ -1044,7 +1128,7 @@ class Run:
             if tree.why:
                 reason = tree.why.partition(":")[0]
                 reasons[reason] = reasons.get(reason, 0) + 1
-                if "cannot" in reason:
+                if "cannot" in reason or reason == MIXED:
                     self.say(f"  stays: {tree.path}: {tree.why}")
         for reason, count in sorted(reasons.items(), key=lambda pair: -pair[1]):
             self.say(f"  stay: {count}, {reason}")
@@ -1078,7 +1162,7 @@ class Run:
         for output in tree.outputs:
             if output.found:
                 kind = f"{len(output.found)} object files" if output.kind == "object files" else output.kind
-                self.say(f"  {word}: {size(output.bytes):>9}  {output.path} ({kind})")
+                self.say(f"  {word}: {size(output.bytes):>9}  {tree.path if output.kind == RUNS else output.path} ({kind})")
             for part, why in output.stays.items():
                 self.say(f"      stays: {os.path.join(output.path, part)}: {why}")
 
@@ -1090,10 +1174,9 @@ class Run:
                 builds.uses = Uses(docker)
             builds.inodes = {}
             builds.uses.by_mounts()
-            again = builds.walk(tree.path, alone=True, loose=isinstance(tree, Loose)) if os.path.isdir(tree.path) else []  # everything once more, right before it goes
-            if not again:
+            tree = builds.again(tree)  # everything once more, right before it goes
+            if not tree:
                 continue
-            tree = again[0]
             builds.judge(tree)
             if tree.why:
                 self.say(f"  stays: {tree.path}: {tree.why}")

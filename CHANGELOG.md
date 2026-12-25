@@ -59,7 +59,7 @@ them. `make publish` refuses a version without an entry.
   out a job ends, not the program that runs the agents. The `sccache` server of all builds keeps the user's store, whatever
   `HOME` or `SCCACHE_DIR` a job has; name another one in `~/.config/sccache/config`. It never ends by itself: stop it once
   after a change of that file or an update of `sccache`.
-- **`disk-cleanup`:** frees the disk of a build computer: old build output, unused Docker things and package caches. It
+- **`disk-cleanup`:** frees the disk of a build computer: old build output and test runs, unused Docker things and package caches. It
   reports first, leaves everything that it does not know, and runs every night without an agent.
 - Agents decide what can be undone and ask only about the rest. Your own business rules, such as a blocked merge window,
   stand in your project's `AGENTS.md`.

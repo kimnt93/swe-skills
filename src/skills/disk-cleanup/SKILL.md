@@ -36,14 +36,18 @@ yes run it once with the number it prints. Leave the limit of the nightly run as
 ## It never deletes
 
 - a file it does not know, also beside the build output in a `target`, `.venv` or `node_modules` (see the limit below); anything
-  that git tracks or does not ignore;
+  that git tracks or does not ignore, and any folder of pytest runs that holds something else;
 - what a process, a container, a cron line, a service, a mount or a link from elsewhere uses;
 - a Docker volume with a name (often a database: it is only reported), the newest image of each repository, a network that a
   person made. An image that was built here waits 30 days (`--built-days`), because nobody can pull it again;
 - anything at all on a member of a Docker swarm, or when it cannot list what is in use.
 
-Outside every worktree it takes only a Rust target that cargo marked, in `~/.cache` or in a folder that you name, when nothing in
-it was changed for 7 days. A `node_modules` or a Python environment there stays: nothing proves that it is left over.
+Two things go only in `~/.cache` and in the folders that you name:
+
+- a Rust target outside every worktree that cargo marked, when nothing in it was changed and none of its programs was read for 7
+  days. A `node_modules` or a Python environment there stays: nothing proves that it is left over;
+- each old run in a `pytest-of-<user>` folder, with all that the tests made in it, also repositories. In a worktree only where
+  git ignores it.
 
 **The limit:** it knows a file that somebody put into build output by its place, by its name, or because no Python package lists it.
 In a package of `node_modules`, in what a Rust build script or `cargo doc` wrote, in a cache and deep in the output of Next.js,
