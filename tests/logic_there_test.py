@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Tests of `logic_gate.py run --there` with the real build-slot command. Linux only, standard library only.
+
+    python3 tests/logic_there_test.py [-j JOBS] [part of a test's name]...
+
+The gate's own --self-test tries --there with a stand-in for that command. Here only ssh is one (build_there_test.py has it), so
+these tests show what the two make together: what is cleared, what a job may take, how it ends. The checks themselves are the
+stand-ins of the self-test.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import build_there_test as there
+
+
+class LogicThereTest(there.ThereTest):
+    gate: object  # the module
+
+    def setUp(self) -> None:
+        super().setUp()
+        case = self.gate.Case("there", 0)
+        self.gate_env = case.lay(self.tmp / "lay")
+        shutil.copytree(self.tmp / "lay" / "project", self.root, dirs_exist_ok=True)
+        tools, programs = self.gate_env["LOGIC_TOOLS"], self.tmp / "lay" / "bin"
+        for computer in (self.a, self.b):  # there it finds the same stand-ins, but not the command that sent it
+            computer.update(path=[str(programs)], env={"LOGIC_TOOLS": tools})
+        self.know(self.a)
+        other = json.dumps({"BEAT": 0.3, "AGAIN": 0.3, "HOST": "caller"})
+        slot = programs / self.gate.SLOT
+        slot.write_text(f"#!/bin/sh\nexec {shlex.join([sys.executable, '-c', there.LAUNCH, str(self.script), other])} \"$@\"\n")
+        slot.chmod(0o755)
+        self.env.update(LOGIC_TOOLS=tools, PATH=f"{programs}:{self.env['PATH']}")
+        self.words = [sys.executable, str(self.gate.__file__), "run", "--base", "HEAD", "--seed", "7"]
+        self.save()
+
+    def save(self) -> None:
+        """Commits the project with its saved answers."""
+        done = subprocess.run([*self.words[:2], "save"], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=there.WAIT)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.commit(self.root)
+
+    def commit(self, root: Path) -> None:
+        self.git("add", "-A", root=root)
+        self.git("commit", "-qm", "x", "--allow-empty", root=root)
+
+    def check(self, *words: str, root: Path | None = None, **env: str) -> subprocess.CompletedProcess:
+        return subprocess.run([*self.words, *words], cwd=root or self.root, env={**self.env, **env}, capture_output=True, text=True,
+                              timeout=there.WAIT)
+
+    def work(self, number: int = 1) -> Path:
+        """The folder over there with the gate's own copy."""
+        return self.tmp / "a" / self.copy(number) / ".swe-logic"
+
+    def only_tests(self, count: int, text: str) -> None:
+        """A project with one rule and nothing but suites of this Python text."""
+        shutil.rmtree(self.root / "lean")
+        names = [f"t{n}.py" for n in range(count)]
+        for name in names:
+            (self.root / name).write_text(f"{text}\nprint('PASSED {name}::test_a')\n")
+        (self.root / "logic.json").write_text(json.dumps({
+            "covered": ["code_.py"], "tests": [{"command": ["python3", name], "results": "pytest", "files": [name]} for name in names],
+            "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["test_a"]}]}))
+        self.commit(self.root)
+
+    def test_the_report_is_the_same_here_and_there(self) -> None:
+        for _ in range(2500):  # so that their names take more than one argument
+            (self.root / f"{secrets.token_hex(40)}.txt").touch()
+        self.commit(self.root)
+        for change in ("", "plus uncommitted changes"):
+            with self.subTest(change=change):
+                if change:
+                    (self.root / "new.txt").write_text("x")
+                here, far = self.check("--full"), self.check("--full", "--there")
+                self.assertEqual(here.returncode, 0, here.stdout + here.stderr)
+                self.assertEqual(self.gate.same_there(here, far), [])
+                self.assertIn(f"{change}: exit 0", far.stdout)
+                self.assertNotIn("--- ", far.stderr, "the log of a check that had to fail")
+        self.assertRegex(far.stderr, r"runs on a, place 1 of 2; sent \d+ of")
+
+    def test_the_next_worktree_finds_nothing_of_the_one_before(self) -> None:
+        self.assertEqual(self.check("--there").returncode, 0)
+        left = next(self.work().glob("*/tree")) / "left"
+        left.touch()
+        self.assertEqual(self.check("--there").returncode, 0)
+        self.assertTrue(left.exists(), "the same worktree has to build all again")
+        other = self.worktree("two")
+        shutil.copytree(self.tmp / "lay" / "project", other, dirs_exist_ok=True)
+        shutil.copytree(self.root / "saved", other / "saved")
+        self.commit(other)
+        run = self.check("--there", root=other)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertSays(run, "another worktree had the copy on a")
+        self.assertTrue(next(self.work().glob("*/tree")))
+        self.assertFalse(left.exists())
+        self.assertEqual({path.name for path in (self.tmp / "a").iterdir()} - {self.gate.APPLE}, {"builds"}, "it left something at home")
+
+    def test_as_many_checks_at_once_as_the_job_has_room_for(self) -> None:
+        self.only_tests(6, "import os, time\nlog = open(os.path.expanduser('~/times'), 'a')\n"
+                           "print(time.time(), 1, file=log, flush=True)\ntime.sleep(0.7)\nprint(time.time(), -1, file=log, flush=True)")
+        limits = [([], 3)] + ([([*there.SCOPE, "--property=MemoryMax=5G", "--"], 2)] if there.HAS_SYSTEMD else [])
+        for limit, most in limits:
+            with self.subTest(limit=limit):
+                self.know({**self.a, "jobs": 3, "limit": limit})
+                times = self.tmp / "a" / "times"
+                times.unlink(missing_ok=True)
+                run = self.check("--there")
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                now = found = 0
+                for _, step in sorted((float(when), int(step)) for when, step in map(str.split, times.read_text().splitlines())):
+                    now += step
+                    found = max(found, now)
+                self.assertEqual(found, most)
+
+    def test_a_job_that_is_ended_for_memory_is_said(self) -> None:
+        if not there.HAS_SYSTEMD:
+            self.skipTest("no systemd for this user")
+        self.only_tests(1, "x = bytearray(400 << 20)")
+        self.know({**self.a, "limit": [*there.SCOPE, "--property=MemoryMax=200M", "--property=MemorySwapMax=0", "--"]})
+        run = self.check("--there")
+        self.assertEqual((run.returncode, run.stdout), (2, ""), run.stderr)
+        self.assertSays(run, "it was ended for memory there, or killed: run it without --there")
+
+    def test_an_end_here_ends_the_checks_there(self) -> None:
+        for signum, code in ((signal.SIGTERM, 143), (signal.SIGHUP, 129)):
+            with self.subTest(signum=signum):
+                nap = self.nap()
+                self.only_tests(1, f"import subprocess\nsubprocess.run(['sleep', '{nap}'])") if signum == signal.SIGTERM else \
+                    self.rewrite(nap)
+                with open(self.tmp / "log", "w") as log:
+                    proc = subprocess.Popen([*self.words, "--there"], cwd=self.root, env=self.env, stdout=log, stderr=log)
+                self.procs.append(proc)
+                there.wait_until(lambda: self.alive(nap) == 1, what="the check")
+                proc.send_signal(signum)
+                self.assertEqual(proc.wait(there.WAIT), code, (self.tmp / "log").read_text())
+                self.assertEqual(self.alive(nap), 0)
+
+    def rewrite(self, nap: str) -> None:
+        path = self.root / "t0.py"
+        path.write_text(re.sub(r"'300\.\d+'", f"'{nap}'", path.read_text()))
+
+    def test_without_a_list_it_runs_here_and_takes_no_slot(self) -> None:
+        (self.tmp / "config.json").write_text("{}")
+        queue = {"SWE_BUILD_SLOT_MAX": "1", "SWE_BUILD_SLOT_TIMEOUT": "1"}
+        holder = subprocess.Popen([sys.executable, str(self.script), "sh", "-c", "echo up; sleep 60"], env={**self.env, **queue},
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.procs.append(holder)
+        self.assertEqual(holder.stdout.readline(), b"up\n")
+        run, here = self.check("--there", **queue), self.check(**queue)
+        holder.terminate()
+        holder.communicate(timeout=there.WAIT)
+        self.assertEqual((run.returncode, here.returncode), (0, 0), run.stdout + run.stderr)
+        self.assertNotIn("another computer", run.stdout)
+        first, *rest = run.stderr.splitlines()
+        self.assertRegex(first, r"^\S+-build-slot: no list of other computers \(.*\): the check runs here$")
+        self.assertEqual(sorted(rest), sorted(here.stderr.splitlines()))
+
+
+for inherited in dir(there.ThereTest):  # only its helpers are wanted here
+    if inherited.startswith("test_"):
+        setattr(LogicThereTest, inherited, None)
+
+
+def main() -> int:
+    given = there.options(__doc__).parse_args()
+    if sys.platform != "linux":
+        print("logic_there_test: skipped, the other computers run Linux")
+        return 0
+    LogicThereTest.script = there.build()
+    path = LogicThereTest.script.parents[2] / "logic-proof" / "scripts" / "logic_gate.py"
+    spec = importlib.util.spec_from_file_location("logic_gate", path)
+    LogicThereTest.gate = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(LogicThereTest.gate)
+    return there.run_all(LogicThereTest, given.names, given.jobs)
+
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # dist/ holds what the build made, and no more
+    sys.exit(main())
