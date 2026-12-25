@@ -80,9 +80,9 @@ ELAN_SHA = {
 }
 ELAN_URL = "https://github.com/leanprover/elan/releases/download/v{version}/elan-{triple}.tar.gz"
 TLC = "1.8.0"
-JARS = {  # never TLC's `rolling` tag: its file changes
+JARS = {  # never TLC's `rolling` tag: its file changes with every commit. That of a version was published again, too: docs/development.md
     "tla2tools.jar": (f"https://github.com/tlaplus/tlaplus/releases/download/v{TLC}/tla2tools.jar",
-                      "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"),
+                      "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1"),
     "CommunityModules-deps.jar": ("https://github.com/tlaplus/CommunityModules/releases/download/202612160103/"
                                   "CommunityModules-deps.jar",
                                   "60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8"),
@@ -166,7 +166,7 @@ def download(url: str, sha: str, target: Path) -> None:
             shutil.copyfileobj(answer, out)
         got = digest(part)
         if got != sha:
-            raise Stop(f"{url}: SHA-256 is {got}, the pin is {sha}; nothing was installed")
+            raise Stop(f"{url}: SHA-256 is {got}, the pin is {sha}; this file was not installed")
         part.replace(target)
     except OSError as error:
         raise Stop(f"{url}: {error}") from error
@@ -207,6 +207,11 @@ def tlc_problem() -> str:
         else java_problem()
 
 
+def other_jars() -> list[str]:
+    """The jars in the cache that are not the pinned ones, as after a change of the pin. They still run: no run asks for this."""
+    return [name for name, (_, sha) in JARS.items() if (cache() / name).exists() and digest(cache() / name) != sha]
+
+
 def everystate() -> Path:
     return cache() / f"everystate-{EVERYSTATE}"
 
@@ -228,23 +233,23 @@ def final_command(config: str, module: str, states: Path, tmp: Path, *, workers:
 
 
 def setup(only_check: bool) -> int:
-    root = cache()
+    """Each tool by itself: one that is refused does not keep the others out, and an older one that is there stays."""
+    root, refused = cache(), []
     if not only_check:
         root.mkdir(parents=True, exist_ok=True)
         with locked(root / "setup.lock", "the setup"):
-            if everystate_problem():
-                install_everystate(root)
-            for name, (url, sha) in JARS.items():
-                if not (root / name).exists():
-                    download(url, sha, root / name)
-            if lean_problem():
-                install_lean(root)
+            wanted = [(install_everystate, root)] if everystate_problem() else []
+            wanted += [(download, *JARS[name], root / name) for name in JARS if not (root / name).exists() or name in other_jars()]
+            wanted += [(install_lean, root)] if lean_problem() else []
+            for install, *what in wanted:
+                try:
+                    install(*what)
+                except Stop as stop:
+                    refused.append(f"refused: {stop}")
     final = tlc_problem()
-    problems = [p for p in (lean_problem(), everystate_problem(), final and f"{final}; only `run --full` uses it") if p]
-    for problem in problems:
-        print(f"missing: {problem}")
-    if not problems:
-        print(f"ready in {root}: Lean {LEAN}, {FAST}, {FINAL}")
+    problems = refused + [f"missing: {p}" for p in (lean_problem(), everystate_problem(), final and f"{final}; only `run --full` uses it") if p]
+    problems += [f"old: {name} in {root} is not the pinned file; `setup` replaces it, and `run --full` uses it until then" for name in other_jars()]
+    print("\n".join(problems) or f"ready in {root}: Lean {LEAN}, {FAST}, {FINAL}")
     return 2 if problems else 0
 
 
@@ -3046,6 +3051,48 @@ def sets_up(folder: Path) -> list[str]:
     os.environ.pop("LOGIC_TOOLS")
     if before[2] is not None:
         os.environ["LOGIC_TOOLS"] = before[2]
+    return wrong + sets_up_the_rest(folder / "rest")
+
+
+def sets_up_the_rest(folder: Path) -> list[str]:
+    """What is wrong with `setup` when a file at its address is another one than the pin: the rest is installed all the same, what
+    was refused is named, exit 2. A jar that is not the pinned one is replaced, and stays when the new one is refused."""
+    names = ("JARS", "EVERYSTATE_URL", "EVERYSTATE_FILES", "install_lean", "java_problem", "lean_problem")
+    before, tools, wrong = {name: globals()[name] for name in names}, os.environ.get("LOGIC_TOOLS"), []
+    place = folder / "cache"
+    place.mkdir(parents=True)
+    for name, text in (("one", "new"), ("two", "2"), ("everystate", f"#!/bin/sh\necho {FAST}\n")):
+        (folder / name).write_text(text, encoding="utf-8")
+    with tarfile.open(folder / "x.tar.gz", "w:gz") as tar:
+        tar.add(folder / "everystate", "everystate")
+
+    def jars(first: str) -> dict[str, tuple[str, str]]:
+        return {"one.jar": ((folder / "one").as_uri(), first), "two.jar": ((folder / "two").as_uri(), digest(folder / "two"))}
+
+    def tried(what: str, code: int, one: str | None, *said: str, check: bool = False) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            got = setup(check)
+        have = (place / "one.jar").read_text(encoding="utf-8") if (place / "one.jar").exists() else None
+        rest = [(place / name).exists() for name in ("two.jar", "lean.ok", everystate().name)]
+        if got != code or have != one or not all(rest) or any(x not in out.getvalue() for x in said) or list(place.glob("*.part")):
+            wrong.append(f"setup, {what}: exit {got}, one.jar {have!r}, the rest {rest}: {out.getvalue()}")
+
+    try:
+        os.environ["LOGIC_TOOLS"] = str(place)
+        globals().update(EVERYSTATE_URL=(folder / "x.tar.gz").as_uri(), EVERYSTATE_FILES={triple(): ("any", digest(folder / "x.tar.gz"))},
+                         install_lean=lambda root: (root / "lean.ok").touch(), java_problem=lambda: "",
+                         lean_problem=lambda: "" if (place / "lean.ok").exists() else "no Lean", JARS=jars("0" * 64))
+        tried("a changed file on a new computer", 2, None, "refused: file:", "the pin is 000", "missing: the final check needs one.jar,")
+        (place / "one.jar").write_text("old", encoding="utf-8")
+        tried("a changed file, and an old one is there", 2, "old", "refused: file:", "old: one.jar in ")
+        globals()["JARS"] = jars(digest(folder / "one"))
+        tried("only asked", 2, "old", "old: one.jar in ", check=True)
+        tried("an old file", 0, "new", "ready in ")
+    finally:
+        globals().update(before)
+        os.environ.pop("LOGIC_TOOLS")
+        if tools is not None:
+            os.environ["LOGIC_TOOLS"] = tools
     return wrong
 
 

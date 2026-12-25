@@ -99,7 +99,8 @@ a 350 MB archive on a JVM, and analytics libraries that one variable has to swit
 | `templates.yml` | every Monday, a pull request that changes a skill's `assets/`, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one; a pull request only prints it |
 
 A suite that you add to `make test` runs in `checks.yml` by itself. `python3 tests/template_check.py --list` names the
-templates; run one with `swe-build-slot python3 tests/template_check.py <name>`. GitHub stops scheduled runs after 60 days
+templates, and `logic-tools`, which is `logic_gate.py setup` into an empty folder; run one with
+`swe-build-slot python3 tests/template_check.py <name>`. GitHub stops scheduled runs after 60 days
 without activity in the repository: [switch the weekly run on again](runbooks.md#4-switch-the-weekly-template-check-on-again).
 
 These run only on a machine of yours, so run them before a pull request that touches what they test:

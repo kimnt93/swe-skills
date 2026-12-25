@@ -14,7 +14,7 @@ them. `make publish` refuses a version without an entry.
 - The plugin is always called `swe`: `PLUGIN_NAME` is no setting any more. Installed under another name, run
   `python3 dist/<old name>/scripts/install.py uninstall --detected` in the source folder, then `make install` and `make cli`,
   delete `~/.local/bin/<old name>-cli`, and rename `~/.config/<old name>` to `~/.config/swe`.
-- `formal-verify` is replaced by `logic-proof`.
+- `formal-verify` is replaced by `logic-proof`. Run its `logic_gate.py setup` once more: it takes the file that TLC 1.8.0 has now.
 - **57 skills instead of 68.** Eleven are part of a neighbour now. Where your own instructions name one, name the other:
 
   | Gone | Its job is in |
