@@ -2043,6 +2043,20 @@ def checkout(path: str) -> Path | None:
     return next((folder for folder in (Path(path), *Path(path).parents) if (folder / ".git").exists()), None)
 
 
+def neighbours(root: Path, start: Path) -> Iterator[tuple[Path | None, str, str]]:
+    """What the manifests of this worktree name by path and is there: the worktree that it is in, the path, and who names it, as
+    seen from `start`. The logic gate uses this too."""
+    names = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                *(f":(glob)**/{name}" for name in MANIFESTS)).split("\0")
+    for manifest in (root / name for name in names if name):
+        for path in named_in(manifest):
+            full = os.path.normpath(os.path.join(manifest.parent, path))
+            if os.path.exists(full):
+                if Path(full).is_relative_to(root):  # a link in there goes along as a link
+                    full = os.path.realpath(full)
+                yield checkout(full), path, f"{path}, which {os.path.relpath(manifest, start)} names,"
+
+
 def worktrees(folders: list[str]) -> tuple[list[Path], list[str]]:
     """Those of these folders, and each other one that a manifest in them names by path. And the repository of each."""
     roots, repositories = [], []
@@ -2059,19 +2073,10 @@ def worktrees(folders: list[str]) -> tuple[list[Path], list[str]]:
     for folder in folders:
         add(Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n")), "this folder" if folder == "." else folder)
     for root in roots:  # it grows meanwhile
-        names = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-                    *(f":(glob)**/{name}" for name in MANIFESTS)).split("\0")
-        for manifest in (root / name for name in names if name):
-            for path in named_in(manifest):
-                full = os.path.normpath(os.path.join(manifest.parent, path))
-                if not os.path.exists(full):
-                    continue
-                what = f"{path}, which {os.path.relpath(manifest, roots[0])} names,"
-                if os.path.isabs(path):
-                    raise Nowhere(f"{what} is an absolute path")
-                if Path(full).is_relative_to(root):  # a link in there goes along as a link
-                    full = os.path.realpath(full)
-                add(checkout(full), what)
+        for top, path, what in neighbours(root, roots[0]):
+            if os.path.isabs(path):
+                raise Nowhere(f"{what} is an absolute path")
+            add(top, what)
     return roots, repositories
 
 
