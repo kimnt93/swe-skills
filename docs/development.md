@@ -78,6 +78,11 @@ python3 tests/tla_checkers.py --checker <the new program> --only mistakes --seed
 the release page and compare them with the files you downloaded, and change the version in `SKILL.md`, `tla.md`, `manifest.md` and
 `other-tools.md`. The tests with the real tools run a short comparison with a fixed seed.
 
+A version of TLC can be published again with another file at the same address; everybody who has the old one keeps it, and `setup` on a
+new computer refuses the new one. `templates.yml` tells it on the next Monday. Before you pin the new file: `X-Git-Revision` in its
+`META-INF/MANIFEST.MF` is the commit of the tag, and with the new pin and `LOGIC_TOOLS=<a new folder>` these pass: `logic_gate.py setup`,
+`tests/tla_checkers.py --count 300` and `LOGIC_TOOLS_REQUIRED=1 tests/logic_proof_test.sh`.
+
 `make test` runs `tests/testing_skills_test.sh` without a browser: the API and command-line runner against the local
 fixture in `tests/fixtures/web-app/`. Run the browser half after changing a testing skill. It needs `uv`, `ffmpeg` and
 once `uv run --with playwright==1.65.0 playwright install chromium`; `--keep <empty directory>` keeps the evidence:
