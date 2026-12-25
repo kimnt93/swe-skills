@@ -16,8 +16,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -714,6 +716,8 @@ class SliceTest(BuildSlotTest):
     def setUp(self) -> None:
         super().setUp()
         self.env["SWE_JOBS_SLICE"] = self.slice
+        self.pids: Path | None = None
+        self.stand_ins: set[int] = set()
 
     def hog(self, megabytes: int = 400) -> list[str]:
         """A job whose child takes too much, and that would go on without it."""
@@ -823,37 +827,111 @@ class SliceTest(BuildSlotTest):
         log = next((self.tmp / "tools").rglob("*tests-1.log")).read_text()
         self.assertIn(f"own limit {900000 * 1024}\n", log, "the check lost its own limit")
 
-    def test_the_sccache_server_gets_a_scope_of_its_own(self) -> None:
-        tools, pids = self.tmp / "tools", self.tmp / "server.pids"
-        tools.mkdir()
-        hold = self.tmp / "hold"
-        os.mkfifo(hold)
-        # the server is a process with that name and no argument, as the real one
-        (tools / "sccache").write_text(f'#!/bin/bash\n[ "$1" = --start-server ] || exit 9\n'
-                                       f'setsid bash -c \'exec -a sccache cat <>"{hold}"\' >/dev/null 2>&1 &\necho $! >>"{pids}"\nsleep 0.5\n')
+    SERVER = """
+import os, signal, socket
+port, path = os.environ.get("SCCACHE_SERVER_PORT"), os.environ.get("SCCACHE_SERVER_UDS", "")
+place = socket.socket(socket.AF_INET if port else socket.AF_UNIX)
+place.bind(("127.0.0.1", int(port)) if port else path.replace("\\\\x00", "\\0"))
+place.listen()
+signal.signal(signal.SIGUSR1, lambda *_: place.close())
+with open(os.environ["STAND_IN_PIDS"], "a") as pids:
+    pids.write(f"{os.getpid()}\\n")
+while True:
+    signal.pause()
+"""
+
+    def stand_in(self, address: dict[str, str]) -> None:
+        """An sccache whose server is, like the real one, a process of that name without arguments that has a socket. SIGUSR1
+        does to it what a stop does first: the socket is closed and the process still runs."""
+        tools, self.pids = self.tmp / "tools", self.tmp / "server.pids"
+        tools.mkdir(exist_ok=True)
+        self.pids.write_text("")
+        (tools / "server.py").write_text(self.SERVER)
+        self.server_command = ["bash", "-c", f"export PYTHONHOME='{sys.base_prefix}' STAND_IN_PIDS='{self.pids}'; "
+                               f"exec -a sccache '{os.path.realpath(sys.executable)}' <'{tools}/server.py'"]
+        (tools / "sccache").write_text(
+            "#!/bin/bash\n[ \"$1\" = --start-server ] || exit 9\n"
+            f"lines=$(wc -l <'{self.pids}')\nsetsid {shlex.join(self.server_command)} >/dev/null 2>&1 &\n"
+            f"for i in $(seq 100); do [ $(wc -l <'{self.pids}') -gt $lines ] && exit 0; sleep 0.05; done\nexit 2\n")
         (tools / "sccache").chmod(0o755)
-        self.env.update(PATH=f"{tools}{os.pathsep}{self.env['PATH']}", SCCACHE_SERVER_PORT="1")
+        for name in ("SCCACHE_SERVER_PORT", "SCCACHE_SERVER_UDS"):
+            self.env.pop(name, None)
+        self.env.update(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}", RUSTC_WRAPPER="sccache", **address)
+
+    def servers(self) -> list[int]:
+        found = [int(x) for x in self.pids.read_text().split()] if self.pids else []
+        self.stand_ins |= set(found)
+        return found
+
+    def tearDown(self) -> None:
+        self.servers()
+        for pid in self.stand_ins:
+            if not self.gone(pid):
+                os.kill(pid, signal.SIGKILL)
+        super().tearDown()
+
+    def addresses(self) -> list[dict[str, str]]:
+        """A free port, a socket in a folder and one without a file; never sccache's own port, where the user has a server."""
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        return [{"SCCACHE_SERVER_PORT": str(port)}, {"SCCACHE_SERVER_UDS": str(self.tmp / "socket")},
+                {"SCCACHE_SERVER_UDS": f"\\x00{self.tmp.name}"}]
+
+    def test_the_sccache_server_gets_a_scope_of_its_own(self) -> None:
+        self.stand_in(self.addresses()[0])
+        del self.env["RUSTC_WRAPPER"]
         self.assertEqual(self.run_wrapper(py("pass")).returncode, 0)
-        self.assertFalse(pids.exists(), "Cargo does not use sccache here")
+        self.assertEqual(self.servers(), [], "Cargo does not use sccache here")
         (self.tmp / "cargo").mkdir()
         (self.tmp / "cargo" / "config.toml").write_text('[build]\nrustc-wrapper = "sccache"\n')
         self.assertEqual(self.run_wrapper(self.hog()).returncode, 137)
-        server = int(pids.read_text())
-        self.addCleanup(lambda: self.gone(server) or os.kill(server, signal.SIGKILL))
+        server, = self.servers()
         self.assertFalse(self.gone(server), "the server ended with the job")
         self.assertIn(self.slice, Path(f"/proc/{server}/cgroup").read_text())
         self.assertTrue(self.slot_free(), "the server holds the slot")
         self.assertEqual(self.run_wrapper(py("pass"), RUSTC_WRAPPER="").stderr, "")
-        self.assertEqual(len(pids.read_text().split()), 1, "one server is enough")
-        # one that somebody started elsewhere is left alone, and named
-        os.kill(server, signal.SIGKILL)
-        wait_until(lambda: self.gone(server), what="the server to end")
-        subprocess.run([str(tools / "sccache"), "--start-server"], env=self.env, check=True)
-        other = int(pids.read_text().split()[1])
-        self.addCleanup(os.kill, other, signal.SIGKILL)
-        result = self.run_wrapper(py("pass"))
-        self.assertIn(f"the sccache server (pid {other}) runs outside {self.slice}", result.stderr)
-        self.assertEqual(len(pids.read_text().split()), 2)
+        self.assertEqual(self.servers(), [server], "one server is enough")
+
+    def test_an_sccache_server_that_runs_already_is_used(self) -> None:
+        """One that somebody started by hand is named, because it has no memory limit; a service in the slice is not."""
+        for address in self.addresses():
+            for service in (False, True):
+                with self.subTest(service=service, **address):
+                    self.stand_in(address)
+                    (self.tmp / "socket").unlink(missing_ok=True)
+                    if service:
+                        name, value = next(iter(address.items()))
+                        subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit=sccache-{self.tmp.name}",
+                                        f"--slice={self.slice}", f"--setenv={name}={value}", *self.server_command],
+                                       check=True, timeout=WAIT)
+                        wait_until(self.servers, what="the service")
+                    else:
+                        subprocess.run([str(self.tmp / "tools" / "sccache"), "--start-server"], env=self.env, check=True, timeout=WAIT)
+                    server, = self.servers()
+                    result = self.run_wrapper(py("pass"))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    outside = "" if service else f"{COMMAND}: the sccache server (pid {server}) runs outside {self.slice}, "
+                    self.assertEqual(result.stderr[:len(outside) or None], outside)
+                    self.assertEqual(self.servers(), [server], "it started a second server")
+                    os.kill(server, signal.SIGKILL)
+                    wait_until(lambda: self.gone(server), what="the server to end")
+
+    def test_an_sccache_server_that_is_stopping_does_not_count(self) -> None:
+        for address in self.addresses():
+            with self.subTest(**address):
+                self.stand_in(address)
+                subprocess.run([str(self.tmp / "tools" / "sccache"), "--start-server"], env=self.env, check=True, timeout=WAIT)
+                stopping, = self.servers()
+                open_before = len(os.listdir(f"/proc/{stopping}/fd"))
+                os.kill(stopping, signal.SIGUSR1)
+                wait_until(lambda: len(os.listdir(f"/proc/{stopping}/fd")) == open_before - 1, what="its socket to be closed")
+                (self.tmp / "socket").unlink(missing_ok=True)
+                result = self.run_wrapper(py("pass"))
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                self.assertFalse(self.gone(stopping), "the test needs both at the same time")
+                self.assertEqual(len(self.servers()), 2, "a server that takes no connections any more was counted")
+                self.assertIn(self.slice, Path(f"/proc/{self.servers()[1]}/cgroup").read_text())
 
     def first_server(self, **env: str) -> dict[str, str]:
         """The environment that the sccache server gets from the first build. The user of this machine may have a server on
@@ -862,8 +940,8 @@ class SliceTest(BuildSlotTest):
         tools.mkdir(exist_ok=True)
         (tools / "sccache").write_text(f'#!/bin/sh\n[ "$1" = --start-server ] && env -0 >"{seen}"\n')
         (tools / "sccache").chmod(0o755)
-        alone = ("import pathlib, runpy, sys\nglob = pathlib.Path.glob\n"
-                 "pathlib.Path.glob = lambda path, name: [] if str(path) == '/proc' else glob(path, name)\n"
+        alone = ("import pathlib, runpy, sys\nread = pathlib.Path.read_text\n"
+                 "pathlib.Path.read_text = lambda path, **how: '' if '/proc/net/' in str(path) else read(path, **how)\n"
                  "sys.argv.pop(0)\nrunpy.run_path(sys.argv[0], run_name='__main__')")
         env = {**self.env, "PATH": f"{tools}{os.pathsep}{self.env['PATH']}", "RUSTC_WRAPPER": "sccache", **env}
         run = subprocess.run([sys.executable, "-c", alone, str(SCRIPT), "--no-slot", *py("pass")], env=env, capture_output=True,

@@ -118,5 +118,6 @@ code is the command's own. Every caller on a machine uses the same `SWE_BUILD_SL
   stands in `~/.config/sccache/config` (`dir` under `[cache.disk]`): `SCCACHE_DIR` does not move it. A job that needs a cache
   of its own sets `SCCACHE_SERVER_PORT` to a free port.
   It never ends by itself. After a change of that file or an update of `sccache`: `sccache --stop-server`, while nobody builds.
+  A server that already runs there is used, also one that you run as a service: put that service in the slice.
 - **Windows:** the command is the `@PLUGIN@-build-slot.cmd` launcher. `.cmd` and `.bat` tools such as `npm` are run by
   `cmd.exe`, which reads `& | < > ^ %` in their arguments: pass plain arguments only.
