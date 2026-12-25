@@ -617,13 +617,33 @@ class ThereTest(unittest.TestCase):
         self.know({**self.a, "limit": limit})
         run = self.there("--only-there", *hog)
         self.assertEqual(run.returncode, 137, run.stderr)
-        self.assertSays(run, r"exit code 137, .* and at most \d+ MB of memory \(ended for memory, or killed\)")
+        self.assertSays(run, r"exit code 137, .* and at most (7\d|80) MB of its 80 MB of memory \(ended for memory, or killed\)")
         nap = self.nap()  # a part of the job is ended, and the rest would go on, as make or cargo do
         run = self.there("--only-there", "sh", "-c", f"{shlex.join(hog)}; echo went on; sleep {nap}")
         self.assertEqual(run.returncode, 137, run.stderr)
         self.assertEqual(self.alive(nap), 0)
 
     # --- which computer -----------------------------------------------------------------------------
+
+    def test_the_memory_of_a_job_is_what_it_needs_itself(self) -> None:
+        """Not the files that the kernel keeps for it as long as there is room: with them every long build shows its limit."""
+        if not REAL and not HAS_SYSTEMD:
+            self.skipTest("no systemd for this user")
+        aside = f"{self.far('echo $HOME')}/{self.a['folder']}/test-{self.mark}"
+        if not REAL:
+            aside = f"/var/tmp/there-test-{self.mark}"  # on a disk: a file in /tmp may be memory itself
+            self.addCleanup(self.far, f"rm -r {aside}")
+        self.far(f"mkdir {aside} && truncate -s 400M {aside}/large.bin")
+        reads = f"x = bytearray(60 << 20); f = open('{aside}/large.bin', 'rb')\nwhile f.read(1 << 20): pass\nimport time; time.sleep(1)"
+        for limit, text in ((["--property=MemoryMax=200M"], "of its 200 MB "), ([], "(of its .* GB )?")):  # the user may have one
+            if REAL and not limit:
+                continue  # never a job without a limit there
+            self.know({**self.a, "limit": [*SCOPE, *limit, "--"]})
+            run = self.there("--only-there", "python3", "-c", reads)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertSays(run, rf"exit code 0, \d+ s of processor and at most [67]\d MB {text}of memory\n")
+            note = self.far(f"cat {self.tree()}.start")
+            self.assertGreater(int(re.search(r"memory.peak (\d+)", note)[1]), 150 << 20, "the kernel kept no files, so this shows nothing")
 
     def test_a_computer_that_is_off_is_passed_by(self) -> None:
         off = {**self.a, "name": "gone", "ssh": NOBODY}

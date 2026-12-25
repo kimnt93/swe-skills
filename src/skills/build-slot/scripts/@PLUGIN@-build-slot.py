@@ -527,6 +527,12 @@ def number(path: Path, key: str = "") -> int:
         return 0
 
 
+def in_use(group: Path) -> int:
+    """The memory that the processes of a cgroup need themselves. The kernel also counts the files that it keeps in memory for
+    them as long as there is room, so after a long build memory.current and memory.peak only show the limit."""
+    return number(group / "memory.stat", "anon") + number(group / "memory.stat", "shmem")
+
+
 def slice_name() -> str:
     name = os.environ.get(SLICE_ENV, "jobs.slice").strip()
     return name + ".slice" if name and not name.endswith(".slice") else name
@@ -1076,8 +1082,8 @@ def print_memory() -> None:
             else f"this user's systemd has no slice {name} with a MemoryMax"
         print(f"memory limit: none ({why})")
     else:
-        used, swap = number(jobs.folder / "memory.current"), number(jobs.folder / "memory.swap.current")
-        print(f"memory limit: {jobs.name}, {size(used)} of {size(jobs.limit)} used"
+        swap = number(jobs.folder / "memory.swap.current")
+        print(f"memory limit: {jobs.name}, {size(in_use(jobs.folder))} of {size(jobs.limit)} used"
               + ("" if jobs.swap is None else f", {size(swap)} of {size(jobs.swap)} swap"))
         for scope in sorted(jobs.folder.glob("*.scope")):  # also a daemon that a job left behind
             try:
@@ -1085,7 +1091,7 @@ def print_memory() -> None:
                 first = Path(f"/proc/{pids[0]}/comm").read_text(encoding="utf-8", errors="replace").strip()
             except (OSError, IndexError):
                 continue
-            print(f"  {first}, pid {pids[0]}: {size(number(scope / 'memory.current'))}, {len(pids)} processes")
+            print(f"  {first}, pid {pids[0]}: {size(in_use(scope))}, {len(pids)} processes")
     if sys.platform == "linux":
         print(f"memory available on this machine: {size(number(Path('/proc/meminfo'), 'MemAvailable:') * 1024)}")
 
@@ -1314,7 +1320,7 @@ sys.exit(128 - code if code < 0 else code)
     except OSError as error:
         say(f"the limit command over there does not start: {error}")
         return False, EXIT_TIMEOUT
-    scope, place, peak, cpu = None, "", 0, 0  # scope: the job's own cgroup, when it has one
+    scope, place, need, peak, limit, cpu = None, "", 0, 0, 0, 0  # scope: the job's own cgroup, when it has one
     cancelled = memory = ended = False
     stop = 0.0  # since when it is being ended
     try:
@@ -1327,7 +1333,9 @@ sys.exit(128 - code if code < 0 else code)
                 place = started.read_text().partition("\n")[0]
                 if place.endswith(".scope") and place != cgroup("self"):  # else others may be in it too
                     scope = CGROUPS / place.lstrip("/")
+                    limit = min(filter(None, (number(group / "memory.max") for group in (scope, *scope.parents))), default=0)
             if scope:
+                need = max(need, in_use(scope))
                 peak = max(peak, number(scope / "memory.peak"), number(started, "memory.peak"))
                 cpu = max(cpu, number(scope / "cpu.stat", "usage_usec"), number(started, "usage_usec"))
                 if not memory and (number(scope / "memory.events", "oom_kill") or number(started, "oom_kill")):
@@ -1356,7 +1364,10 @@ sys.exit(128 - code if code < 0 else code)
     if not started.exists() and not cancelled:
         say(f"the limit command over there failed with exit code {code}, so the command did not run")
         return False, EXIT_TIMEOUT
-    used = f", {cpu / 1e6:.0f} s of processor and at most {size(peak)} of memory" if scope else ""
+    if memory:  # it was full with what the job needs, which may have come since the last look
+        need = peak
+    used = f", {cpu / 1e6:.0f} s of processor and at most {size(need)} {f'of its {size(limit)} ' if limit else ''}of memory" \
+        if scope else ""
     say(f"{'stopped' if cancelled else 'ended'} over there after {time.monotonic() - begun:.1f} s, exit code {code}{used}"
         + (" (ended for memory, or killed)" if code == 137 else "")
         + (" (nothing was heard from here any more)" if cancelled and caller.gone else ""))
@@ -1424,8 +1435,8 @@ def over_there() -> int:
     return 0
 
 
-OVER_THERE = (say, number, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env, place_files,
-              pressure, work_folder, places_there, lock_file, there_env, look, clean, Caller, forget, job_processes,
+OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env,
+              place_files, pressure, work_folder, places_there, lock_file, there_env, look, clean, Caller, forget, job_processes,
               run_there, over_there)
 
 
