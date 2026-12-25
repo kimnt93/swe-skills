@@ -1480,7 +1480,7 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         if not REAL:
             aside = f"/var/tmp/there-test-{self.mark}"  # on a disk: a file in /tmp may be memory itself
             self.addCleanup(self.far, f"rm -r {aside}")
-        self.far(f"mkdir {aside} && truncate -s 400M {aside}/large.bin")
+        self.far(f"mkdir -p {aside} && truncate -s 400M {aside}/large.bin")
         reads = f"x = bytearray(60 << 20); f = open('{aside}/large.bin', 'rb')\nwhile f.read(1 << 20): pass\nimport time; time.sleep(1)"
         for limit, text in ((["--property=MemoryMax=200M"], "of its 200 MB "), ([], "(of its .* GB )?")):  # the user may have one
             if REAL and not limit:
