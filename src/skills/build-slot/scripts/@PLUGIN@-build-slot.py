@@ -28,8 +28,8 @@ until it exits (--status names it). The server of sccache, when Cargo is set to 
 the command starts, so it holds no slot and does not end with a job. All builds share the one on sccache's own port, so it
 keeps the store of the user, whatever HOME, XDG_CACHE_HOME or SCCACHE_DIR a job has: ~/.cache/sccache, or the dir that
 [cache.disk] in ~/.config/sccache/config names. It never ends by itself: stop it once after a change of that file or an
-update of sccache. A job that sets SCCACHE_SERVER_PORT or SCCACHE_SERVER_UDS gets a server of its own, with the job's
-environment.
+update of sccache. One that already takes connections there is used as it is, also when a service of yours runs it. A job
+that sets SCCACHE_SERVER_PORT or SCCACHE_SERVER_UDS gets a server of its own, with the job's environment.
 
 Cancel (Linux, macOS): SIGTERM or SIGHUP to this command while it waits leaves the queue; while it builds, the
 signal goes to the build and the processes below it (nothing else), SIGKILL follows after the grace period, and the
@@ -571,6 +571,29 @@ def sccache_address(env: dict[str, str]) -> str:
     return env.get("SCCACHE_SERVER_UDS") or env.get("SCCACHE_SERVER_PORT") or SCCACHE_PORT
 
 
+def listening(address: str) -> set[str]:
+    """The sockets that take connections there, as /proc/<pid>/fd names them. Only such a socket shows a server that works:
+    one that is stopping still runs for some seconds, but has closed its own."""
+    found = set()
+    for table in ("tcp", "tcp6") if address.isdigit() else ("unix",):
+        try:
+            lines = Path(f"/proc/net/{table}").read_text(encoding="utf-8", errors="replace").splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            if table == "unix":  # a socket without a file is \x00name to sccache and @name here
+                _, _, _, flags, _, _, inode, *path = line.split(None, 7)
+                takes = int(flags, 16) & 0x10000 and path == [re.sub(r"^\\x00", "@", address)]
+            else:
+                words = line.split()
+                (host, _, port), inode = words[1].rpartition(":"), words[9]
+                takes = words[3] == "0A" and int(port, 16) == int(address) \
+                    and host.strip("0") in ("", "100007F", "FFFF00000100007F")  # every address, or 127.0.0.1
+            if takes:
+                found.add(f"socket:[{inode}]")
+    return found
+
+
 def start_sccache(jobs: Slice, env: dict[str, str]) -> None:
     """Its server does the compiling for every build of the user. Started by a build it would hold that build's slot, end
     with that job when memory runs out, and count wherever the first build ran. It also outlives that job: with the job's
@@ -579,19 +602,19 @@ def start_sccache(jobs: Slice, env: dict[str, str]) -> None:
     if not program:
         return
     address = sccache_address(env)
-    for proc in Path("/proc").glob("[0-9]*"):
-        try:
-            words = (proc / "cmdline").read_bytes().split(b"\0")
-            if os.path.basename(words[0]) != b"sccache" or len(words) != 2:  # a client has arguments
+    sockets = listening(address)
+    if sockets:  # also one that a service of the user runs
+        for proc in Path("/proc").glob("[0-9]*"):
+            try:
+                if os.path.basename((proc / "cmdline").read_bytes().split(b"\0")[0]) != b"sccache" \
+                        or sockets.isdisjoint(os.readlink(x) for x in (proc / "fd").iterdir()):
+                    continue
+            except OSError:
                 continue
-            has = dict(x.partition("=")[::2] for x in (proc / "environ").read_text("utf-8", "replace").split("\0"))
-        except OSError:
-            continue
-        if sccache_address(has) != address:
-            continue
-        if f"/{jobs.name}/" not in cgroup(proc.name):
-            say(f"the sccache server (pid {proc.name}) runs outside {jobs.name}, so what it compiles has no memory limit; "
-                "`sccache --stop-server` when nobody builds, and the next build starts it inside")
+            if f"/{jobs.name}/" not in cgroup(proc.name):
+                say(f"the sccache server (pid {proc.name}) runs outside {jobs.name}, so what it compiles has no memory limit"
+                    "; `sccache --stop-server` when nobody builds, and the next build starts it inside")
+            break
         return
     try:
         if address == SCCACHE_PORT:
