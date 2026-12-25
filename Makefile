@@ -75,6 +75,7 @@ test:
 	bash tests/logic_proof_test.sh
 	$(PY) tests/build_slot_test.py
 	$(PY) tests/build_there_test.py
+	$(PY) tests/computers_test.py
 	$(PY) tests/install_test.py
 	$(PY) tests/disk_clean_test.py
 	bash cli/tests/selftest.sh
