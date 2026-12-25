@@ -33,6 +33,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import build_there_test as there
@@ -684,13 +685,19 @@ class ComputersTest(unittest.TestCase):
         self.assertEqual(len(list(w.folder.glob("beta/shut-*"))), 89, "it does not go on for ever, and no job tries it, too")
 
     def test_a_connection_that_is_closed_without_a_word_is_tried_again(self) -> None:
-        """With the real ssh, which says nothing when the reset comes before its own first line."""
-        if not shutil.which("ssh"):
-            self.skipTest("no ssh here")
+        """First with an ssh that never says a word, then with the real one, which does so when the reset comes early enough."""
         spec = importlib.util.spec_from_file_location("computers_closed", World.script)
         module = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         module.PAUSE, module.tool.LINES = 0, Path(self.enterContext(tempfile.TemporaryDirectory()))
+        silent = Path(self.enterContext(tempfile.TemporaryDirectory())) / "ssh"
+        there.silent_ssh(silent)
+        with unittest.mock.patch.dict(os.environ, PATH=f"{silent.parent}:{os.environ['PATH']}"):
+            with self.assertRaisesRegex(module.Away, "^the connection was closed at once$"), contextlib.redirect_stderr(io.StringIO()):
+                module.reach(module.into({"name": "x", "ssh": "x@127.0.0.1"}), "look")
+        self.assertEqual(len(Path(f"{silent}.calls").read_text()), 10, "it gave up early")
+        if not shutil.which("ssh"):
+            self.skipTest("no ssh here")
         port, closed = there.closing_server(self)
         for number in range(1, 6):
             with self.assertRaises(module.Away) as away, contextlib.redirect_stderr(io.StringIO()) as said:
