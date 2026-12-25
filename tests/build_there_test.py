@@ -643,6 +643,21 @@ class ThereTest(unittest.TestCase):
         for root, number in ((two, 1), (self.root, 2), (two, 1), (self.root, 2)):
             self.assertIn(f"/{self.tree(number)}\n", self.there("pwd", root=root).stdout)
 
+    def test_nobody_gets_the_copy_of_a_command_that_still_runs(self) -> None:
+        """Also when the program over there that looks after it is killed."""
+        nap = self.nap()
+        proc = self.start("--only-there", "--on", self.a["name"], "sleep", nap)
+        wait_until(lambda: self.alive(nap) == 1, what="the command")
+        pwd, parent = ("--only-there", "--on", self.a["name"], "pwd"), f"ps -o ppid= -p $(pgrep -of 'some-org-thing-{self.mark}-1[.]job')"
+        looks_after = self.far(parent)
+        self.far(f"kill -9 {looks_after}")
+        wait_until(lambda: self.far(parent) != looks_after, what="that program to end")
+        self.assertIn(f"/{self.tree(2)}\n", self.there(*pwd, root=self.worktree("two")).stdout)
+        self.assertEqual(self.alive(nap), 1)
+        self.far(f"pkill -f '^sleep {nap}$'")
+        self.assertEqual(proc.wait(WAIT), 69, proc.log.read_text())
+        self.assertIn(f"/{self.tree(1)}\n", self.there(*pwd, root=self.worktree("three")).stdout)
+
     def test_a_worktree_beside_this_one_counts_too(self) -> None:
         """The main one lies in the same folder with and without it. One that is not named any more, and what is built in one
         that was there before, is gone."""

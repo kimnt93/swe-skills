@@ -1464,7 +1464,7 @@ def job_processes(child: int, scope: Path | None) -> set[int]:
     return found
 
 
-def run_there(computer: dict, job: dict, caller: Caller, tree: Path) -> tuple[bool, int]:
+def run_there(computer: dict, job: dict, caller: Caller, tree: Path, lock: int) -> tuple[bool, int]:
     """Whether the command ran, and its exit code. It gets no input, and what it leaves running ends with it."""
     def end(signum: int) -> None:
         for pid in sorted(job_processes(child.pid, scope)):  # the parent first, else it goes on when its child has ended
@@ -1504,7 +1504,8 @@ sys.exit(128 - code if code < 0 else code)
     begun = time.monotonic()
     try:
         child = subprocess.Popen(command, cwd=folder, env=there_env(computer, job["env"]), stdin=subprocess.DEVNULL,
-                                 start_new_session=True, preexec_fn=first_to_go)
+                                 start_new_session=True, preexec_fn=first_to_go,
+                                 pass_fds=[lock])  # if this is killed, nobody else gets the copy while the command still runs
     except OSError as error:
         say(f"the limit command over there does not start: {error}")
         return False, EXIT_TIMEOUT
@@ -1612,7 +1613,7 @@ def over_there() -> int:
             return 143
     try:
         came = bring_in(Path(f"{tree}.cargo"), home, caller)
-        ran, code = run_there(computer, job, caller, tree) if came else (False, 143)
+        ran, code = run_there(computer, job, caller, tree, lock) if came else (False, 143)
         lacks = lacking(home, job["cargo"], tried=True) if ran and 0 < code < 126 else []
         sizes = {}
         for name in job["results"]:
