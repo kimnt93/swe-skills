@@ -1,19 +1,21 @@
 ---
 name: build-slot
-description: "Before a heavy compile, image build, make target or test run in any language, and when jobs fill a shared machine: `@PLUGIN@-build-slot <command>` waits for one of 2 build slots; `--no-slot` is for tests."
+description: "Before a heavy compile, image build, make target or test run in any language, and when jobs fill a shared machine: `@PLUGIN@-build-slot <command>` waits for one of 2 build slots, `--there` runs it on another computer."
 metadata:
   group: process
-  summary: "Limit heavy builds and the memory of all jobs on a shared machine: @PLUGIN@-build-slot <command>"
+  summary: "Limit heavy builds on a shared machine, or run them on another one: @PLUGIN@-build-slot <command>"
 ---
 
 # Build slot
 
-At most 2 heavy builds run at once on this machine (per user); the others wait in arrival order. Builds and heavy tests
-share one [memory limit](#memory).
+At most 2 heavy builds run at once on this machine (per user, or for all together where [the team's
+list](references/another-computer.md) says so); the others wait in arrival order. Builds and heavy tests share one
+[memory limit](#memory).
 
 ```bash
 @PLUGIN@-build-slot <command> [args...]              # a heavy build: waits for a slot
 @PLUGIN@-build-slot --no-slot <command> [args...]    # heavy tests: at once, under the memory limit
+@PLUGIN@-build-slot --there <command> [args...]      # more than a minute or 2 GB: on another computer, else here
 ```
 
 The command runs as given, with no shell (for `&&` or a pipe, make one call per command), and its exit code is
@@ -52,6 +54,31 @@ found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-b
 - **Never `kill -9` the wrapper alone:** the build keeps running and holds its slot. If it happened, `--status` shows
   `wrapper gone` with the build pid: `kill <build pid>` (only a build you started) frees the slot.
 - **Windows:** `Stop-Process -Id <wrapper pid>` or `taskkill /F /PID <wrapper pid>` ends the build and frees the slot.
+
+## Another computer
+
+`--there` copies this worktree to a computer of the team's list, runs the command in the same folder there, and returns its
+output and its exit code. It takes a computer with a free place and enough free memory. Do not pick one yourself, and do not
+ask a bot first; `--there --status` shows them (a high load average alone says nothing). Without a list, or when none takes
+it, the command runs here, in the queue, and one line says why; `--only-there` exits `75` instead.
+
+- **Worth the way:** a compile or a test run of more than a minute or 2 GB. Each call costs some seconds, the line may carry
+  no more than 1 MB per second, and the first build there starts from nothing.
+- **Stays here:** a command that needs a secret, the git history, an absolute path, a database or another service of this
+  machine, or a fixed port such as 3000, which may belong to a service over there; and one with hundreds of MB to send.
+- **Copied:** every file that git tracks and every new one that it does not ignore, as they are now; the second time only
+  what changed. **Never copied:** `.git`, ignored files, and files with a secret's name (`.env`, `*.pem`), also tracked ones.
+- **Other checkouts beside this one** that the command reads (`../library`): name each, `--with ../library`. They go along by
+  the same rules, when the computer takes their repositories too.
+- **Comes back** only what `-o <path>` names: a report or a log. Never bring back a program, `target`, `node_modules` or
+  `.venv`, and never copy them there: the other system is not the same.
+- **Cancel** it like any other command: it ends there too, also when the connection breaks (after 30 seconds).
+- **`69`:** the computer was lost while the command ran. Run it once more; the second time, report it.
+- **A make target that calls `@PLUGIN@-build-slot`** needs the command there too. In a job that was sent it takes no second
+  place and sends nothing on.
+
+For whoever looks after the computers:
+[the list, what a computer needs, what `--status` tells](references/another-computer.md).
 
 ## Memory
 
@@ -105,7 +132,8 @@ verify:
 
 `@PLUGIN@-build-slot --help` lists them. The ones you meet: `SWE_BUILD_SLOT_TIMEOUT=<seconds>` gives up waiting and exits
 `75` without running the command; `143` means it was cancelled; `137` that it was ended for memory or killed; every other
-code is the command's own. Every caller on a machine uses the same `SWE_BUILD_SLOT_MAX` (2).
+code but [`69`](#another-computer) is the command's own. Every caller on a machine uses the same `SWE_BUILD_SLOT_MAX`
+(2).
 
 ## Caveats
 
