@@ -22,6 +22,8 @@ IT RUNS THE COMMANDS THE MANIFEST NAMES. On a pull request that is the author's 
 Everything runs in one copy of the project under the cache, never in your checkout, so planted faults and damaged runs
 cannot leave a trace there; only `save` writes into it: the saved answers and runs that the manifest names, and only when
 code and model agree. The report goes to stdout; progress, the place of the logs and the checkers' warnings to stderr.
+What a manifest of the project names by path in another repository (`../library`) is copied too, to the same place beside it,
+and the report names its commit. The build-slot skill, installed beside this one, finds it. A planted fault never goes into it.
 
 TLA+ has two checkers. everystate, a native program, does every check of every run. TLC, the reference, which needs Java,
 runs only in `run --full`, and only on what everystate passed: the small world, the large world and each recorded run. Where
@@ -654,10 +656,12 @@ def base_of(folder: Path, asked: str | None) -> str | None:
 @dataclass(frozen=True)
 class Facts:
     """All that a run asks git, asked once, before anything runs. On another computer there is no git, and they go along."""
-    names: list[str]  # the files of the project, relative to the root
+    names: list[str]  # the files of the project and of its neighbours, relative to the root
     head: str
     dirty: bool
     changed: str | None  # the line about the rules in the report; None: there is nothing to compare with
+    beside: list[str]  # what the report says about each neighbour
+    place: str  # where the root lies in the copy, so that `../library` is found from it; "": it has no neighbour
 
 
 def files_of(root: Path) -> list[str]:
@@ -667,8 +671,44 @@ def files_of(root: Path) -> list[str]:
 
 
 def facts_of(manifest: Manifest, root: Path, asked: str | None) -> Facts:
-    return Facts(files_of(root), (git(root, "rev-parse", "HEAD") or "no commit").strip(),
-                 bool((git(root, "status", "--porcelain") or "").strip()), rules_changed(manifest, root, base_of(root, asked)))
+    names, beside, place = neighbours_of(root)
+    return Facts(files_of(root) + names, *state_of(root), rules_changed(manifest, root, base_of(root, asked)), beside, place)
+
+
+def state_of(root: Path) -> tuple[str, bool]:
+    """Its commit, and whether it has changes that are not committed. git writes nothing, not even its index: somebody may be
+    at work in a neighbour."""
+    return ((git(root, "rev-parse", "HEAD") or "no commit").strip(),
+            bool((git(root, "--no-optional-locks", "status", "--porcelain") or "").strip()))
+
+
+def neighbours_of(root: Path) -> tuple[list[str], list[str], str]:
+    """The other repositories that a manifest of the project names by path, and those that they name: their files, relative to
+    the root, what the report says about them, and the place of the root beside them. The build-slot skill finds them and says
+    which files may go to another computer: only these are copied, so that a check finds the same here and there."""
+    script = slot_script()
+    if not script.is_file() or not git(root, "rev-parse", "--show-toplevel"):
+        return [], [], ""
+    slot, roots, left = runpy.run_path(str(script)), [root], {}
+    own = slot["checkout"](str(root)) or root
+    for one in roots:  # it grows meanwhile
+        for top, path, what in slot["neighbours"](one, root):
+            if top is None or os.path.isabs(path):
+                if path not in left:
+                    say(f"{what} is {'an absolute path' if top else 'in no git worktree'}: it is not in the copy")
+                left[path] = f"`{path}` is not in the copy: {'an absolute path' if top else 'no git worktree'}"
+            elif top not in roots and not top.samefile(own):
+                roots.append(top)
+    if not roots[1:]:
+        return [], list(left.values()), ""
+    called = [slot["origin"](one).rpartition("/")[2] or one.name for one in roots]
+    places = slot["places_in"](roots, called[0] if root == own else root.name)
+    names, beside = [], []
+    for top, name, files in zip(roots[1:], called[1:], slot["to_send"](roots, True, False)[1:]):
+        head, dirty = state_of(top)
+        names += [os.path.join(os.path.relpath(top, root), file) for file in files]
+        beside.append(f"`{name}` at {head}{' plus uncommitted changes' * dirty}")
+    return names, beside + list(left.values()), places[0]
 
 
 def rules_changed(manifest: Manifest, root: Path, base: str | None) -> str | None:
@@ -696,22 +736,28 @@ def rules_changed(manifest: Manifest, root: Path, base: str | None) -> str | Non
 class Copy:
     """One copy of the project per manifest, on disk under the cache, kept so that builds only redo what changed."""
 
-    def __init__(self, root: Path, home: Path, work: Path | None = None) -> None:
+    def __init__(self, root: Path, home: Path, place: str, work: Path | None = None) -> None:
         self.root, self.origin = root, home
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", root.name) or "root"
         self.base = (work or cache() / "work") / f"{name}-{hashlib.sha256(str(home).encode()).hexdigest()[:10]}"
-        self.tree = self.base / "tree"
+        self.tree = self.base / "beside" / place if place else self.base / "tree"
         self.home = self.tree / home.relative_to(root)
         self.logs = self.base / "logs"
         self.checks = self.base / "tla"  # a folder for each run of a TLA+ checker: what the gate writes for it
 
     def sync(self, names: list[str]) -> None:
-        """Make the copy equal to the checkout, uncommitted files included. A file that differs is written with a new
-        time, so every build tool sees the change."""
+        """Make the copy equal to the checkout, uncommitted files included. A file that differs is written with a new time, so
+        every build tool sees the change. The files of a neighbour are called `../library/...`, here and in the copy."""
+        new = not self.tree.exists()
+        if new:  # it may have lain elsewhere: with its first neighbour it moves
+            for folder in (self.base / "tree", self.base / "beside"):
+                shutil.rmtree(folder, ignore_errors=True)
         for folder in (self.tree, self.logs, self.base / "tmp"):
             folder.mkdir(parents=True, exist_ok=True)
         (self.base / "home").write_text(str(self.origin), encoding="utf-8")
         index = self.base / "files.json"
+        if new:
+            index.unlink(missing_ok=True)
         old = json.loads(index.read_text(encoding="utf-8")) if index.exists() else []
         for name in set(old) - set(names):
             (self.tree / name).unlink(missing_ok=True)
@@ -2044,6 +2090,7 @@ class Gate:
             f"- **Assumed:** {' | '.join(self.assumed) or 'none'}",
             f"- **Planted faults:** {self.faults}",
             f"- **Rules changed:** {changed}",
+            *([f"- **Neighbours:** {', '.join(self.facts.beside)}"] if self.facts.beside else []),
             f"- **Run:** `logic_gate.py {words}` at {self.facts.head}{dirty}: exit {code}, {clock(time.monotonic() - started)}{there}"
             f"{used}{seed}",
         ]), code
@@ -2092,6 +2139,11 @@ def project(args: argparse.Namespace) -> tuple[Manifest, Path]:
     root = Path(args.root or (top.strip() if top else manifest.home)).resolve()
     if not manifest.home.is_relative_to(root):
         raise Stop(f"--root {root} does not hold the manifest {manifest.path}")
+    for fault in [] if manifest.problems else manifest.faults:
+        path = (manifest.home / fault["file"]).resolve()  # a link too may lead into another repository
+        between = [folder for folder in path.parents if folder != root and folder.is_relative_to(root)]
+        if not path.is_relative_to(root) or any((folder / ".git").exists() for folder in between):
+            manifest.problems.append(f"fault {fault['id']}: {fault['file']} is not a file of this project")
     if manifest.problems:
         raise Stop(f"{args.manifest} cannot be used:\n" + "\n".join(f"  {p}" for p in manifest.problems))
     unknown = [r for r in getattr(args, "rule", None) or [] if r not in [x["id"] for x in manifest.rules]]
@@ -2106,7 +2158,7 @@ def gate_of(args: argparse.Namespace, sent: Facts | None = None, work: Path | No
     copy, are there on another computer only."""
     manifest, root = project(args)
     facts = sent or facts_of(manifest, root, args.base)
-    copy = Copy(root, manifest.home, work)
+    copy = Copy(root, manifest.home, facts.place, work)
     if not sent:
         Copy.forget_gone()
     with locked(copy.base.with_suffix(".lock"), f"the copy of {manifest.home}"):
@@ -2166,9 +2218,9 @@ def there(args: argparse.Namespace) -> int:
     if not command or not top:
         say(f"{'this folder is in no git worktree' if command else f'there is no {SLOT} here'}: the check runs here")
         return run(args)
-    names = files_of(root)
+    facts = facts_of(manifest, root, args.base)
     sent = {"args": {**vars(args), "manifest": os.path.relpath(manifest.path, root), "root": "."},
-            "top": os.path.relpath(top.strip(), root), "content": content(root, names), "facts": asdict(facts_of(manifest, root, args.base)),
+            "top": os.path.relpath(top.strip(), root), "content": content(root, facts.names), "facts": asdict(facts),
             "program": Path(__file__).read_text(encoding="utf-8")}
     packed = base64.b64encode(zlib.compress(json.dumps(sent).encode(), 9)).decode()
     pieces = [packed[n:n + PIECE] for n in range(0, len(packed), PIECE)]
@@ -2996,6 +3048,82 @@ def goes_there(folder: Path) -> list[str]:
     return wrong
 
 
+def beside_it(folder: Path) -> list[str]:
+    """What is wrong with a project that needs other repositories: they lie beside it in the copy, the report names them, and
+    nothing is written into them. tests/logic_there_test.py makes the same report on another computer."""
+    case, wrong, ws = Case("beside", 0), [], folder / "ws"
+    case.files = {"t.py": "import pathlib\nsaid = pathlib.Path('../library/says.txt').read_text()\n"
+                          "assert pathlib.Path('../library/../thing/t.py').samefile('t.py'), 'not called like its repository'\n"
+                          "assert pathlib.Path('../far/off/x.txt').exists() and pathlib.Path('vendor/inner/x.txt').exists()\n"
+                          "assert not pathlib.Path('../library/.env').exists() and not pathlib.Path('../plain').exists()\n"
+                          "assert said != 'new' or not pathlib.Path('../library/old.txt').exists(), 'a file that is gone'\n"
+                          "pathlib.Path('../library/written').touch()\n" + FAKE_TESTS}
+    env = case.lay(folder)
+    home, library, off, inner = folder / "project", ws / "library", ws / "far/off", ws / "issue-9/vendor/inner"
+    write(ws, {"library/package.json": '{"dependencies": {"off": "file:../far/off/x", "us": "link:../thing"}}',
+               "library/says.txt": "old", "library/old.txt": "", "library/.env": "", "far/off/x.txt": "", "plain/x.txt": ""})
+    (off / "x").mkdir()
+    home = home.rename(ws / "issue-9")
+    (ws / "thing").symlink_to("issue-9")  # the project itself, and no neighbour
+    write(home, {"vendor/inner/x.txt": "inner"})
+    for root in (library, off, inner, home):
+        case.commit(root, env)
+    for root, name in ((home, "thing"), (library, "Library")):
+        subprocess.run(["git", "-C", str(root), "remote", "add", "origin", f"git@example.invalid:some-org/{name}.git"], check=True)
+    needs = {"dependencies": {"library": "file:../library", "inner": "file:vendor/inner"}}
+
+    def tried(what: str, beside: str | None, *said: str, **more: str) -> Path | None:
+        """Runs the property tests. `beside` is what the report says of the neighbours."""
+        write(home, {"package.json": json.dumps({"dependencies": {**needs["dependencies"], **more}})})
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for root in (library, off, inner) for path in root.rglob("*")
+                  if path.is_file()}
+        done = gate_in(home, env, "run", "--base", "HEAD", "--kind", "property")
+        after = {path: (path.read_bytes(), path.stat().st_mtime_ns) for root in (library, off, inner) for path in root.rglob("*")
+                 if path.is_file()}
+        line = re.search(r"^- \*\*Neighbours:\*\* (.*)\n- \*\*Run:", done.stdout, re.M)
+        if done.returncode or (line and line[1]) != beside or any(x not in done.stderr for x in said) or before != after:
+            wrong.append(f"a project with neighbours, {what}: exit {done.returncode}; it wrote into them: "
+                         f"{before != after}; not {beside!r} in\n{done.stdout}{done.stderr[-2500:]}")
+        return next((folder / "cache/work").glob("issue-9-*"), None)
+
+    def head(root: Path) -> str:
+        return (git(root, "rev-parse", "HEAD") or "").strip()
+
+    in_it, by_it, by_them = f"`inner` at {head(inner)}", f"`Library` at {head(library)}", f"`off` at {head(off)}"
+    work = tried("all there", f"{by_it}, {in_it}, {by_them}")
+    if work and (work / "beside/thing").is_dir():
+        (work / "beside/thing/built").touch()
+        write(library, {"says.txt": "new"})
+        (library / "old.txt").unlink()
+        dirty = f"{by_it} plus uncommitted changes, {in_it}, {by_them}"
+        tried("changed", dirty)
+        wrong += [] if (work / "beside/thing/built").exists() else ["what was built is gone when a neighbour changes"]
+        tried("no repository", f"{dirty}, `../plain` is not in the copy: no git worktree, `{ws}/plain` is not in the copy: no git "
+              "worktree", "../plain, which package.json names, is in no git worktree: it is not in the copy", x="file:../plain",
+              y=f"file:{ws}/plain")
+        tried("an absolute path", f"{dirty}, `{library}` is not in the copy: an absolute path", x=f"file:{library}")
+    else:
+        wrong.append("the copy of a project with neighbours is not called like its repository")
+    # a planted fault stays in the project
+    (home / "link.py").symlink_to(library / "says.txt")
+    for path, why in (("../library/says.txt", 2), ("vendor/inner/x.txt", 2), ("link.py", 2), ("code_.py", 0)):
+        manifest = fake_manifest()
+        manifest["faults"][0]["file"] = path
+        write(home, {"logic.json": json.dumps(manifest)})
+        done = gate_in(home, env, "check")
+        if done.returncode != why or (f"fault F1: {path} is not a file of this project" in done.stderr) != bool(why):
+            wrong.append(f"a planted fault in {path}: exit {done.returncode}: {done.stderr}")
+    # without a neighbour the report is as ever, and nothing of them stays in the copy
+    needs["dependencies"].clear()
+    (home / "link.py").unlink()
+    write(home, {"t.py": FAKE_TESTS})
+    write(work or folder, {"library/says.txt": "what `../library/says.txt` is from the new place of the copy"})
+    tried("none any more", None)
+    if work and ((work / "beside").exists() or not (work / "tree/t.py").is_file() or not (work / "library/says.txt").exists()):
+        wrong.append("the copy of a project keeps the neighbours that it had, or something else is deleted")
+    return wrong
+
+
 def sizes_there(folder: Path) -> list[str]:
     """What is wrong with how many checks run at once: what the job may take counts, and not the computer."""
     write(folder, {"memory.max": "max\n", "user/memory.max": f"{5 << 30}\n", "user/job/memory.max": "max\n"})
@@ -3111,8 +3239,8 @@ def self_test() -> int:
             groups.add(group)
         with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 2) // 2))) as pool:
             jobs = [pool.submit(case.play, Path(folder, f"{n:02}")) for n, case in enumerate(cases)]
-            jobs_there = pool.submit(goes_there, Path(folder, "there"))
-            failures = [text for text in (job.result() for job in jobs) if text] + jobs_there.result()
+            others = [pool.submit(goes_there, Path(folder, "there")), pool.submit(beside_it, Path(folder, "beside"))]
+            failures = [text for text in (job.result() for job in jobs) if text] + [text for job in others for text in job.result()]
         url = Path(folder, "file")
         url.write_text("not the pinned bytes", encoding="utf-8")
         with contextlib.redirect_stderr(open(os.devnull, "w", encoding="utf-8")):

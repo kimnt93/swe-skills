@@ -24,7 +24,8 @@ The manifest runs commands, and they come from the pull request. Your rule for r
    Is the product function the one the adapter calls? Is the recorder behind the ports, not inside the product?
    **Compare the code and the model branch by branch.** A branch the model does not have, such as `if asked == 7_654_321`, passes every
    check. [List the lines no rule test reaches](property-tests.md#lines-no-rule-test-reaches) to find some of them.
-5. **The gate's report.** Run it on the head you judge:
+5. **The gate's report.** Run it on the head you judge. A line `Neighbours` names the commits of the other repositories that were used:
+   with other ones the answer may differ.
 
    ```bash
    G=<this skill>/scripts/logic_gate.py

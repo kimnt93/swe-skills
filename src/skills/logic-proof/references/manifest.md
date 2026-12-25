@@ -116,6 +116,13 @@ check that is ended for memory is "not proved", and the others go on. Only one T
 `known_broken`. Without Java `run`, `save` and `changed` work as usual, and `run --full` says "not proved: the final check needs Java" for the
 rules with a model, exit 2. In CI run it nightly, or by hand; it is not a required check.
 
+**Neighbours.** What `Cargo.toml`, `pyproject.toml`, `package.json`, `go.mod` or `go.work` names by path in another repository
+(`../library`), and what that one names, is copied too. It lies beside the project as it does here, and the copy of the project
+is called like its repository. The gate only reads neighbours, and refuses a planted fault in one. The line `Neighbours` of the
+report names each one with its commit, and says when it has uncommitted changes, or is not in the copy: it is in no git
+worktree, or named by an absolute path. What `@PLUGIN@-build-slot` never sends for its name, such as `.env`, is not copied from
+a neighbour. The `build-slot` skill beside this one finds them; without that skill none is copied.
+
 ### On another computer
 
 `--there` goes with every `run`. It sends the project as it is now through the [build-slot](../../build-slot/SKILL.md#another-computer)
@@ -134,7 +141,8 @@ crates that cargo cannot load there for a command with `--offline`.
 
 ## The report
 
-These labels, once each, in this order; `package_lint.py` refuses another shape when the section is there:
+These labels, once each, in this order; `package_lint.py` refuses another shape when the section is there. A project with
+[neighbours](#runs) has one more before `Run`: ``- **Neighbours:** `library` at <40-character sha> plus uncommitted changes``.
 
 ```text
 ## Logic proof
