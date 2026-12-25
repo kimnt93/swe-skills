@@ -60,7 +60,7 @@ The copy there belongs to the repository: a worktree finds in it what it built t
 Of what that one left only the crates stay that cargo had loaded. A week after it was made the copy goes, and earlier when the
 disk there gets full: first the one that nobody used for the longest time. Nobody has a login there, so cargo gets the
 revisions that a Cargo.lock names from the cargo cache here, of the repositories that the computer takes. A cancelled command
-ends there too, as one does whose caller is gone or silent for 30 seconds. A command that was sent goes no further: a call of
+ends there too, as one does whose caller is gone or silent for three minutes. A command that was sent goes no further: a call of
 this inside it runs right there, in the place that it has.
 "computers" in config.json ($SWE_CONFIG, else ~/.config/@PLUGIN@/config.json) names the list, a JSON file outside every
 repository: references/another-computer.md of this skill describes it.
@@ -1799,12 +1799,13 @@ OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, descendan
 # --- another computer: what runs here -----------------------------------------------------------------
 
 SSH = ("ssh", "-T", *(f"-o{option}" for option in (
-    "BatchMode=yes", "ConnectTimeout=4", "ServerAliveInterval=5", "ServerAliveCountMax=4", "ForwardAgent=no", "ForwardX11=no",
-    "ClearAllForwardings=yes", "ControlPersist=60", "LogLevel=ERROR")))
+    "BatchMode=yes", "ConnectTimeout=4", "ServerAliveInterval=15", "ServerAliveCountMax=12", "ForwardAgent=no",
+    "ForwardX11=no", "ClearAllForwardings=yes", "ControlPersist=60", "LogLevel=ERROR")))
 LINES = Path()  # the folder with the socket of each open connection; main_there() makes it
 KEY = "@PLUGIN@-builds"  # in ~/.ssh: the key of this computer for the others, when `@PLUGIN@-cli computers` made it
-# Seconds: for the answer of a computer, between two signs of life, without one, between two tries for a place.
-ASK, BEAT, SILENCE, AGAIN = 8.0, 5.0, 30.0, 5.0
+# Seconds: for the answer of a computer, between two signs of life, without one, between two tries for a place. A line that
+# carries a large file, or a computer with too much to do, lets a sign of life wait for a minute and more. So ssh waits as long.
+ASK, BEAT, SILENCE, AGAIN = 8.0, 5.0, 180.0, 5.0
 MOST, MOST_BACK = 200e6, 100e6  # bytes that go there, and come back, without --big
 # Never sent, also when git tracks them: the names that secrets have, in lower case.
 SECRET_NAMES = """.env .env.* *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.mobileprovision *.tfstate *.tfstate.* id_rsa*
@@ -2318,7 +2319,8 @@ def run_on(computer: dict, job: dict, roots: list[Path], files: list[dict[str, i
         running = False
         if not note:
             line.end()
-            say(f"{name} was lost while the command ran; what still runs there ends by itself within half a minute")
+            say(f"{name} was lost while the command ran; what still runs there ends by itself within {SILENCE / 60:.0f} "
+                "minutes")
             return EXIT_LOST
         code = note["code"] if note["ran"] else None
         if job["results"]:
@@ -2342,7 +2344,7 @@ def run_on(computer: dict, job: dict, roots: list[Path], files: list[dict[str, i
                 line.end()
             except Interrupted:  # the second one does not wait
                 pass
-        say("cancelled" + ("" if gone else f"; what still runs on {name} ends by itself within half a minute"))
+        say("cancelled" + ("" if gone else f"; what still runs on {name} ends by itself within {SILENCE / 60:.0f} minutes"))
         return stop.code
     finally:
         line.tell(None)
