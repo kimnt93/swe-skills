@@ -65,7 +65,8 @@ source. `definitions.py` calls `observability.setup(settings, component="dagster
 ## Verify
 
 ```bash
-make verify                                   # ruff + pytest
+uv run pytest tests/test_assets.py            # while you code: the tests of what you changed
+make verify                                   # ruff + pytest of the whole project: once, in its CI
 make validate                                 # the definitions load as Dagster loads them; needs .env, no database
 python3 <this skill>/scripts/check_dashboard.py <this skill>/assets/grafana-dashboard.json src/dag/metrics.py
 ```

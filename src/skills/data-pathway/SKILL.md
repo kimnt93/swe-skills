@@ -64,8 +64,8 @@ them. An empty `OTEL_EXPORTER_OTLP_ENDPOINT` or `SENTRY_DSN` sends nothing. Kafk
 ## Verify
 
 ```bash
-uv run ruff format --check src tests && uv run ruff check src tests
-uv run pytest                      # the Pathway tests run when pathway is installed
+uv run pytest tests/test_transform.py     # while you code: the tests of what you changed
+make verify                               # ruff + pytest of the whole project: once, in its CI. test_pipeline.py needs pathway
 python3 <this skill>/scripts/otlp_check.py --role transform --wait 60 &   # then start the pipeline
 ```
 

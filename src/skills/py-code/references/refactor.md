@@ -2,11 +2,12 @@
 
 Behaviour does not change. Each step passes the tests and could be committed alone.
 
-1. **Pin the behaviour.** Run `uv run pytest`. No test around the code: write one of what it does today, errors and
-   edge cases included, before you touch it ([test](test.md)).
+1. **Pin the behaviour.** Run the tests of the modules you will touch (`uv run pytest tests/test_items_api.py`). No test
+   around the code: write one of what it does today, errors and edge cases included, before you touch it
+   ([test](test.md)).
 2. **One smell, one commit**, never mixed with a bug fix or a library swap. An old import path stays as a re-export
    only until the last caller has moved.
-3. **Verify after each step** with the checks of the skill and the greps below.
+3. **After each step** run the tests of the modules you touched, ruff and the greps below.
 
 | Found | Move it to |
 |---|---|

@@ -43,7 +43,7 @@ Implement client-side and server-side pagination for TableView component, includ
 
 ## Verification Gate
 Run and ensure this command passes:
-`npm test`
+`npm test -- src/components/TableView.test.tsx`
 ```
 
 ---
@@ -92,5 +92,5 @@ Refactor feed aggregation query from sequential N+1 ORM fetches into a single ba
 - Preserve the exact API output contract for get_feed_for_user.
 
 ## Verification Gate
-`make verify`
+`pytest tests/test_feed_repository.py`
 ```

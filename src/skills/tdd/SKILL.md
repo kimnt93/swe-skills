@@ -25,7 +25,9 @@ The test is the proof that the bug existed and is gone, so it must have failed f
    the HTTP response, the use case's result, the row written, the rendered text. No mocks of your own
    adapters.
 3. **Run it and see it fail for the right reason,** not for a typo or its setup. Paste the failure.
-4. **Make the smallest change** that turns it green, run the whole suite (`go test -race ./...`, `pytest`, `cargo test`,
-   `vitest run`), then clean up with the suite green.
+4. **Make the smallest change** that turns it green and run the tests of what you changed
+   (`go test -race ./internal/application/...`, `pytest tests/test_items_api.py`, `cargo test -p svc-core --lib`,
+   `vitest run src/orders`), then clean up with them green. The whole suite runs
+   [once, in CI](../build-slot/SKILL.md#steps).
 5. If you could not show red first (the bug needs production data, a race you can't trigger), say
    why and name the closest check you used instead (a replay, a property test, a log query).

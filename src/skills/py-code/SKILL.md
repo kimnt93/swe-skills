@@ -59,7 +59,8 @@ endpoint in process. A measured hot loop moves to Rust through PyO3 (`rust-code`
 
 ## Verify
 
-In commands, `<this skill>` is the folder of this `SKILL.md`.
+These check a whole project, so they run [once, in CI](../build-slot/SKILL.md#steps). While you code, run the first line for the
+files you changed (`uv run pytest tests/test_items_api.py`). In commands, `<this skill>` is the folder of this `SKILL.md`.
 
 ```bash
 uv run ruff format --check src tests && uv run ruff check src tests && uv run pytest

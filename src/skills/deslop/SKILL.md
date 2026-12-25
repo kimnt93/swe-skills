@@ -31,12 +31,12 @@ each at its place; do not suppress it. A project without these rules: look for t
 
 ## 3. Prove
 
-Run the formatter, linter and tests of each touched language again (`make verify`). A cleanup that changes behaviour is
-none: undo it.
+Run the formatter, the linter and the tests of the files you cleaned again. A cleanup that changes behaviour is none:
+undo it.
 
 ## Pull request and commit text
 
 Short plain sentences: what changed, why, how it was verified. No filler ("This PR aims to", "robust", "seamless",
 "leverage"), no emoji, no claim without evidence.
 
-**Reply:** what you removed, counted per kind; each constraint you offer as a test; the last lines of the verify run.
+**Reply:** what you removed, counted per kind; each constraint you offer as a test; the last lines of that run.

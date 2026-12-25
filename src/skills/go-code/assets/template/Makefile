@@ -3,8 +3,8 @@ GOLANGCI ?= golangci-lint
 # structcheck and archcheck, copied from the go-code skill so that CI runs what agents run
 CHECKERS ?= tools/skills/go-code/scripts
 
-# The proof before every pull request. Once verify.mk (the verify-create skill) is here, it runs lint, test-race and the
-# checkers itself and adds the contract audit and the live run; go vet stays here.
+# The full check, which CI runs on every pull request. Once verify.mk (the verify-create skill) is here, it runs lint,
+# test-race and the checkers itself and adds the contract audit and the live run; go vet stays here.
 ifeq ($(wildcard verify.mk),)
 verify: lint vet test-race checkers
 else
