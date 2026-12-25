@@ -14,10 +14,10 @@ Cancelling one order. The web button is the next issue, which depends on this on
 Only open orders of the caller change; no schema, dependency or outbound change.
 
 ## Verification
-- **Unit tests:** `tests/test_cancel_rule.py`, in `make verify`: open, filled and already cancelled, 3 passed
+- **Unit tests:** `pytest tests/test_cancel_rule.py`: open, filled and already cancelled, 3 passed
 - **Functional tests:** `tests/functional/test_cancel_http.py` calls the route on a local app with a throwaway
   database: `200`, then `409` for a filled order, 2 passed
-- `make verify` on the committed head: 61 passed
+- `make verify`: CI runs it on this pull request
 - Self-check (playbook-solo), **self-check, not an independent review**: `security_scan.py` on this head listed no item;
   the diff adds no outbound path; no proven finding
 

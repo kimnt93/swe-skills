@@ -6,8 +6,8 @@ PR of this run, merged after #54's report, and #54 only needs a clean rebase on 
 ## Blocking — PR #54 is behind `main` after #55 merged
 `gh pr view 54 --json mergeStateStatus` shows `BEHIND`.
 
-**Smallest fix:** the developer rebases on `main` in the same worktree, runs the `Done when` on the new head and
-reports it.
+**Smallest fix:** the developer rebases on `main` in the same worktree, gets the `Done when` and the required checks green
+on the new head and reports it.
 
 ## Gate
 ```text

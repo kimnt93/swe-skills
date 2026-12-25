@@ -91,9 +91,9 @@ gh issue comment <number> -R <owner>/<repo> --body "Accepted by owner."
 bot has that role: the developer; no developer bot either: your own agent. A whole wave goes out together, and only after
 what it depends on is **merged**. Then end your turn.
 
-**The builder's bot** gives the issue to one agent, which follows the accepted plan. The bot reruns the evidence, reads the
-diff against the owned files and hands the branch over to the reviewer. Nobody is asked about the worktree; an agent
-inside it reports before it goes:
+**The builder's bot** gives the issue to one agent, which follows the accepted plan. The bot
+[verifies the report](../bot-orchestration/SKILL.md#what-a-role-bot-does-with-a-handoff) and hands the branch over to the
+reviewer. Nobody is asked about the worktree; an agent inside it reports before it goes:
 
 ```bash
 python3 <github skill>/scripts/pr_loop.py can-remove --worktree <path> --pr <n> --repo <owner>/<repo> --handover
