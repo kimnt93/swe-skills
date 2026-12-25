@@ -9,6 +9,7 @@ on:
       - tests/build_slot_test.py
       - tests/build_there_test.py
       - tests/computers_test.py
+      - tests/logic_there_test.py
       - scripts/build.py
       - scripts/install.py
       - Makefile
@@ -20,6 +21,7 @@ on:
       - tests/build_slot_test.py
       - tests/build_there_test.py
       - tests/computers_test.py
+      - tests/logic_there_test.py
       - scripts/build.py
       - scripts/install.py
       - Makefile
@@ -66,5 +68,6 @@ jobs:
       - run: python tests/build_there_test.py
         env:
           TWO_USERS: "1"
+      - run: python tests/logic_there_test.py
       - name: register two computers with the real sshd, sudo and systemd
         run: python tests/computers_test.py --throwaway

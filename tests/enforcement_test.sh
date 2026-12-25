@@ -375,9 +375,9 @@ for conf in [os.environ.get("SWE_CONFIG", "")] + [str(x) for x in Path.home().gl
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         pass
 my_hosts -= fake_hosts | {""}
-scanned = [x for name in ("mobile-build", "mobile-testing", "mobile-code", "build-slot") for x in (root / "src/skills" / name).rglob("*")]
+scanned = [x for name in ("mobile-build", "mobile-testing", "mobile-code", "build-slot", "logic-proof") for x in (root / "src/skills" / name).rglob("*")]
 scanned += [x for x in list((root / "docs").rglob("*.md")) + [root / "cli/README.md", root / "CHANGELOG.md", root / "tests/enforcement_test.sh",
-                                                             root / "tests/build_there_test.py"]]
+                                                             root / "tests/build_there_test.py", root / "tests/logic_there_test.py"]]
 for doc in sorted(set(scanned)):
     if not doc.is_file() or doc.suffix not in (".py", ".md", ".json", ".sh"):
         continue

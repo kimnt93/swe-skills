@@ -37,6 +37,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | heavy builds share one FIFO queue of build slots: order, MAX, job limits, dead waiters, nested calls, cancel (SIGTERM, SIGHUP, SIGKILL, process group), the installed command | `build-slot/scripts/@PLUGIN@-build-slot.py`, `scripts/install.py`; `tests/build_slot_test.py` (Linux, macOS and Windows in `.github/workflows/build-slot.yml`) |
 | all jobs share one memory limit: in the slice a command keeps its pid, signals, exit code, folder, environment and slot; one that takes too much ends alone and says so; one with `--memory` ends by its own limit, also in a script and with a `systemd-run`; without a slice nothing changes | the same script, and `logic_gate.py` for its checks; `SliceTest` and `NoSliceTest` in `tests/build_slot_test.py`, in a small slice of their own |
 | a build on another computer: what goes there and never goes, also for Cargo, what stays there for the next worktree, its places, limits, exit codes, cancel, a lost line, no second hop, a list with mistakes; old copies make room, once and never under a command; who waits here hears of a free place there | the same script; `tests/build_there_test.py`, with a stand-in for `ssh` |
+| the logic check on another computer: the same report as here, nothing of another worktree, as many checks at once as the job has room for, its end | `logic_gate.py --self-test`, each kind of report made here and there; `tests/logic_there_test.py`, with the real build-slot command |
 | the computers that build for each other: nothing before a yes, one list for all, ways from who sends to who takes and no other, one key for each computer that sends and only from its address, a build user without rights, the rest after a break | `build-slot/scripts/computers.py`; `tests/computers_test.py`, with stand-ins for `ssh`, `sudo`, `useradd` and the others |
 | the disk clean-up deletes only what has the mark of a build or a download, is old and is used by nobody; what cannot be checked stays | `disk-cleanup/scripts/clean.py`; `tests/disk_clean_test.py` with a stand-in for Docker, and on GitHub's machines with the real one |
 
@@ -94,7 +95,7 @@ a 350 MB archive on a JVM, and analytics libraries that one variable has to swit
 | Workflow | When | What |
 |---|---|---|
 | `checks.yml` | every pull request, and `main` | `make validate`, also with another domain, and the light suites of `make test`, one job each; about 2 minutes |
-| `build-slot.yml` | a change to the build queue, the logic gate or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows, and `tests/build_there_test.py` on Linux |
+| `build-slot.yml` | a change to the build queue, the logic gate or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows, and `tests/build_there_test.py` and `tests/logic_there_test.py` on Linux |
 | `templates.yml` | every Monday, a pull request that changes a skill's `assets/`, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one; a pull request only prints it |
 
 A suite that you add to `make test` runs in `checks.yml` by itself. `python3 tests/template_check.py --list` names the
