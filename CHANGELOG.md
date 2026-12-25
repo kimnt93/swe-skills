@@ -121,6 +121,8 @@ Builds on a shared machine:
   `--there`, and says which of the two ended it. A `systemd-run --user --scope` as the command now stays in the shared limit, and
   no longer fails with the newest systemd (`was already loaded`); with `--there` it is refused, with the right call.
 - On another computer old copies make room before their week is over when its disk gets full, so it does not stop taking builds.
+- A job on another computer survives three minutes without a sign from here, no longer only 30 seconds: a busy line or a busy
+  computer ended builds.
 - `swe-build-slot` hands on the arguments of a command as they are. In the slice, a newer systemd put its own values for
   `${x}` and `$$` into them, so a shell script given as an argument did something else.
 - An `sccache` server that is just stopping no longer counts as running, so the next build starts one. A server that a

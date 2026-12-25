@@ -91,7 +91,7 @@ it, the command runs here, in the queue, and one line says why; `--only-there` e
   the same rules, when the computer takes their repositories too.
 - **Comes back** only what `-o <path>` names: a report or a log. Never bring back a program, `target`, `node_modules` or
   `.venv`, and never copy them there: the other system is not the same.
-- **Cancel** it like any other command: it ends there too, also when the connection breaks (after 30 seconds).
+- **Cancel** it like any other command: it ends there too, also when the connection is closed, or silent for three minutes.
 - **`69`:** the computer was lost while the command ran. Run it once more; the second time, report it.
 - **A make target that calls `@PLUGIN@-build-slot`** needs the command there too. In a job that was sent it takes no second
   place and sends nothing on.

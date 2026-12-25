@@ -1353,7 +1353,7 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         begun = time.monotonic()
         self.assertEqual(proc.wait(WAIT), 143)
         self.assertLess(time.monotonic() - begun, 3)
-        self.assertIn("ends by itself within half a minute", proc.log.read_text())
+        self.assertIn("ends by itself within 3 minutes", proc.log.read_text())
         wait_until(lambda: self.alive(nap) == 0, what="the processes to end")
 
     def test_a_caller_that_is_killed_leaves_nothing_there(self) -> None:
@@ -1384,6 +1384,11 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         time.sleep(3)
         self.assertEqual(self.alive(nap), 3, "it ended although signs of life came")
         both = [proc.pid, *self.lines(proc)]
+        for signum in (signal.SIGSTOP, signal.SIGCONT):
+            for pid in both:
+                os.kill(pid, signum)
+            time.sleep(1)
+        self.assertEqual(self.alive(nap), 3, "it ended although the line was silent only for a moment")
         for pid in both:
             os.kill(pid, signal.SIGSTOP)
         try:
@@ -1393,6 +1398,15 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
                 os.kill(pid, signal.SIGCONT)
         self.assertEqual(proc.wait(WAIT), 69, proc.log.read_text())
         self.assertIn("(nothing was heard from here any more)", proc.log.read_text())
+
+    def test_a_slow_line_has_three_minutes(self) -> None:
+        """Both ends: the program over there, and ssh here. That a closed line ends the job at once, the tests above show: they do
+        not wait that long."""
+        tool = self.tool()
+        self.assertEqual(tool.SILENCE, 180)
+        options = dict(re.findall(r"-o(ServerAlive\w+)=(\d+)", " ".join(tool.ssh({"name": "x"}))))
+        self.assertGreaterEqual(int(options["ServerAliveInterval"]) * int(options["ServerAliveCountMax"]), 120)
+        self.assertLess(WAIT, tool.SILENCE)
 
     def test_what_the_command_leaves_running_ends_with_it(self) -> None:
         if not REAL and not HAS_SYSTEMD:
