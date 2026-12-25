@@ -1379,7 +1379,8 @@ for home in [skills / x for x in stack]:
         bad.append(f"{home.name}: uses a <name skill> folder but SKILL.md does not say which folder it is")
     own = {p.name for p in (home / "scripts").glob("*.py")}
     bad += [f"{p.relative_to(skills)}:{n}: a script of the skill by a plain path: write <this skill>/scripts/"
-            for p, text in pages.items() for n, line in enumerate(text.splitlines(), 1) if bare_script(line, own)]
+            for p, text in pages.items() if p != home / "README.md"  # for people, who stand in the skill's folder; never installed
+            for n, line in enumerate(text.splitlines(), 1) if bare_script(line, own)]
 for name in ("interrogate", "blast-radius"):
     if "model family" in (skills / name / "SKILL.md").read_text(encoding="utf-8"):
         bad.append(f"{name}: only the agent table picks the model")
