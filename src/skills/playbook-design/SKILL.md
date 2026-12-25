@@ -38,9 +38,9 @@ Send it to the designer bot as a [handoff](assets/example/designer-brief.md), el
 
 In its own worktree of the design repository, on the card's branch, as the `ui-design` skill says: brief, flow,
 design system first, contract and mock data, every state of every screen, every width, the browser check. Open the
-design PR as [design-handoff](../design-handoff/SKILL.md) says ([example](assets/example/pr.md)) with `make verify`
-green on its head, wait for the required checks, and report `PR READY` with the PR, the head SHA, the run with the
-`design-shots` artifact and the browse result ([return report](assets/example/return-report.md)).
+design PR as [design-handoff](../design-handoff/SKILL.md) says ([example](assets/example/pr.md)), wait for its required
+checks, which run `make verify`, and report `PR READY` with the PR, the head SHA, the run with the `design-shots`
+artifact and the browse result ([return report](assets/example/return-report.md)).
 
 ## 3. Rounds with the owner
 
@@ -49,7 +49,7 @@ The CTO/CEO sends the owner the PR, the version's SHA and its screenshots, and h
 answer on the card as a reply that quotes it, and sends the designer a follow-up that names the comment.
 
 - **Feedback goes on the card,** never as a decision on the PR: a decision there counts review rounds.
-- **The designer** restates each point as a change, pushes the next version to the same PR with `make verify` green,
+- **The designer** restates each point as a change, pushes the next version to the same PR, waits for its green checks,
   lists what changed per point and reports again. It may disagree once, with its reason; the owner decides.
 - **Rounds have no limit,** but each has one design. A request for "a few options" gets one design and a note on what
   else was tried.

@@ -18,8 +18,8 @@ is the pull request that carries it, the checks that hold it, and the notes for 
 - **Never merge.** The design PR goes to the design repository; the designer never merges it, and never pushes to or
   merges in a product repository. The owner accepts a version, a reviewer judges that head and the CTO/CEO merges it
   ([playbook-design](../playbook-design/SKILL.md)).
-- **Proven on the head it shows.** `make verify` exits 0 on the committed head before the PR opens and before each new
-  version is shown; CI uploads that head's screenshots.
+- **Proven on the head it shows.** CI runs `make verify` [once](../build-slot/SKILL.md#steps) on every pushed head and uploads
+  its screenshots. The owner is shown a version only when that run is green.
 - **Rounds are commits.** Each version is new commits on the same PR, never a force-push, so every version the owner
   saw stays reachable by its SHA.
 
@@ -27,7 +27,7 @@ is the pull request that carries it, the checks that hold it, and the notes for 
 
 | Check | Where it runs | Fails on |
 |---|---|---|
-| `scripts/design_check.py` | `make verify`, so CI and every agent | a missing state, width or screenshot; a stale or wrong-sized screenshot; overflow; an axe violation; a console error; a colour outside the tokens; an accessibility-lint error or a rule that is not an error; a screen that cannot port; a network call; the screenshot image and Playwright at different versions |
+| `scripts/design_check.py` | `make verify`, in CI | a missing state, width or screenshot; a stale or wrong-sized screenshot; overflow; an axe violation; a console error; a colour outside the tokens; an accessibility-lint error or a rule that is not an error; a screen that cannot port; a network call; the screenshot image and Playwright at different versions |
 | `scripts/browse_states.py` | the designer, before each version, on the running design | an axe violation, a console or page error, a layout shift; it reports what changed since the last version |
 | unit tests and flows | `make verify` | a state the gallery lacks, a broken transition, a flow that does not reach its state |
 
@@ -45,6 +45,6 @@ A design change the build needs goes back to the designer as a new round.
 
 ## Done
 
-The design PR is open on the design repository, `make verify` exits 0 on its head, CI holds the `design-shots`
-artifact of that head, the PR body follows [pull request](references/pr.md), and the last browse pass reported no
+The design PR is open on the design repository, `make verify` is green in CI on its head, that run holds the
+`design-shots` artifact, the PR body follows [pull request](references/pr.md), and the last browse pass reported no
 problem.

@@ -7,7 +7,7 @@ Commit under the author name, and end every text with 'Created:' and that name
 Worktree: ord-10/order-screens
 Scope: the card's owned files in the design repository; no product repository, no real API or data, no variants
 Acceptance: every state of both screens in design.json at desktop, tablet and mobile in the gallery and the prototype; the screenshots of the run on the head in CI; the browse pass with no problem; the PR body as design-handoff says
-Evidence command: make verify
+Evidence command: gh pr checks ord-10/order-screens --watch
 Deliver: open the PR
 Stop when: the request needs a second design, a real API or real data, or a file outside the card
 Report to: only the bot that started you, once, with worker_done

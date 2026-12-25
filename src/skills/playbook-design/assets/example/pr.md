@@ -30,9 +30,9 @@ The design repository only: no product repository, no API call, nothing deployed
 
 ## Verification
 - **Unit tests:** `npm test`: 66 passed (mock data, reducers with fake timers, every state of the gallery).
-- **Functional tests:** `make shots`: 45 screenshots (15 states at 3 widths) with no axe violation and no overflow,
-  and 7 flows through the prototype (open and back, retry, slow, live, paid, missing, gallery) passed.
-- `make verify`: exit 0 on the head; the handoff check printed no finding.
+- **Functional tests:** `make shots`, in CI on this head: 45 screenshots (15 states at 3 widths) with no axe violation and
+  no overflow, and 7 flows through the prototype (open and back, retry, slow, live, paid, missing, gallery) passed.
+- `make verify`: exit 0 in CI on this head; the handoff check printed no finding.
 - `browse_states.py . --url http://127.0.0.1:3000 --baseline .design/v1`: 45 states, 0 problems, 14 changed from
   version 1 (the list and the order page), as intended.
 

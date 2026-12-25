@@ -40,8 +40,8 @@ In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill
    ([responsive and accessible](references/responsive-a11y.md)).
 8. **Look at it in a real browser** at every width with agent-browser, and fix what you see
    ([browser check](references/browser-check.md)).
-9. **Hand it over:** `make verify` green, the design PR, the screenshots in CI (the `design-handoff` skill). Then
-   iterate with the owner until they accept one version ([rounds](references/workflow.md#rounds-with-the-owner)).
+9. **Hand it over:** the design PR, with `make verify` green and the screenshots in its CI (the `design-handoff` skill).
+   Then iterate with the owner until they accept one version ([rounds](references/workflow.md#rounds-with-the-owner)).
 
 ## Rules that always apply
 
@@ -59,5 +59,5 @@ In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill
 
 ## Done
 
-`make verify` exits 0 on the committed head, the browser check reports no problem, every state of `design.json` has
-a screenshot at every width, and the design PR is open with them ([design-handoff](../design-handoff/SKILL.md)).
+`make verify` is green in CI on the committed head, the browser check reports no problem, every state of `design.json`
+has a screenshot at every width, and the design PR is open with them ([design-handoff](../design-handoff/SKILL.md)).
