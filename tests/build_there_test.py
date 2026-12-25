@@ -492,9 +492,86 @@ class ThereTest(unittest.TestCase):
         beside = f"../{library.name}"
         self.assertEqual(self.there("--with", beside, "-o", f"{beside}/a.txt", "true").returncode, 64)
         self.git("remote", "set-url", "origin", "git@example.invalid:other-org/library.git", root=library)
-        self.assertHere(self.there("--with", beside, "pwd"), rf"no computer of the list takes some-org/thing-{self.mark} and other-org/library")
+        self.assertHere(self.there("--with", beside, "pwd"), "no computer of the list takes other-org/library")
         self.assertHere(self.there("--with", "../missing", "pwd"),
                         r"\.\./missing is in no git worktree whose remote `origin` is owner/name on a host")
+
+    def test_the_neighbours_that_a_manifest_names_go_along(self) -> None:
+        """Also those that they name, in a circle too. Each manifest here is a new file that git does not know yet."""
+        names = ("cargo", "uv", "npm", "gomod", "gowork", "last")
+        cargo, uv, npm, gomod, gowork, last = (self.worktree(name, f"some-org/{name}") for name in names)
+        unnamed = self.worktree("unnamed", "some-org/unnamed")
+        self.write("crates/own/Cargo.toml", "[package]\nname = 'own'\n")
+        self.write("Cargo.toml", f"[workspace.dependencies]\nx = {{ path = '../{cargo.name}/crates/x', version = '1' }}\n"
+                                 f"own = {{ path = 'crates/own' }}\n# y = {{ path = '../{unnamed.name}' }}\n[lib]\npath = '../missing/lib.rs'\n")
+        self.write("template/Cargo.toml", f"[package]\nname = {{{{ name }}}}\n[dependencies]\nx = {{ path = '../../{unnamed.name}' }}\n")
+        self.write("pyproject.toml", f"[tool.other]\npath = '../{unnamed.name}'\n")
+        (cargo / "crates/x").mkdir(parents=True)
+        (cargo / ".env").write_text("not-a-real-secret\n")
+        (cargo / "crates/x/pyproject.toml").write_text(f"[tool.uv.sources]\nx = [{{ path = '../../../{uv.name}', editable = true }}]\n")
+        (uv / "package.json").write_text(json.dumps({"devDependencies": {"x": f"file:../{npm.name}", "y": f"link:../{self.root.name}"}}))
+        (npm / "go.mod").write_text(f"module x\nreplace example.invalid/x v1.0.0 => ../{gomod.name} // ../{unnamed.name}\n")
+        (gomod / "go.work").write_text(f"go 1.24\nuse (\n\t.\n\t../{gowork.name}\n)\n")
+        (gowork / "Cargo.toml").write_text(f"[patch.crates-io]\nx = {{ path = '../{last.name}' }}\n")
+        run = self.there("--only-there", "sh", "-c", "ls ..; ls -A ../cargo-*")
+        self.assertEqual(run.stdout.split(), sorted([*(f"{name}-{self.mark}" for name in names), f"thing-{self.mark}"]) + ["a.txt", "crates"],
+                         run.stderr)
+        self.assertSays(run, rf"runs on .*; sent .* s, also of {', '.join(rf'../{name}-{self.mark}' for name in names)}\n",
+                        rf"never sent, for their names: \.\./{cargo.name}/\.env\n")
+        self.assertNotIn("also of", self.there("true", root=last).stderr)
+
+    def test_what_a_manifest_names(self) -> None:
+        tool, folder = self.tool(), self.worktree("manifests")
+        for name, text, named in (
+                ("Cargo.toml", "[target.'cfg(unix)'.build-dependencies]\na = {path = '../a'}\n[dev-dependencies.b]\npath = '../b'\n"
+                               "[patch.'https://example.invalid/x']\nc = { path = \"../c\" }\n", ["../a", "../b", "../c"]),
+                ("Cargo.toml", "[dependencies]\na = { path = '../a' }\nbroken", []), ("Cargo.toml", "", []),
+                ("pyproject.toml", "[tool.uv.sources]\na = { path = '../a.whl' }\nb = { git = 'https://example.invalid/b' }\n", ["../a.whl"]),
+                ("pyproject.toml", "tool = 'path'\n", []), ("pyproject.toml", "[tool.x]\npath = '../a'\n", []),
+                ("package.json", '{"overrides": {"x": {"y": "file:../a"}}, "dependencies": {"b": "link:/b", "c": "file:///c", "d": "^1"}}',
+                 ["../a", "/b", "/c"]),
+                ("package.json", '["file:../a"', []), ("package.json", '{"files": ["../a"]}', []),
+                ("go.mod", 'module x/y\nreplace (\n\ta/b => ../a // see ../c\n\tc/d v1.2.3 => "../b"\n\te/f => g/h v1.0.0\n)\nreplace i/j => ..\n',
+                 ["../a", "../b", ".."]),
+                ("go.work", "go 1.24\nuse ./own\nuse ../a\nreplace b/c => /b\n", ["./own", "../a", "/b"])):
+            with self.subTest(text):
+                (folder / name).write_text(text)
+                self.assertEqual(tool.named_in(folder / name), named)
+        (folder / "go.mod").write_bytes(b"replace a => ../\xff\n")
+        self.assertEqual([tool.named_in(folder / name) for name in ("go.mod", "Cargo.lock")], [[], []])
+
+    def test_a_neighbour_that_cannot_go_keeps_the_command_here(self) -> None:
+        """Without it the command would fail over there, after minutes perhaps. The line says which one it is, and what names it."""
+        library = self.worktree("library", "other-org/library")
+        (self.tmp / "plain").mkdir()
+        for path, why in ((f"../../{library.name}/x", None), ("../../plain", r"is in no git worktree whose remote `origin` is owner/name on a host"),
+                          (str(self.tmp / "plain"), "is an absolute path"), (str(self.root), "is an absolute path"), ("/missing/x", None)):
+            with self.subTest(path):
+                self.write("deep/Cargo.toml", f"[dependencies]\nx = {{ path = '{path}' }}\n")
+                run = self.there("pwd")
+                if why:
+                    self.assertHere(run, rf"{re.escape(path)}, which deep/Cargo\.toml names, {why}")
+                else:  # there is nothing at this path here either
+                    self.assertSays(run, "runs on ")
+        (library / "x").mkdir()
+        self.write("deep/Cargo.toml", f"[dependencies]\nx = {{ path = '../../{library.name}/x' }}\n")
+        self.assertHere(self.there("pwd"), f"no computer of the list takes other-org/library-{self.mark}")
+
+    def test_a_neighbour_behind_a_link_or_in_this_worktree(self) -> None:
+        """A link beside the worktree is no part of it, so what it leads to lies in its place there. One in the worktree goes along."""
+        library, inner, far = (self.worktree(name, f"some-org/{name}") for name in ("library", "inner", "far"))
+        for root in (library, inner, far):
+            (root / "x.txt").write_text(f"of {root.name}\n")
+        (self.tmp / "aside").mkdir()
+        library.rename(self.tmp / "aside/library")
+        (self.tmp / "link").symlink_to("aside/library")
+        (self.root / "vendor").mkdir()
+        inner.rename(self.root / "vendor/inner")
+        (self.root / "vendor/far").symlink_to(f"../../{far.name}")
+        self.write("package.json", '{"dependencies": {"a": "file:../link", "b": "file:vendor/inner", "c": "file:vendor/far"}}')
+        run = self.there("--only-there", "sh", "-c", "cat ../link/x.txt vendor/inner/x.txt vendor/far/x.txt; readlink vendor/far")
+        self.assertEqual(run.stdout, f"of {library.name}\nof {inner.name}\nof {far.name}\n../../{far.name}\n", run.stderr)
+        self.assertNotIn("not sent", run.stderr)
 
     def test_too_much_to_send_is_refused(self) -> None:
         self.write("forgotten.bin", "x" * 5000)
@@ -1882,11 +1959,14 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
             return b""
 
     def test_nothing_is_said_when_no_other_place_would_do(self) -> None:
-        """Not of its repository, all busy, too small for it, or no list at all: that is no news for a call that runs here."""
+        """Not of its repository or not of its neighbour, all busy, too small for it, or no list at all: that is no news for a call
+        that runs here."""
+        library = self.worktree("library", "other-org/library")
         for name, entry, options in (("repository", {**self.a, "repositories": ["other-org/*"]}, ()),
                                      ("busy", {**self.a, "memory_gb": 1e6}, ()), ("fault", {**self.a, "jobs": 0}, ()),
-                                     ("small", self.a, ("--memory", "4000G")), ("no list", None, ())):
+                                     ("small", self.a, ("--memory", "4000G")), ("neighbour", self.a, ()), ("no list", None, ())):
             with self.subTest(name):
+                self.write("package.json", json.dumps({"dependencies": {"x": f"file:../{library.name}"} if name == "neighbour" else {}}))
                 self.know(entry)
                 if not entry:
                     (self.tmp / "config.json").write_text("{}")

@@ -53,9 +53,11 @@ as it is written, then the exit code. A command that runs on no other computer r
     --on NAME            only this computer               --wait SECONDS   wait that long for a place there (default 0)
     -o PATH              bring this result back; again for another one      --only-there     never run it here: exit 75
     -e NAME              pass this variable; no other one is passed         --big            allow more than 200 MB to send
-    --with PATH          another worktree that it reads, such as ../library                   and 100 MB of results
+    --with PATH          a worktree that it reads and no manifest names                       and 100 MB of results
     --there --status     ask the computers what is free
 Sent is what git does not ignore, never .git and never a file whose name says that it holds a secret; later only what differs.
+Other worktrees that a manifest names by path go along, and those that they name (Cargo.toml, tool.uv.sources in pyproject.toml,
+file: and link: in package.json, go.mod, go.work). When one of them cannot go, the command runs here.
 The copy there belongs to the repository: a worktree finds in it what it built the last time, unless another one had it since.
 Of what that one left only the crates stay that cargo had loaded. A week after it was made the copy goes, and earlier when the
 disk there gets full: first the one that nobody used for the longest time. Nobody has a login there, so cargo gets the
@@ -121,6 +123,7 @@ import tempfile
 import threading
 import time
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -1822,6 +1825,7 @@ SHAPES = {"name": (r"\S.*", "a name"), "host": (r"\S+", "what `hostname` prints 
           "ssh": (r"\w[\w.@-]*", "a host alias, or user@host"), "admin": (r"\w[\w.@-]*", "a host alias, or user@host"),
           "folder": (r"(?!.*\.\.)\w[\w./-]*", "a path below the home folder over there"), "locks": (r"/.+", "a whole path")}
 HOST_KEY = r"[a-z][a-z0-9@.-]+ [A-Za-z0-9+/]+=*"
+MANIFESTS = ("Cargo.toml", "pyproject.toml", "package.json", "go.mod", "go.work")  # they name other packages by path
 LOCKED = r'^source = "git\+([^"?#]+)[^"#]*#([0-9a-f]{40})"'  # in a Cargo.lock: the address and the revision
 
 
@@ -1922,7 +1926,8 @@ def takes(computer: dict, repository: str) -> bool:
 def takers(known: list[dict], repositories: list[str], name: str | None, memory: int | None) -> list[dict]:
     """The other computers that take all of these repositories, and a job of that size."""
     found = [computer for computer in known if name in (None, computer["name"]) and "ssh" in computer]
-    what = " and ".join(repositories)
+    nobody = [repository for repository in repositories if not any(takes(computer, repository) for computer in found)]
+    what = " and ".join(dict.fromkeys(nobody or repositories))
     for repository in repositories:
         found = [computer for computer in found if takes(computer, repository)]
     if not found:
@@ -1952,8 +1957,7 @@ def look_elsewhere(ticket: Path, memory: int | None) -> int:
                 os.dup2(nothing, fd)  # what is wrong with the list says --there
             os.closerange(3, errors)  # the locks of the call
             os.closerange(errors + 1, 1024)
-            root = Path(git(".", "rev-parse", "--show-toplevel").rstrip("\n"))
-            able = takers(computers(), [origin(root)], None, memory)
+            able = takers(computers(), worktrees(["."])[1], None, memory)
             LINES = Path(tempfile.mkdtemp(prefix="there-", dir="/tmp"))
             free = [state["computer"]["name"] for state in ask(able) if not state["why"]]
             if free and ticket.exists():
@@ -2005,6 +2009,70 @@ def places_in(roots: list[Path], repository: str) -> list[str]:
     if any(is_in(place, main) or is_in(main, place) for place in others if not is_in(place, here)):
         main = here
     return [main, *(main + place[len(here):] if is_in(place, here) else place for place in others)]
+
+
+def texts(found: object, key: str = "") -> Iterator[tuple[str, str]]:
+    """Each text in what a TOML or JSON file holds, and the name in front of it."""
+    if isinstance(found, (dict, list)):
+        for name, value in found.items() if isinstance(found, dict) else ((key, value) for value in found):
+            yield from texts(value, name)
+    elif isinstance(found, str):
+        yield key, found
+
+
+def named_in(manifest: Path) -> list[str]:
+    """The packages that it names by path. One that cannot be read names none: it may be a template."""
+    try:
+        text = manifest.read_text(encoding="utf-8")
+        if manifest.name.startswith("go."):  # there only a path starts with a dot or a slash
+            return re.findall(r"""(?<![^\s"`])(?:\.{0,2}/[^\s"`]*|\.\.(?![^\s"`]))""", re.sub("//.*", "", text))
+        if manifest.suffix == ".json":
+            found = texts(json.loads(text)) if '"file:' in text or '"link:' in text else ()
+            return [re.sub("^....:(//)?", "", value) for _, value in found if value.startswith(("file:", "link:"))]
+        import tomllib  # here: over there Python may be too old for it
+        found = tomllib.loads(text) if "path" in text else {}
+        if manifest.name == "pyproject.toml":
+            found = found["tool"]["uv"]["sources"]
+        return [value for key, value in texts(found) if key == "path"]
+    except (OSError, ValueError, LookupError, TypeError):
+        return []
+
+
+def checkout(path: str) -> Path | None:
+    """The git worktree that it is in. Unlike git this leaves a link in the path as it is: the command goes through it."""
+    return next((folder for folder in (Path(path), *Path(path).parents) if (folder / ".git").exists()), None)
+
+
+def worktrees(folders: list[str]) -> tuple[list[Path], list[str]]:
+    """Those of these folders, and each other one that a manifest in them names by path. And the repository of each."""
+    roots, repositories = [], []
+
+    def add(top: Path | None, what: str) -> None:
+        if top in roots:
+            return
+        repository = origin(top) if top and top.name else ""
+        if not repository:
+            raise Nowhere(f"{what} is in no git worktree whose remote `origin` is owner/name on a host")
+        roots.append(top)
+        repositories.append(repository)
+
+    for folder in folders:
+        add(Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n")), "this folder" if folder == "." else folder)
+    for root in roots:  # it grows meanwhile
+        names = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                    *(f":(glob)**/{name}" for name in MANIFESTS)).split("\0")
+        for manifest in (root / name for name in names if name):
+            for path in named_in(manifest):
+                full = os.path.normpath(os.path.join(manifest.parent, path))
+                if not os.path.exists(full):
+                    continue
+                what = f"{path}, which {os.path.relpath(manifest, roots[0])} names,"
+                if os.path.isabs(path):
+                    raise Nowhere(f"{what} is an absolute path")
+                if Path(full).is_relative_to(root):  # a link in there goes along as a link
+                    full = os.path.realpath(full)
+                add(checkout(full), what)
+    return roots, repositories
 
 
 def to_send(roots: list[Path], big: bool, tell: bool) -> list[dict[str, int]]:
@@ -2321,8 +2389,9 @@ def run_on(computer: dict, job: dict, roots: list[Path], files: list[dict[str, i
                 return None
             for index, text in enumerate(("files transferred", "Total bytes sent")):
                 sent[index] += int(re.sub(r"\D", "", re.search(rf"{text}: ([\d,.]+)", copy.stdout.decode())[1]))
+        beside = ", also of " * (len(roots) > 1) + ", ".join(os.path.relpath(root, roots[0]) for root in roots[1:])
         say(f"runs on {name}, place {state['place']} of {state['places']}; sent {sent[0]} of {count} files, "
-            f"{sent[1] / 1e6:.2f} MB in {time.monotonic() - begun:.1f} s")
+            f"{sent[1] / 1e6:.2f} MB in {time.monotonic() - begun:.1f} s{beside}")
         running = True
         line.tell("GO")
         note = line.pass_on()
@@ -2377,16 +2446,7 @@ def bring_back(computer: dict, folder: str, root: Path, sizes: dict[str, int | N
 def there(command: list[str], name: str | None, wait: int, results: list[str], env: dict[str, str], big: bool,
           beside: list[str], memory: int | None) -> int:
     """The exit code. Raises Nowhere when the command ran on no other computer."""
-    known, roots, repositories = computers(), [], []
-    for folder in (".", *beside):
-        top = Path(git(folder, "rev-parse", "--show-toplevel").rstrip("\n"))
-        repository = origin(top) if top.name else ""
-        if not repository:
-            what = "this folder" if folder == "." else folder
-            raise Nowhere(f"{what} is in no git worktree whose remote `origin` is owner/name on a host")
-        if top not in roots:
-            roots.append(top)
-            repositories.append(repository)
+    known, (roots, repositories) = computers(), worktrees([".", *beside])
     able, here = takers(known, repositories, name, memory), os.getcwd()
     results = [os.path.relpath(os.path.join(here, result), roots[0]) for result in results]
     if any(result.split("/")[0] in (".", "..") for result in results):
