@@ -75,7 +75,7 @@ Each answer is a round:
 
 1. Read all of it; restate each point as a change to a screen or state.
 2. Change the design system first when the point is about colour, type or spacing everywhere.
-3. Push the new version to the same PR, with `make verify` green, and write in the PR what changed per point and which
+3. Push the new version to the same PR, wait for its green checks, and write in the PR what changed per point and which
    states moved. The browser check against the last version's screenshots shows every pixel that moved
    ([browser check](browser-check.md#compare-with-the-last-version)).
 4. Point the owner at the new screenshots. Repeat until they accept one version by its commit.

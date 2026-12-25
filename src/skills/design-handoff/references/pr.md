@@ -5,7 +5,8 @@ One design request, one design PR, on the design repository, linked to its card.
 [design PR](../../playbook-design/assets/example/pr.md).
 
 - **Branch and title** as every package: `<id>/<slug>` from `main`, `feat(<id>): <what it designs>`.
-- **Opened** only with `make verify` green on its head. Never a draft that waits for CI to find out.
+- **Opened** when the linter, the unit tests and the browse pass are clean, ready for review and never as a draft. CI runs
+  `make verify` on it; the owner sees the version when that is green.
 - **Each version** is new commits on the branch: never amend or force-push what the owner has seen.
 
 ## What each section says
