@@ -40,8 +40,8 @@ ORCA worktree create --repo <repo> --name review-pr-<n> --branch review/pr-<n> -
    finding you have. Check it first:
    `python3 <github skill>/scripts/pr_loop.py decide --pr <n> --repo <owner>/<repo> --body-file verdict.md`.
 5. Fix: a failing test first when there is code, then the smallest change. Commit under your name
-   (`python3 <github skill>/scripts/agent_identity.py git --author "<you>" -- commit ...`), run the issue's `Done when` on that commit, then
-   `git push origin HEAD:<pr branch>`.
+   (`python3 <github skill>/scripts/agent_identity.py git --author "<you>" -- commit ...`), run the tests of what you fixed on
+   that commit, then `git push origin HEAD:<pr branch>`: CI runs the full check of the new head.
 6. Post the `fix` comment (`Fixed in <sha>:`, one line per finding, `New head:`) and go to 1.
 
 **At most 3 rounds**, so at most 3 fixes and 4 reviews. The count includes any earlier `Changes required` decision on

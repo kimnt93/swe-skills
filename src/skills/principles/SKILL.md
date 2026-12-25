@@ -25,9 +25,8 @@ The others fit here. Other skills refer to them by name.
 - **subtract-before-you-add**: what this change makes dead goes first, in its own green commit: functions, flags,
   Kafka consumers, readers of a column, environment variables with their `.env.example` lines. Dead code you only came
   across is reported, not removed.
-- **sequence-verifiable-units**: one commit per unit, and `make verify` or the unit's check is green at each. Order:
-  deletions, scaffold (types, ports, migrations), behaviour, cleanup. A migration is expand, migrate, contract, each
-  its own pull request.
+- **sequence-verifiable-units**: one commit per unit, and the unit's check is green at each. Order: deletions, scaffold
+  (types, ports, migrations), behaviour, cleanup. A migration is expand, migrate, contract, each its own pull request.
 - **migrate-callers-then-delete-legacy-apis**: inside the repository, move every caller and delete the old API in the
   same pull request or the next one, with no compatibility layer between them. A contract someone else reads (a public
   `/v1` route, a Kafka topic, a column another service queries) goes expand, migrate, contract, with a dated removal.
@@ -64,8 +63,9 @@ The others fit here. Other skills refer to them by name.
 
 ## Proof
 
-- **prove-it-works**: before "done", run `make verify` on the committed head and look at the changed thing itself: the
-  route, the message, the row. Paste the command and the end of its output, and say what you did not check.
+- **prove-it-works**: before "done", see `make verify` green on the committed head ([once, in
+  CI](../build-slot/SKILL.md#steps)) and look at the changed thing itself: the route, the message, the row. Paste the command
+  and the end of its output, or the link of the run, and say what you did not check.
 - **fix-root-causes**: fix where the wrong value is made. A nil check on a value that cannot be missing, a retry of an
   error that always comes back and a swallowed exception are not fixes. The pull request names the cause and its
   evidence in one sentence.
