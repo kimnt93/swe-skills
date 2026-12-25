@@ -1156,7 +1156,7 @@ def there_env(computer: dict, given: dict[str, str]) -> dict[str, str]:
 
 def look(computer: dict, thorough: bool = False) -> dict:
     """What is free here, and in `why` what keeps this computer from taking a job now."""
-    found = {"host": os.uname().nodename, "clock": time.time(), "free": 0, "places": 0, "why": "", "disk_gb": 0.0,
+    found = {"host": os.uname().nodename, "free": 0, "places": 0, "why": "", "disk_gb": 0.0,
              "memory_gb": number(Path("/proc/meminfo"), "MemAvailable:") / 2**20,
              **{kind: pressure(kind) for kind in ("cpu", "memory", "io")}}
     try:
@@ -1484,8 +1484,7 @@ def over_there() -> int:
     if state["why"]:
         print("FULL", state["why"], flush=True)
         return EXIT_TIMEOUT
-    print("READY", json.dumps({"place": place, "places": state["places"], "first": first, "lacks": lacks,
-                               "clock": time.time()}), flush=True)
+    print("READY", json.dumps({"place": place, "places": state["places"], "first": first, "lacks": lacks}), flush=True)
     while (word := caller.word(1)) != "GO":
         if word == "STOP":
             return 143
@@ -1771,7 +1770,7 @@ def last_line(text: bytes) -> str:
 def ask(asked: list[dict], tree: str = "", thorough: bool = False) -> list[dict]:
     """What look() says on each computer, all asked at once, and whether it has a copy of this worktree. In `why` also that
     one did not answer."""
-    begun, until, lines, states = time.time(), time.monotonic() + ASK, [], []
+    until, lines, states = time.monotonic() + ASK, [], []
     try:
         for computer in asked:
             said = tempfile.TemporaryFile()  # not a pipe: the connection that stays open may keep it open, too
@@ -1790,8 +1789,6 @@ def ask(asked: list[dict], tree: str = "", thorough: bool = False) -> list[dict]
             try:
                 out = line.communicate(timeout=max(0.1, until - time.monotonic()))[0]
                 state.update(json.loads(out[out.rfind(b"\n", 0, -1) + 1:]))
-                if not begun - 1 < state["clock"] < time.time() + 1:  # a build there could take a changed file for an old one
-                    state["why"] = f"its clock is {state['clock'] - time.time():+.0f} s off"
                 if state["host"] != computer["host"]:  # it would not know its own entry, and send jobs to itself
                     state["why"] = f"`hostname` prints {state['host']} there, and the list says {computer['host']}"
             except subprocess.TimeoutExpired:
@@ -1867,9 +1864,11 @@ class Line:
 
 
 def rsync(computer: dict, names: list[str] | dict[str, int], *arguments: str) -> subprocess.CompletedProcess:
-    """Without ./ in front rsync takes a name that starts with # for a comment."""
-    return subprocess.run(["rsync", "-lptz", "--from0", "--files-from=-", "-e", " ".join(ssh(computer)), *arguments],
-                          input=b"\0".join(os.fsencode(f"./{name}") for name in names), capture_output=True,
+    """It compares contents and passes on no times. So a file that is the same keeps its time, and another one gets that of its
+    arrival: no build tool takes it for older than what was built before, whatever the clocks say. Without ./ in front it
+    takes a name that starts with # for a comment."""
+    return subprocess.run(["rsync", "-lpz", "--checksum", "--from0", "--files-from=-", "-e", " ".join(ssh(computer)),
+                           *arguments], input=b"\0".join(os.fsencode(f"./{name}") for name in names), capture_output=True,
                           env={**os.environ, "LC_ALL": "C"}, start_new_session=True)
 
 
@@ -1954,13 +1953,10 @@ def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
             say_once(f"{name}: {rest}")
             return None
         state = json.loads(rest)
-        ahead = state["clock"] - time.time()  # of the clock over there, but for the way of one line
         if state["first"]:
             say(f"copies this worktree to {name} for the first time: {len(files)} files, {sum(files.values()) / 1e6:.1f} MB")
         stay, begun = send_locked(computer, [wanted[index] for index in state["lacks"]], folder, big), time.monotonic()
-        # It compares times to the nanosecond: a file that changed twice in one second would else stay as it was first.
-        copy = rsync(computer, files, "--force", "--ignore-missing-args", "--modify-window=-1", "--stats", f"{base}/",
-                     f"{computer['ssh']}:{folder}/")
+        copy = rsync(computer, files, "--force", "--ignore-missing-args", "--stats", f"{base}/", f"{computer['ssh']}:{folder}/")
         if copy.returncode not in (0, 24):  # 24: a file went away meanwhile
             say(f"{name}: the copy failed: {last_line(copy.stderr)}")
             return None
@@ -1988,7 +1984,6 @@ def run_on(computer: dict, job: dict, base: Path, big: bool) -> int | None:
             so = "So" if code == 101 else "If the command needs it,"  # 101 is cargo's own; make and scripts hide it
             say(f"cargo on {name} lacks {what}, and has no login to load it. {so} --there is the cause: run the command here, "
                 "without it")
-        time.sleep(max(0.0, ahead + 0.01))  # else a file changed right now would look older than what was built from it there
         return code
     except Interrupted as stop:
         gone = not running

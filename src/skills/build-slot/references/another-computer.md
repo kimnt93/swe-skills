@@ -113,15 +113,15 @@ for some users, give it to their group (`-m 640 -g <group>`).
 
 **One that takes builds** (Linux):
 
-- Python 3.9 or newer, `rsync` 3.1.3 or newer, and the tools of the builds: for all users, or installed as the build user
+- Python 3.9 or newer, `rsync` 3.1 or newer, and the tools of the builds: for all users, or installed as the build user
   (`sudo -iu build-<name>`), whose home folder starts empty.
-- An address that stays the same, and a clock that is less than a second off: a build tool compares the times of files.
+- An address that stays the same.
 - For an entry written by hand: a user without rights for each team, whose home folder nobody else can read (mode 0700), and a
   `limit`. That command gets the job as arguments, keeps its environment and its folder, and ends with its exit code. The one in
   the example above limits each job. One limit for several users needs a slice of the system, so a small program that `sudo`
   allows for exactly this. A job that is ended for memory gives exit code 137.
 
-**One that sends them** (Linux, macOS): `git`, `ssh`, the plugin, and `rsync` 3.1.3 or newer (the one of macOS is another
+**One that sends them** (Linux, macOS): `git`, `ssh`, the plugin, and `rsync` 3.1 or newer (the one of macOS is another
 program: `brew install rsync`). For an entry written by hand also a key: `ssh -o BatchMode=yes <ssh> true` has to work without a
 question.
 
@@ -152,7 +152,6 @@ It logs in to every computer of the list, tries the limit command, and runs no b
 | `the list says 2 places, but ... has 3` | `places`, or the files in the folder |
 | `place-1.lock: Permission denied` | whether the user may read it (`ls -l`); a new group counts from its next login on |
 | `its limit command fails ...` | run it by hand: `ssh <ssh> '<limit command> true'` |
-| `its clock is ... s off` | the time service of both computers |
 | `` `hostname` prints ... `` | `host` in the entry |
 | `it has no rsync` | install it there |
 | `off in the list`, `this computer`, `takes no builds` | nothing: `on` is `false`, or you are there, or it only sends |
