@@ -9,6 +9,8 @@ Commands:
                                          The team's agent table: harness, model and reasoning effort per row
     swe-cli delegate --brief <file> [--row <row>] [--dry-run]
                                          Start one Orca worker for a brief, on a row of the agent table
+    swe-cli computers [add|check|apply|remove]
+                                         The computers that build for each other (swe-build-slot --there)
     swe-cli playbooks                    List available playbooks and their slash commands
     swe-cli config [show|path|init]      Inspect or initialize configuration at config.json
     swe-cli doctor                       Health check for git, gh, Orca, harness CLIs and the agent table
@@ -145,6 +147,9 @@ def cmd_delegate(argv: List[str]) -> int:
 def cmd_agents(argv: List[str]) -> int:
     return run_skill_script("bot-orchestration", "agent_table.py", argv or ["check"])
 
+def cmd_computers(argv: List[str]) -> int:
+    return run_skill_script("build-slot", "computers.py", argv)
+
 def cmd_playbooks() -> int:
     playbooks = [
         ("playbook-build", "DEFAULT. Issue, architect plan, PRs, reviewer checks them against the plan and fixes, CTO merges"),
@@ -253,6 +258,8 @@ def main() -> int:
         return cmd_delegate(args)
     elif cmd == "agents":
         return cmd_agents(args)
+    elif cmd == "computers":
+        return cmd_computers(args)
     elif cmd in ("playbooks", "playbook", "list"):
         return cmd_playbooks()
     elif cmd == "config":

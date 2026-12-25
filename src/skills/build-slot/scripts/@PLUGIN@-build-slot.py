@@ -1435,6 +1435,7 @@ SSH = ("ssh", "-T", *(f"-o{option}" for option in (
     "BatchMode=yes", "ConnectTimeout=4", "ServerAliveInterval=5", "ServerAliveCountMax=4", "ForwardAgent=no", "ForwardX11=no",
     "ClearAllForwardings=yes", "ControlPersist=60", "LogLevel=ERROR")))
 LINES = Path()  # the folder with the socket of each open connection; main_there() makes it
+KEY = "@PLUGIN@-builds"  # in ~/.ssh: the key of this computer for the others, when `@PLUGIN@-cli computers` made it
 # Seconds: for the answer of a computer, between two signs of life, without one, between two tries for a place.
 ASK, BEAT, SILENCE, AGAIN = 8.0, 5.0, 30.0, 5.0
 MOST, MOST_BACK = 200e6, 100e6  # bytes that go there, and come back, without --big
@@ -1446,11 +1447,13 @@ EXAMPLES = (".env.example", ".env.sample", ".env.template")
 # The fields of a computer in the list; references/another-computer.md says what each one means.
 FIELDS = {"name": (str,), "host": (str,), "ssh": (str,), "folder": (str,), "jobs": (int,), "memory_gb": (int, float),
           "disk_gb": (int, float), "repositories": (list,), "on": (bool,), "locks": (str,), "places": (int,),
-          "limit": (list,), "path": (list,), "env": (dict,), "admin": (str,)}
-OPTIONAL = ("on", "locks", "places", "limit", "path", "env", "admin")
+          "limit": (list,), "path": (list,), "env": (dict,), "admin": (str,), "sends": (bool,), "host_key": (list,),
+          "port": (int,)}
+OPTIONAL = ("on", "locks", "places", "limit", "path", "env", "admin", "sends", "host_key", "port")
 SHAPES = {"name": (r"\S.*", "a name"), "host": (r"\S+", "what `hostname` prints on that computer"),
           "ssh": (r"\w[\w.@-]*", "a host alias, or user@host"), "admin": (r"\w[\w.@-]*", "a host alias, or user@host"),
           "folder": (r"(?!.*\.\.)\w[\w./-]*", "a path below the home folder over there"), "locks": (r"/.+", "a whole path")}
+HOST_KEY = r"[a-z][a-z0-9@.-]+ [A-Za-z0-9+/]+=*"
 
 
 class Nowhere(Exception):
@@ -1473,8 +1476,9 @@ def fault(entry: object, others: list[dict]) -> str:
     """What is wrong with a computer in the list, or nothing. `others` are those before it."""
     if not isinstance(entry, dict):
         return "it is not an object"
-    missing = [name for name in FIELDS if name not in entry and name not in OPTIONAL]
-    if "locks" not in entry and "places" not in entry:
+    only_sends = entry.get("sends") is True and "ssh" not in entry
+    missing = [name for name in (("name", "host") if only_sends else FIELDS) if name not in entry and name not in OPTIONAL]
+    if not only_sends and "locks" not in entry and "places" not in entry:
         missing.append("locks or places")
     if missing:
         return f"it has no {', '.join(missing)}"
@@ -1486,14 +1490,17 @@ def fault(entry: object, others: list[dict]) -> str:
             return f"{name} cannot be {json.dumps(value)}"
         if name in SHAPES and not re.fullmatch(SHAPES[name][0], value):
             return f"{name} must be {SHAPES[name][1]}"
-        if name in ("jobs", "places") and value < 1:
+        if name in ("jobs", "places", "port") and value < 1:
             return f"{name} must be at least 1"
-    if not all("/" in pattern for pattern in entry["repositories"]):
+    if not all("/" in pattern for pattern in entry.get("repositories", [])):
         return "a repository is written as owner/name, and all of an owner as owner/*"
+    if not all(re.fullmatch(HOST_KEY, key) for key in entry.get("host_key", [])):
+        return "a host key is written as in /etc/ssh/ssh_host_ed25519_key.pub over there, without the comment"
     for other in others:
         if other["name"] == entry["name"]:
             return "this name is there twice"
-        if other["host"] == entry["host"] and other.get("locks", "") != entry.get("locks"):
+        both_take = other["host"] == entry["host"] and "ssh" in other and not only_sends
+        if both_take and other.get("locks", "") != entry.get("locks"):
             return f"it is the same computer as {other['name']}, so both need the same `locks`"
     return ""
 
@@ -1541,7 +1548,8 @@ def computers() -> list[dict]:
 
 def takers(known: list[dict], repositories: list[str], name: str | None) -> list[dict]:
     """The other computers that take all of these repositories."""
-    found, what = [computer for computer in known if name in (None, computer["name"])], " and ".join(repositories)
+    found = [computer for computer in known if name in (None, computer["name"]) and "ssh" in computer]
+    what = " and ".join(repositories)
     for repository in repositories:
         found = [computer for computer in found
                  if any(fnmatch.fnmatchcase(repository, pattern.lower()) for pattern in computer["repositories"])]
@@ -1618,14 +1626,25 @@ def there_program() -> str:
 
 def ssh(computer: dict, first: bool = False) -> list[str]:
     """All that goes to a computer takes the connection that the first question opened: on a slow line a login takes seconds.
-    Where there is none, each one logs in by itself."""
-    socket = LINES / hashlib.sha256(computer["name"].encode()).hexdigest()[:8]
-    return [*SSH, f"-oControlPath={socket}", f"-oControlMaster={'auto' if first else 'no'}"]
+    Where there is none, each one logs in by itself. An entry with a host key was made by `@PLUGIN@-cli computers`: then only
+    that key counts, and the one that this command made for this computer logs in. Else the user's own settings of ssh do."""
+    socket, own = LINES / hashlib.sha256(computer["name"].encode()).hexdigest()[:8], Path.home() / ".ssh" / KEY
+    words = [*SSH, f"-oControlPath={socket}", f"-oControlMaster={'auto' if first else 'no'}"]
+    if "port" in computer:
+        words.append(f"-oPort={computer['port']}")
+    if "host_key" in computer:
+        known = socket.with_suffix(".known")
+        if not known.exists():  # else another ssh may just read it
+            known.write_text("".join(f"{KEY} {key}\n" for key in computer["host_key"]), encoding="ascii")
+        words += [f"-oHostKeyAlias={KEY}", f"-oUserKnownHostsFile={known}", "-oStrictHostKeyChecking=yes"]
+        if own.exists():
+            words += ["-oIdentitiesOnly=yes", f"-oIdentityFile={own}"]
+    return words
 
 
 def hang_up() -> None:
     """Else each connection would stay open for a minute."""
-    for socket in LINES.iterdir():
+    for socket in LINES.glob("????????"):
         try:
             subprocess.run(["ssh", f"-oControlPath={socket}", "-Oexit", "x"], stdin=subprocess.DEVNULL, capture_output=True,
                            timeout=5)
@@ -1634,12 +1653,16 @@ def hang_up() -> None:
     shutil.rmtree(LINES, ignore_errors=True)
 
 
-def over_ssh(computer: dict, first: bool = False) -> list[str]:
-    """The command that starts it. Any login shell over there reads it alike: between its quotes is no other one like them,
-    and no backslash. Without exec, some would stay and keep the output open."""
-    packed = base64.b64encode(zlib.compress(there_program().encode(), 9)).decode()
+def starts(program: str) -> str:
+    """The command that runs this Python program. Any login shell reads it alike: between its quotes is no other one like
+    them, and no backslash. Without exec, some would stay and keep the output open."""
+    packed = base64.b64encode(zlib.compress(program.encode(), 9)).decode()
     start = f'import base64, zlib; exec(compile(zlib.decompress(base64.b64decode("{packed}")), "over there", "exec"))'
-    return [*ssh(computer, first), computer["ssh"], f"exec python3 -I -S -c '{start}'"]
+    return f"exec python3 -I -S -c '{start}'"
+
+
+def over_ssh(computer: dict, first: bool = False) -> list[str]:
+    return [*ssh(computer, first), computer["ssh"], starts(there_program())]
 
 
 @functools.lru_cache(maxsize=None)
@@ -1869,9 +1892,12 @@ def there(command: list[str], name: str | None, wait: int, results: list[str], e
 
 def there_status() -> int:
     known = computers()
-    states = {state["computer"]["name"]: state for state in ask([computer for computer in known if computer.get("on", True)
-                                                                 and computer["host"] != HOST], thorough=True)}
+    others = [computer for computer in known if computer.get("on", True) and "ssh" in computer and computer["host"] != HOST]
+    states = {state["computer"]["name"]: state for state in ask(others, thorough=True)}
     for computer in known:
+        if "ssh" not in computer:
+            print(f"{computer['name']}: takes no builds, it only sends them")
+            continue
         state = states.get(computer["name"], {"why": "off in the list"})
         text = f"no: {state['why']}" if state["why"] else f"{state['free']} of {state['places']} places free"
         if computer["host"] == HOST:
