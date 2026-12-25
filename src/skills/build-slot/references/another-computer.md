@@ -89,7 +89,7 @@ of `config.json`. This is what `add` writes for a computer with 16 processors an
 | `places` | with `locks`: how many should be there, a check that may be left out. Without `locks`: how many slots of that user's own queue (`~/.cache/build-slot`) it uses, for a computer with one user |
 | `limit` | the command in front of each job that [limits its memory](#what-a-computer-needs); without it nothing does |
 | `jobs` | the job count that the build tools get: half the processors, unless you change it |
-| `memory_gb`, `disk_gb` | what must be free for one more job: 30% of the memory, unless you change it |
+| `memory_gb`, `disk_gb` | what must be free for one more job: 30% of the memory, unless you change it. A run that asks for more with `--memory` does not go there. |
 | `path`, `env` | folders in front of `PATH`, and variables, for each job. `~` at the start is the home folder there |
 | `on` | `false`: no job goes there |
 

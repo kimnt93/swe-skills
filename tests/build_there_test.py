@@ -267,7 +267,8 @@ class ThereTest(unittest.TestCase):
 
     def command(self, words: tuple[object, ...], other: dict[str, object]) -> list[str]:
         other = {"BEAT": 0.3, "AGAIN": 0.3, **({} if REAL else {"HOST": "caller"}), **other}
-        return [sys.executable, "-c", LAUNCH, str(self.script), json.dumps(other), "--there", *map(str, words)]
+        option = other.pop("option", ("--there",))
+        return [sys.executable, "-c", LAUNCH, str(self.script), json.dumps(other), *option, *map(str, words)]
 
     def there(self, *words: object, root: Path | None = None, env: dict[str, str] | None = None, input: str = "",
               **other: object) -> subprocess.CompletedProcess:
@@ -1302,6 +1303,21 @@ class ThereTest(unittest.TestCase):
         run = self.there("--only-there", "sh", "-c", f"{shlex.join(hog)}; echo went on; sleep {nap}")
         self.assertEqual(run.returncode, 137, run.stderr)
         self.assertEqual(self.alive(nap), 0)
+
+    def test_a_run_that_needs_more_than_a_job_gets_there_goes_elsewhere(self) -> None:
+        small, large = {**self.a, "memory_gb": 0.05}, {**self.b, "memory_gb": 0.2}
+        self.know(small, large)
+        for options, runs in ((["--memory", "40M"], ""), (["--memory", "100M"], large["name"]), (["--memory=100M", "--big"], large["name"])):
+            self.assertSays(self.there("--only-there", *options, "true"), f"runs on {runs}")
+        run = self.there("--there", "--only-there", "true", option=("--memory", "100M"))
+        self.assertSays(run, f"runs on {large['name']}")
+        run = self.there("--memory", "1G", "pwd")
+        self.assertEqual((run.returncode, run.stdout), (0, f"{self.root}\n"), run.stderr)
+        self.assertRegex(run.stderr, rf"^\S+: no job gets 1 GB of memory on {small['name']}, {large['name']}: it runs here\n"
+                                     r"\S+: nothing limits this run to 1 GB: SWE_JOBS_SLICE is empty\n$")
+        run = self.there("--memory", "3", "true")
+        self.assertEqual((run.returncode, run.stdout), (64, ""))
+        self.assertSays(run, "--memory needs a size such as 3G or 500M, and not '3'; ")
 
     def test_the_memory_of_a_job_is_what_it_needs_itself(self) -> None:
         """Not the files that the kernel keeps for it as long as there is room: with them every long build shows its limit."""

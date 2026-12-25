@@ -16,6 +16,7 @@ list](references/another-computer.md) says so); the others wait in arrival order
 @PLUGIN@-build-slot --there <command> [args...]      # more than a minute or 2 GB: on another computer, else here
 @PLUGIN@-build-slot <command> [args...]              # another heavy build: waits for a slot here
 @PLUGIN@-build-slot --no-slot <command> [args...]    # other heavy tests: here at once, under the memory limit
+@PLUGIN@-build-slot --memory 3G ...                      # with each of these: this one run gets no more than that
 ```
 
 The command runs as given, with no shell (for `&&` or a pipe, make one call per command), and its exit code is
@@ -105,6 +106,12 @@ it off), every command runs in it. When the jobs together reach the limit, the k
 nor the others. It exits `137` and says `the command was ended for memory`. Then do not just start it again: look at
 `--status`, wait for the others, or run it with fewer jobs or test workers. Without that slice nothing limits the memory:
 `--status` says so.
+
+**A run that may take too much,** such as a test that loads a whole data set, gets a limit of its own with `--memory 3G`, also
+together with `--no-slot` or `--there`. When it reaches that, it alone ends, with `137` and a line that names its own limit. A
+script may start several such runs, each with its limit. Over there the computer's limit for a job counts, and one that gives a
+job less does not get it. Put no `systemd-run` in front of the call or inside it: use `--memory`, which leaves the run in the
+limit that all share.
 
 What a build writes to a folder in memory (a tmpfs, as `/tmp` is on many systems) counts there, too, and stays after the job
 until somebody deletes it. So build in the worktree, or in a folder on the disk that you delete with the job.
