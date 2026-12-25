@@ -73,6 +73,9 @@ Finding and reading a skill:
 Working with issues and pull requests:
 
 - The playbooks use `swe-work start`, `submit`, `merge` and `delegate`.
+- The full check of a repository (`make verify`, all its tests) runs once, in the CI of its pull request. Before a push an
+  agent runs the tests of what it changed and what CI does not run; its bot and the reviewer read the green run instead of
+  running it again. A repository without CI gets its full check on the agent's machine, once.
 - The agent table takes rows of your own, and a fault in one row stops only that row. Where it has the optional row
   `coding`, every agent that changes files runs on it: a brief on a difficulty is refused with the lines to write.
 - One lint checks a pull request in every script, its issue's owned files included (`pr_lint.py --issue <n>`). Both
@@ -96,6 +99,8 @@ Services, data and frontends:
   SQLAlchemy and Expo templates pass their checks at today's versions.
 - Python error reporting stays below version 3 of `sentry-sdk` and reads a DSN that is mounted as a file. The logging
   library is pinned to a commit, and `pycodestyle` is gone.
+- The Rust templates strip their test programs: a large one shrinks to about a quarter. `rust-code` says how a crate with
+  many test files gets one test program instead of one per file.
 - The Dagster template has a `make validate` that works.
 - Vite, Dagster and Pathway images run also when they were built on a machine with a strict umask.
 - The security scan finds a rate limiter that a change removes.
