@@ -124,10 +124,16 @@ worktree had that before.
   another worktree left. That counts for the crates of the repository, too: Cargo notices neither an old file of a build script
   nor a finished program from before. The cache gives these crates back. It is the same when a checkout beside the worktree
   (`--with`) is another one than the last time.
-- **What nobody clears:** what a command writes outside its copy. So `env` must not move `target` out of it.
-- **What the cache does not notice:** a Rust macro that reads a file and does not tell the compiler so, and in C a new header
-  that is found before the old one of that name. It may then hand out what another worktree built. Build such a project
-  without it: for Cargo, set `RUSTC_WRAPPER` to nothing and add `-e RUSTC_WRAPPER`.
+- **What nobody clears:** what a command writes outside its copy. To a tool that keeps things in the home folder by the path of
+  the project, the next worktree is the same project. For uv and Go the command sees to it: when another worktree comes, every
+  file gets a new time, so that uv builds a local package again, and Go drops the results of its tests (`go clean -testcache`),
+  since it does not know all that a test reads. This stays open: a `target` that `env` or the project moves out of the copy
+  (`CARGO_TARGET_DIR`, `build.build-dir`), and the environment that uv keeps for a script (`uv run x.py`), with packages that
+  the script no longer names.
+- **What a compile cache does not notice:** a Rust macro that reads a file and does not tell the compiler so, in C a new header
+  that is found before the old one of that name, and in Go a C header outside the package. It may then hand out what another
+  worktree built. Build such a project without it: for Cargo, set `RUSTC_WRAPPER` to nothing and add `-e RUSTC_WRAPPER`; for
+  Go, `go build -a`.
 - **They go by themselves** a week after they were made, also when they are used every day, since Cargo never deletes anything
   from `target`; but only while builds come.
 
