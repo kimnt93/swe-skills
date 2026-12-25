@@ -63,6 +63,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 STAND_IN = """#!PYTHON
 import json, os, subprocess, sys, threading, time
+os.set_blocking(1, True)  # rsync gives it a socket that refuses what does not fit, and the real one tries again
 words = sys.argv[1:]
 while words[0].startswith("-"):
     words.pop(0)
@@ -1187,13 +1188,13 @@ class ThereTest(unittest.TestCase):
         self.assertSays(run, "no result: missing.txt is not there")
         self.assertTrue((self.root / "there.txt").exists(), "the other one did not come")
         self.assertEqual(self.there("-o", "missing.txt", "sh", "-c", "exit 3").returncode, 3, "the command's own code is lost")
-        large = ("-o", "large.bin", "sh", "-c", "head -c 3000000 /dev/zero > large.bin")
+        large = ("-o", "large.bin", "sh", "-c", "head -c 3000000 /dev/urandom | tee large.bin | sha256sum")
         run = self.there(*large, MOST_BACK=1e6)
         self.assertEqual(run.returncode, 66, run.stderr)
         self.assertSays(run, "no result: 3 MB, and more than 1 come back only with --big")
         self.assertFalse((self.root / "large.bin").exists())
-        self.assertEqual(self.there("--big", *large, MOST_BACK=1e6).returncode, 0)
-        self.assertEqual((self.root / "large.bin").stat().st_size, 3000000)
+        run = self.there("--big", *large, MOST_BACK=1e6)
+        self.assertEqual((run.returncode, run.stdout.split()[0]), (0, hashlib.sha256((self.root / "large.bin").read_bytes()).hexdigest()), run.stderr)
 
     # --- how it ends --------------------------------------------------------------------------------
 
