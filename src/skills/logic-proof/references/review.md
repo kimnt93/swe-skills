@@ -29,7 +29,7 @@ The manifest runs commands, and they come from the pull request. Your rule for r
    ```bash
    G=<this skill>/scripts/logic_gate.py
    python3 $G changed --base origin/main     # nothing covered: say so, stop
-   python3 $G run --full --base origin/main  # in the folder of logic.json, on the head you judge
+   python3 $G run --full --there --base origin/main  # in the folder of logic.json, on the head you judge; on another computer, else here
    ```
 
    Compare it with the one in the PR body. Put **your** section into the verdict, unchanged; `Run` must name the head.
