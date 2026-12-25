@@ -24,13 +24,13 @@ Rules:
 - One PR is the complete issue: the feature, its unit tests and its functional tests
   ([what a developer delivers](../../developer/SKILL.md#what-you-deliver)). The `Unit tests` and `Functional tests`
   lines of `## Verification` name them with their results, or say why one kind cannot apply.
-- `## Verification` is real: the *Done when* commands, run on the head, with their results. A claim without a command is
-  not evidence. The full output goes in the PR comment that judges the head.
+- `## Verification` is real: the commands you ran on the head, with their results, and the *Done when* commands that CI runs
+  there. A claim without a command is not evidence. The full output goes in the PR comment that judges the head.
 - Problems found in the spec or the card go under `## Scope`; the author does not edit the spec.
 - The author **never merges**, except in `playbook-solo`, which runs only when a request names it: there the one agent
   checks and merges its own PR, and nobody else reviews it. In `playbook-build` and `playbook-ship` someone other than the author reads the diff and
-  runs the commands again: the reviewer, never the CTO/CEO. In `playbook-quick` nobody does: the issue's *Done when* and
-  the required checks are the only check, so the author runs them before opening the PR. The role the playbook names
+  the checks of the head: the reviewer, never the CTO/CEO. In `playbook-quick` nobody does: the issue's *Done when* and
+  the required checks are the only check, so the author runs what CI does not run before opening the PR. The role the playbook names
   merges, by rebase, after checks are green and the branch is not behind `main`. Their comments use the one [PR comment](../../write-comment/references/other-comments.md).
 - Delete the branch after the merge. Remove the worktree without asking when its package is merged ([rule](../../reviewer/references/fix-loop.md#remove-your-worktree)).
 

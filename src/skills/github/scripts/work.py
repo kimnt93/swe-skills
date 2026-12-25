@@ -231,7 +231,8 @@ def submit(args: argparse.Namespace) -> int:
     repo, gates = checkout_repo(args.repo), Gates()
     text = calls.read_text(args.body_file)
     issue = pr_lint.read_issue(args.number, repo)
-    say("REMINDER only you can know: the security scan of this diff and the issue's Done when ran on this head.")
+    say("REMINDER only you can know: on this head you ran the security scan, the tests of what you changed and each 'Done when' "
+        "command that CI does not run.")
 
     def refused() -> int:
         say("NOT submitted: nothing was pushed.")

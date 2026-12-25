@@ -23,6 +23,10 @@ found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-b
 
 ## Steps
 
+0. **The full check of a repository (`make verify`, all its tests) runs once, in its CI, not here.** While you code, run the
+   tests of what you changed. Then open the pull request and wait with `gh pr checks <pr> --watch`: that costs this machine
+   nothing. What CI does not run (`.github/workflows/` shows what it does), and everything in a repository without CI, runs
+   here, once, on the committed head.
 1. Before you run a build, a `make` target or a build script, decide whether it is heavy: read what it runs (its
    prerequisites and the scripts it calls).
 2. Heavy: run it through `@PLUGIN@-build-slot`, compiling inside the slot and running heavy tests with `--no-slot` (table
@@ -31,8 +35,8 @@ found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-b
 3. Long, or it may wait for a slot: run it in the background (below). Waiting counts toward a command's timeout.
 4. While it waits: do not bypass the queue or start a second copy. A cancelled and rerun command goes to the back of
    the queue.
-5. Put the same rule in every brief to an agent you start: "run heavy builds through `@PLUGIN@-build-slot`, heavy
-   tests through `@PLUGIN@-build-slot --no-slot`".
+5. Put the same rules in every brief to an agent you start: "run the tests of what you changed, the full check runs in CI;
+   run heavy builds through `@PLUGIN@-build-slot`, heavy tests through `@PLUGIN@-build-slot --no-slot`".
 
 ## Run in the background, check, cancel
 

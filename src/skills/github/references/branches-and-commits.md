@@ -23,7 +23,7 @@ python3 <github skill>/scripts/agent_identity.py git --author "<agent name>" -- 
 - **Conventional Commit subject:** `<type>(<scope>): <subject>`: imperative, at most 72 characters,
   no period. Scope = the package's ID (`api-03`) or else the area (`orders`, `api`, `web`, `ml`). `!` after the scope marks
   a breaking change.
-- **One logical unit per commit,** green on its own (`make verify` or at least the unit's tests).
+- **One logical unit per commit,** green on its own (the unit's tests).
 - A body only when the why isn't obvious; never restate the subject.
 - No generated files, build output, `.env`, keys.
 
@@ -46,7 +46,8 @@ GIT_EDITOR=true python3 <github skill>/scripts/agent_identity.py git --author "<
 git push --force-with-lease                    # submit does it for you
 ```
 
-A plain `git rebase`, or a plain `--continue`, makes the human the committer. Afterwards run `make verify` again.
+A plain `git rebase`, or a plain `--continue`, makes the human the committer. Afterwards run the tests of what you changed
+again; the push starts the full check in CI.
 
 Never rebase or force-push a branch another agent or person pushed to, unless it was handed over to you (the reviewer's
 [fix loop](../../reviewer/references/fix-loop.md#behind-main)): ask its owner. Which conflicts you may resolve:
