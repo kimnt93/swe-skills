@@ -55,7 +55,10 @@ measured hot path to `rust-code`, a web UI to `ts-code`, which calls this servic
 
 ## Verify
 
-A project made from the template: `make verify` runs the first four lines. In any other, run them from its folder.
+These check a whole project, so they run [once, in CI](../build-slot/SKILL.md#steps). While you code, run the first two lines
+for the packages you changed (`./internal/application/...`). In a project made from the template, `make verify` runs the first
+four lines; in any other, run them from its folder.
+
 In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
 `github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
 

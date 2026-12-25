@@ -19,7 +19,7 @@ While working:
 
 Before you return:
 
-- Run the brief's evidence command (usually `make verify`) on your committed head. A skipped
-  check is a failure to report, not a footnote.
+- Run the brief's evidence command (usually the tests of what you changed: the full check runs in CI) on your
+  committed head. A skipped check is a failure to report, not a footnote.
 - Reply with: what you changed (files), the exact commands you ran and their output tails, what
   you did not do or could not check, and any decision your parent must make.

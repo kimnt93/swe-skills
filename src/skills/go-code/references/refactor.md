@@ -2,11 +2,12 @@
 
 Behaviour does not change. Each step compiles, passes the tests and could be committed alone.
 
-1. **Pin the behaviour.** Run `go test -race ./...`. No test around the code: write a table of what it does today, errors
-   included, before you touch it ([test](test.md)).
+1. **Pin the behaviour.** Run the tests of the packages you will touch (`go test -race ./internal/application/...`). No test
+   around the code: write a table of what it does today, errors included, before you touch it ([test](test.md)).
 2. **One smell, one commit**, never mixed with a bug fix or a library change. An old name stays only until its last
    caller has moved.
-3. **Verify after each step** with the checks of the skill.
+3. **After each step** run the tests of the packages you touched, `go vet ./...` (every package still compiles) and the
+   linter.
 
 | Found | Move it to |
 |---|---|

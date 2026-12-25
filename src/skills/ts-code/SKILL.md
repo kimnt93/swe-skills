@@ -25,8 +25,9 @@ React Native) is the `mobile-code` skill, which builds on this one.
 3. **Types from the API:** generate them from the service's `/docs/openapi.json`
    (`npm run api:types`); never hand-write a response type the OpenAPI file already defines.
 4. **Work inside-out:** API types, client call, data hook or server function, components, page or route.
-5. **Verify:** `npm run typecheck && npm run lint && npm test && npm run build`, then
-   `npm run e2e` (Playwright) for anything a user can see. Report what ran.
+5. **Verify** what you changed: `npm run typecheck && npm run lint`, its tests (`npm test -- <file>`) and, for anything a
+   user can see, its Playwright test (`npm run e2e -- <file>`). All of them and the build run
+   [once, in CI](../build-slot/SKILL.md#steps). Report what ran.
 
 | The request | Read |
 |---|---|

@@ -41,6 +41,8 @@ time".
 
 ## Verify
 
+While you code, for the package or the test file you changed; for the whole project [once, in CI](../build-slot/SKILL.md#steps):
+
 ```bash
 golangci-lint run ./... && go test -race ./...     # Go: SQLite always, PostgreSQL when POSTGRES_* is set
 ruff check . && pytest -q                          # Python: the same

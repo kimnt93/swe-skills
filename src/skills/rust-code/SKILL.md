@@ -57,7 +57,10 @@ justifies it (the **explain-the-number** principle). An ordinary new API is Go (
 
 ## Verify
 
+The first line is for while you code. The others check a whole project, so they run [once, in CI](../build-slot/SKILL.md#steps).
+
 ```bash
+cargo clippy -p svc-core --all-targets -- -D warnings && cargo test -p svc-core --lib item::     # a binary: --bins, tests/live.rs: --test live
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace
 docker compose -f docker-compose.infra.local.yaml up -d && scripts/health.sh --wait postgres,redis,kafka,s3          # deployment-setup templates
 set -a; . ./.env; set +a; cargo test -p svc-infra --features kafka -- --ignored --test-threads=1                    # live adapters

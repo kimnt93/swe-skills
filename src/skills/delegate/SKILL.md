@@ -61,7 +61,7 @@ worker's worktree:
 ```bash
 git status --short
 git diff origin/main...HEAD --stat
-make verify        # or the check the brief named
+<the check the brief named>        # the full check runs in the CI of the pull request
 ```
 
 Report what you verified, then release the worker.

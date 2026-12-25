@@ -22,7 +22,8 @@ same as the web stays there: strict TypeScript, the API client and its envelope
    Native ([stack](references/stack.md)).
 4. **Build inside out:** API types and the client call → a data hook → the screen's states (loading, error, offline,
    ready) → the route. Every control gets a role and a label ([screens](references/screens.md)).
-5. **Verify:** `npm run typecheck && npm run lint && npm test && npm run export`, then prove it on a device:
+5. **Verify** what you changed: `npm run typecheck && npm run lint` and its tests (`npm test -- <file>`); all tests and
+   `npm run export` run [once, in CI](../build-slot/SKILL.md#steps). Then prove it on a device:
    [mobile-build](../mobile-build/SKILL.md) builds and runs it, [mobile-testing](../mobile-testing/SKILL.md) tests it on
    Android and iOS, phone and tablet ([testing](references/testing.md)). Report what ran.
 
