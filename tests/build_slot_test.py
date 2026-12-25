@@ -159,6 +159,12 @@ class BuildSlotTest(WrapperTest):
             killed = self.run_wrapper(py("import os, signal; os.kill(os.getpid(), signal.SIGTERM)"))
             self.assertEqual(killed.returncode, 128 + signal.SIGTERM)
 
+    def test_the_arguments_arrive_as_they_are(self) -> None:
+        """In a slice systemd-run passes them on, and a newer one puts its own values for ${x} and $$ into them."""
+        arguments = ["${HOME}", "a${x}b", "$$", "$HOME", "%h", "a b", "", "'", '"', "\\", "*", "~", "new\nline", "-x", "--"]
+        run = self.run_wrapper([*py("import json, sys; print(json.dumps(sys.argv[1:]))"), *arguments])
+        self.assertEqual((json.loads(run.stdout), run.stderr), (arguments, ""))
+
     def test_cargo_jobs_default_and_never_overridden(self) -> None:
         show = py("import os, sys; sys.stdout.write(os.environ['CARGO_BUILD_JOBS'])")
         self.assertEqual(self.run_wrapper(show).stdout, "6")
@@ -667,6 +673,14 @@ class NoSliceTest(WrapperTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.order(), ["ran"])
         self.assertEqual(result.stderr, f"{COMMAND}: cannot start the command in mine.slice: it runs without a memory limit\n")
+
+    def test_each_systemd_gets_only_the_options_it_knows(self) -> None:
+        for version, options in ((252, ()), (253, ("OOMPolicy=kill",)), (259, ("OOMPolicy=kill", "--expand-environment=no"))):
+            body = f'[ "$1" = --version ] && echo "systemd {version} (x)" && exit 0\necho "$@" >{self.tmp}/options\nexit 1'
+            ready = self.programs("LoadState=loaded\\nMemoryMax=1048576\\nControlGroup=/x\\n", body)
+            self.assertEqual(self.run_wrapper(py("pass"), **ready, SWE_JOBS_SLICE="mine").returncode, 0)
+            given = (self.tmp / "options").read_text()
+            self.assertEqual([x for x in ("OOMPolicy=kill", "--expand-environment=no") if x in given], list(options), version)
 
     def test_the_kernel_ends_the_command_before_other_programs(self) -> None:
         self.assertEqual(json.loads(self.run_wrapper(py(FACTS)).stdout)["oom"], "1000")

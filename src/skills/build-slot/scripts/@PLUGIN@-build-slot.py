@@ -527,10 +527,13 @@ def scope_command(jobs: Slice, program: str, on_memory: str) -> list[str]:
                f"--description={PROG}: {program}"]
     try:
         version = subprocess.run(["systemd-run", "--version"], capture_output=True, text=True, timeout=10).stdout.split()[1]
-        if int(re.match(r"\d+", version).group()) >= 253:  # the first with this setting for a scope
-            command.append(f"--property=OOMPolicy={on_memory}")
+        version = int(re.match(r"\d+", version).group())
     except (OSError, subprocess.SubprocessError, IndexError, AttributeError):
-        pass
+        version = 0
+    if version >= 253:  # the first with this setting for a scope
+        command.append(f"--property=OOMPolicy={on_memory}")
+    if version >= 254:  # the first with this option; a later one puts its own values for ${x} and $$ into the arguments
+        command.append("--expand-environment=no")
     return [*command, "--"]
 
 
