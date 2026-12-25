@@ -1,4 +1,4 @@
-# swe-cli (`<plugin>-cli`)
+# swe-cli
 
 The plugin's command. It updates the plugin, checks the machine and the team's agent table, and starts one Orca worker
 for a brief. `make cli` links it into `~/.local/bin`, `make cli REMOVE=1` takes the link away; without it, run
@@ -20,7 +20,7 @@ swe-cli config [show|path|init]       # show config.json, print its path, or cre
 swe-cli doctor                        # check git, gh, python3, Orca, the harness CLIs and the agent table
 swe-cli changelog show                # print CHANGELOG.md of the project you are in
 swe-cli changelog check <pr>          # does that file name the pull request?
-swe-cli name                          # print the plugin name (default: swe)
+swe-cli name                          # print the plugin name
 ```
 
 `update` stops at the first step that fails (pull, build, install), says which one, prints the way back when the code had

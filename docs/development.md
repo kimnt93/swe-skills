@@ -2,16 +2,10 @@
 
 For whoever changes this repository, an agent as a rule. The rules are in [AGENTS.md](../AGENTS.md): read them first.
 
-## Name and build settings
+## Build settings
 
-The plugin's name comes from the build; the default is **`swe`**.
-
-```bash
-make claude                      # plugin "swe"   ->  /swe, /swe:go-code, ...
-PLUGIN_NAME=acme make claude     # plugin "acme"  ->  /acme, /acme:go-code, ...
-```
-
-After a new name, remove the old plugin: `PLUGIN_NAME=<old name> make claude REMOVE=1` (and each other harness that has it).
+The plugin is always called **`swe`**: `/swe`, `/swe:go-code`, `swe-cli`. No setting changes that. In `src/` the name still
+stands as a placeholder, which the build fills.
 
 Build settings live in `plugin.env`. Put private values (your real domain, owner) in a git-ignored `plugin.local.env`, for example
 `PLUGIN_DOMAIN ?= mycompany.io`. An environment variable always wins.
@@ -31,7 +25,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | one place sets harness, model and effort; an agent that changes files runs on the row `coding` where the table has it | `agent_table.py` (no default), `delegate.py`, the "one agent table" checks in `tests/enforcement_test.sh` |
 | Orca is the only way agents start; no model id in a tracked file | `tests/enforcement_test.sh` |
 | a good submit: branch, title, body, issue, size, scope | `github/scripts/pr_lint.py` |
-| one command per job (`<name>-work start`, `submit`, `merge`, `delegate`): every gate runs, nothing is written after a refusal | `github/scripts/work.py`; `tests/work_command_test.py` |
+| one command per job (`swe-work start`, `submit`, `merge`, `delegate`): every gate runs, nothing is written after a refusal | `github/scripts/work.py`; `tests/work_command_test.py` |
 | installing touches only what it wrote, and says so when it failed | `scripts/install.py`; `tests/install_test.py` |
 | repo: rebase only, protected `main`, labels | `project/scripts/setup_repo.sh` |
 | "done" means proven | `verify-create/assets/verify.mk` + the `verify` CI job in `deployment-setup` |
@@ -46,21 +40,21 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 
 | Target | What it does |
 |---|---|
-| `make build` | render `dist/<name>/` from `src/` |
+| `make build` | render `dist/swe/` from `src/` |
 | `make validate` | build, then validate (names, links, groups, portability, placeholders) |
 | `make <harness>` | build, validate, install into that harness only: `make claude`, `make codex omp hermes ...`; the options are at the top of the `Makefile` |
 | `make install` | the same for every harness detected on this machine |
 | `make harness` (`make list`) | list every supported harness (55), detected ones marked |
 | `make skills` | list the skills |
 | `make <harness> REMOVE=1` | uninstall (only what this tool installed) |
-| `make cli` | link the `<name>-cli` command into `~/.local/bin` |
+| `make cli` | link the `swe-cli` command into `~/.local/bin` |
 | `make test` | build, enforcement, harness, frontend, testing-skill, logic-proof, build-slot, installer and cli tests |
 | `make docs` | write `docs/skills.md` and the `.github` copies of the issue and PR templates |
-| `make package` | `dist/<name>-<version>.zip` |
-| `make publish` | release `dist/<name>/` into a publish repo, commit and tag (`PUSH=1` pushes) |
+| `make package` | `dist/swe-<version>.zip` |
+| `make publish` | release `dist/swe/` into a publish repo, commit and tag (`PUSH=1` pushes) |
 
 `tests/logic_proof_test.sh` runs the `logic-proof` examples end to end when Lean, everystate and TLC are in the cache
-of the installed skill (`~/.cache/<name>-logic`), and says SKIP with the command that puts them there when they are not. Without them it
+of the installed skill (`~/.cache/swe-logic`), and says SKIP with the command that puts them there when they are not. Without them it
 still runs `tests/logic_proof_examples.py`: each example as an ordinary project, under the linters of its language's template;
 `LOGIC_TOOLS_REQUIRED=1` makes missing tools a failure.
 
@@ -95,7 +89,7 @@ a 350 MB archive on a JVM, and analytics libraries that one variable has to swit
 
 | Workflow | When | What |
 |---|---|---|
-| `checks.yml` | every pull request, and `main` | `make validate`, also under another name and domain, and the light suites of `make test`, one job each; about 2 minutes |
+| `checks.yml` | every pull request, and `main` | `make validate`, also with another domain, and the light suites of `make test`, one job each; about 2 minutes |
 | `build-slot.yml` | a change to the build queue, the logic gate or the installer | `tests/build_slot_test.py` on Linux, macOS and Windows |
 | `templates.yml` | every Monday, a pull request that changes a skill's `assets/`, and by hand (`gh workflow run templates.yml`) | `tests/template_check.py`: a job per shipped template, at the newest versions its own ranges allow, with its linters, tests and an audit. When one fails it opens one issue, or adds to the open one; a pull request only prints it |
 
@@ -115,12 +109,12 @@ again. A name that is also an ordinary word goes into the check of removed skill
 ## Layout
 
 ```
-plugin.env           build settings (name, owner, version, domain, description)
-src/skills/          the skills; src/skills/router/ becomes /<name>
+plugin.env           build settings (owner, version, domain, description)
+src/skills/          the skills; src/skills/router/ becomes /swe
 src/agents/          Claude Code subagents (worker, adversary); they name no model
 src/manifests/       plugin manifests with placeholders
 scripts/             build.py, install.py, validate_skills.py, gen_docs.py, publish.sh
-cli/                 the `<name>-cli` command (bin/main) and its tests
+cli/                 the `swe-cli` command (bin/main) and its tests
 docs/                for maintainers and operators; skills.md is generated
 tests/               build, enforcement, harness and frontend tests, fixtures
 config.example.json  the shipped config.json: it only names where the team's agent table is

@@ -49,19 +49,19 @@ Teammates install the plugin without this source repository.
 ### What exists
 
 `scripts/publish.sh` (`make publish`, `PUSH=1` to push): builds, validates, requires a `CHANGELOG.md` entry for the
-version, syncs `dist/<name>/` into a publish repository (`PUBLISH_DIR`, default `~/src/<name>-plugin`), commits
-`release: <name> <version>` and tags `v<version>`. It refuses a dirty publish repository and a changed release under an
+version, syncs `dist/swe/` into a publish repository (`PUBLISH_DIR`, default `~/src/swe-plugin`), commits
+`release: swe <version>` and tags `v<version>`. It refuses a dirty publish repository and a changed release under an
 existing tag.
 
 ### Steps
 
 1. Decide visibility: the domain skills describe conventions of your own, so a private repository is the safe default.
-2. Create the remote (for example `gh repo create <owner>/<name>-plugin --private`) and add it:
-   `git -C ~/src/<name>-plugin remote add origin <url>`.
+2. Create the remote (for example `gh repo create <owner>/swe-plugin --private`) and add it:
+   `git -C ~/src/swe-plugin remote add origin <url>`.
 3. Set `PLUGIN_VERSION` in `plugin.env` and replace the entry in `CHANGELOG.md` with `## <version>` and what is new in it.
    After a release, the next change that a user notices starts the next version.
 4. `make publish PUSH=1`. The tag it makes is in the publish repository, not in this one.
-5. Teammates: `claude plugin marketplace add <owner>/<name>-plugin` and `claude plugin install <name>@<name>-skills`.
+5. Teammates: `claude plugin marketplace add <owner>/swe-plugin` and `claude plugin install swe@swe-skills`.
    Each fills their own agent table (runbook 1).
 
 ### Verify

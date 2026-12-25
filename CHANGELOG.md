@@ -11,6 +11,9 @@ them. `make publish` refuses a version without an entry.
   and the other ways to start an agent are gone.
 - Harness, model and reasoning effort come only from your team's **agent table**. There is no default: fill it with
   `swe-cli agents init` before an agent starts.
+- The plugin is always called `swe`: `PLUGIN_NAME` is no setting any more. Installed under another name, run
+  `python3 dist/<old name>/scripts/install.py uninstall --detected` in the source folder, then `make install` and `make cli`,
+  delete `~/.local/bin/<old name>-cli`, and rename `~/.config/<old name>` to `~/.config/swe`.
 - `formal-verify` is replaced by `logic-proof`.
 - **57 skills instead of 68.** Eleven are part of a neighbour now. Where your own instructions name one, name the other:
 
