@@ -44,10 +44,10 @@ ended, with exit code 137 and one line that says which limit it was. So has each
 Where nothing can limit it, one line says so and the command runs. With --there the limit of that computer for a job counts,
 and one whose memory_gb is less than <size> does not get it. Use no systemd-run instead: it takes the command out of the
 slice. In front of the command, as `systemd-run --user --scope` without a slice, it is given this one; --there refuses it.
-Files in memory count, too, and stay when their job has ended. Those of pytest go by themselves: it deletes the folder of every
-run but the last three, only not one that still has its .lock, as a run that was ended leaves it. So before a command starts in
-the slice this removes the .lock of such a run, when the temporary folder ($TMPDIR, else /tmp) lies in memory, the process of the
-run is gone, and nothing changed in its folder for an hour.
+Files in memory count, too, and stay when their job has ended (--status says how much they are). Those of pytest go by
+themselves: it deletes the folder of every run but the last three, only not one that still has its .lock, as a run that
+was ended leaves it. So before a command starts in the slice this removes the .lock of such a run, when the temporary
+folder ($TMPDIR, else /tmp) lies in memory, the process of the run is gone, and nothing changed in its folder for an hour.
 A daemon that the command leaves behind stays in that scope: it is not ended with the command, and its memory counts
 until it exits (--status names it). The server of sccache, when Cargo is set to use it, gets a scope of its own before
 the command starts, so it holds no slot and does not end with a job. All builds share the one on sccache's own port, so it
@@ -1367,7 +1367,8 @@ def print_memory() -> None:
         print(f"memory limit: none ({no_slice()})")
     else:
         swap = number(jobs.folder / "memory.swap.current")
-        print(f"memory limit: {jobs.name}, {size(in_use(jobs.folder))} of {size(jobs.limit)} used"
+        files = number(jobs.folder / "memory.stat", "shmem")  # as in a /tmp that lies in memory: they stay when their job has ended
+        print(f"memory limit: {jobs.name}, {size(in_use(jobs.folder))} of {size(jobs.limit)} used, {size(files)} of it by files in memory"
               + ("" if jobs.swap is None else f", {size(swap)} of {size(jobs.swap)} swap"))
         for scope in sorted(jobs.folder.glob("*.scope")):  # also a daemon that a job left behind
             try:

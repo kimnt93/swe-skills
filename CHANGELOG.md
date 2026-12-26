@@ -157,6 +157,7 @@ Builds on a shared machine:
   built there counts against the limit of all builds until somebody deletes it. It only says so.
 - Test runs that were ended no longer fill a `/tmp` in memory for three days: before a job starts in the slice, `swe-build-slot` removes
   the `.lock` that such a run of `pytest` left, an hour after its last change, and the next runs of `pytest` delete the folder.
+- `swe-build-slot --status` says how much of the memory in use is files, such as those in a `/tmp` that lies in memory.
 
 Services, data and frontends:
 

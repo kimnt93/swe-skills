@@ -19,10 +19,10 @@ are never more. Builds and heavy tests share one [memory limit](#memory).
 @PLUGIN@-build-slot --memory 3G ...                      # with each of these: this one run gets no more than that
 ```
 
-The command runs as given, with no shell (for `&&` or a pipe, make one call per command), and its exit code is
-returned. `--status` prints the slots, whether there is room for one more build, how long work waited for a processor and the
-jobs for the disk, who is in the queue and the memory in use; `--help` prints the settings and the details. Not found? Run the
-script by its full path,
+The command runs as given, with no shell (for `&&` or a pipe, make one call per command), and its exit code is returned.
+`--status` prints the slots, whether there is room for one more build, how long work waited for a processor and the jobs for
+the disk, who is in the queue, the memory in use and how much of it is files; `--help` prints the settings and the details.
+Not found? Run the script by its full path,
 `python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` (`python` or `py` on Windows, `<skill-dir>` is this file's directory), and
 tell the user `make install` puts the command in `~/.local/bin`.
 

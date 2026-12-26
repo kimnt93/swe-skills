@@ -1032,7 +1032,7 @@ class NoSliceTest(WrapperTest):
         """systemd then names no cgroup for it."""
         status = self.run_wrapper(["--status"], SWE_JOBS_SLICE="mine", **self.programs(
             "LoadState=loaded\\nMemoryMax=8589934592\\nMemorySwapMax=0\\nControlGroup=\\n")).stdout
-        self.assertIn("\nmemory limit: mine.slice, 0 MB of 8 GB used, 0 MB of 0 MB swap\nmemory available on this machine: ", status)
+        self.assertIn("\nmemory limit: mine.slice, 0 MB of 8 GB used, 0 MB of it by files in memory, 0 MB of 0 MB swap\nmemory available on this machine: ", status)
 
     @unittest.skipUnless(sys.platform == "linux", "only Linux says how long work waits")
     def test_before_the_first_job_of_a_slice_the_computer_counts_for_the_disk(self) -> None:
@@ -1388,7 +1388,7 @@ class SliceTest(BuildSlotTest):
             self.assertFalse(self.gone(daemon), "the daemon ended with its job")
             self.assertTrue(self.slot_free(), "a daemon that closes what it inherited holds no slot")
             status = self.run_wrapper(["--status"]).stdout
-            self.assertRegex(status, rf"memory limit: {self.slice}, \d+ MB of 300 MB used, 0 MB of 0 MB swap\n")
+            self.assertRegex(status, rf"memory limit: {self.slice}, \d+ MB of 300 MB used, 0 MB of it by files in memory, 0 MB of 0 MB swap\n")
             self.assertRegex(status, rf"  sleep, pid {daemon}: \d+ MB, 1 processes\n")
             self.assertRegex(status, r"memory available on this machine: \d+(\.\d)? [GM]B\n")
         finally:
@@ -1424,6 +1424,17 @@ class SliceTest(BuildSlotTest):
         self.assertRegex(status, r"\n  python\S*, pid \d+: \d\d? MB, 1 processes\n")
         release.touch()
         self.wait_ok(job)
+
+    def test_the_status_says_how_much_of_it_is_files_in_memory(self) -> None:
+        """What a job wrote there stays when it has ended."""
+        with tempfile.TemporaryDirectory(prefix="build-slot-test-", dir="/dev/shm") as temp:
+            keeper, started, release, _ = self.holder("keeper")
+            wait_until(started.exists, what="a job that keeps the slice")
+            self.assertEqual(self.run_wrapper(["--no-slot", *py(f"open({temp!r} + '/data', 'wb').write(bytes(50 << 20))")]).returncode, 0)
+            self.assertRegex(self.run_wrapper(["--status"]).stdout,
+                             rf"\nmemory limit: {self.slice}, [56]\d MB of 300 MB used, 50 MB of it by files in memory, ")
+            release.touch()
+            self.wait_ok(keeper)
 
     def test_the_gate_of_logic_proof_goes_on_when_a_check_is_ended(self) -> None:
         home = self.tmp / "project"
