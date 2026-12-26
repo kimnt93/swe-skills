@@ -736,6 +736,12 @@ class NoSliceTest(WrapperTest):
         self.assertFalse((self.tmp / "called").exists())
         self.assertIn("memory limit: none (SWE_JOBS_SLICE is empty)\n", self.run_wrapper(["--status"]).stdout)
 
+    def test_a_slice_without_a_job_yet_uses_nothing(self) -> None:
+        """systemd then names no cgroup for it."""
+        status = self.run_wrapper(["--status"], SWE_JOBS_SLICE="mine", **self.programs(
+            "LoadState=loaded\\nMemoryMax=8589934592\\nMemorySwapMax=0\\nControlGroup=\\n")).stdout
+        self.assertIn("\nmemory limit: mine.slice, 0 MB of 8 GB used, 0 MB of 0 MB swap\nmemory available on this machine: ", status)
+
     def test_a_limit_that_nothing_can_set_is_said_and_the_command_runs(self) -> None:
         nothing = f"{COMMAND}: nothing limits this run to 3 GB: "
         for options in ([], ["--no-slot"]):
