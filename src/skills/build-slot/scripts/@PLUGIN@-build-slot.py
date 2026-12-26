@@ -66,6 +66,8 @@ Another computer (--there; Linux, macOS): copies this worktree, as its files are
 runs the command in the same folder there, with that computer's places, memory limit and job count. The output comes back
 as it is written, then the exit code. A command that runs on no other computer runs here, and one line says why. So does one
 that would get a slot here at once while work over there waited for a processor half of the last minute or more, but not with --on.
+The builds there count for that, by the cgroup of the last one, and not what else runs there, unless that goes before them: then,
+or when nothing says so yet, the whole computer counts.
     --on NAME            only this computer               --wait SECONDS   wait that long for a place there (default 0)
     -o PATH              bring this result back; again for another one      --only-there     never run it here: exit 75
     -e NAME              pass this variable; no other one is passed         --big            allow more than 200 MB to send
@@ -1436,12 +1438,29 @@ def there_env(computer: dict, given: dict[str, str]) -> dict[str, str]:
     return bus_env({**command_env(computer["jobs"], {SENT_ENV: "1"}), "PATH": ":".join(paths)})
 
 
+def jobs_waited(computer: dict) -> float | None:
+    """The share of the last minute in which the jobs that were sent here waited for a processor: in the cgroup that the last
+    one noted. None when the whole computer counts: without such a cgroup, and when it or one above it has less than the usual
+    weight, since then the others here go first, and a job gets what they leave."""
+    try:
+        group = CGROUPS / (work_folder(computer) / "group").read_text(encoding="utf-8").lstrip("/")
+    except (OSError, ValueError):
+        return None
+    if group == CGROUPS or any(number(one / "cpu.weight") < 100 for one in (group, *group.parents) if CGROUPS in one.parents):
+        return None
+    return pressure("cpu", group)
+
+
 def look(computer: dict, thorough: bool = False) -> dict:
-    """What is free here, and in `why` what keeps this computer from taking a job now."""
+    """What is free here, and in `why` what keeps this computer from taking a job now. `cpu` is what a job would meet here, and
+    `cpu_all` what all work here does."""
     found = {"host": os.uname().nodename, "free": 0, "places": 0, "why": "", "disk_gb": 0.0,
              "memory_gb": number(Path("/proc/meminfo"), "MemAvailable:") / 2**20,
              **{kind: pressure(kind) or 0.0 for kind in ("cpu", "memory", "io")}}
+    found["cpu_all"] = found["cpu"]
     try:
+        waited = jobs_waited(computer)
+        found["cpu"] = found["cpu"] if waited is None else waited
         found["disk_gb"] = shutil.disk_usage(work_folder(computer)).free / 1e9
         files = places_there(computer)
         for file in files:
@@ -1582,6 +1601,7 @@ class Caller:
 # The copies of a repository are the folders <owner>-<repository>-<n>. One worktree after the other has them, so that the path
 # stays the same, as a compile cache needs it. Beside each lie files with its name: .lock, held while a command has the copy;
 # .json, the note of whose files are in it; .job and .start of its command; .cargo, what comes for cargo; .old, what goes.
+# The file `group` beside them all names the cgroup in which the last command had its own.
 
 def note_of(tree: Path) -> dict:
     """The files of the worktrees in this copy, and their marks; these also of what lay beside the main one before."""
@@ -1864,6 +1884,10 @@ sys.exit(128 - code if code < 0 else code)
                 if place.endswith(".scope") and place != cgroup("self"):  # else others may be in it too
                     scope = CGROUPS / place.lstrip("/")
                     limit = min(filter(None, (number(group / "memory.max") for group in (scope, *scope.parents))), default=0)
+                try:  # for jobs_waited(); empty when this job has no cgroup of its own
+                    (tree.parent / "group").write_text(os.path.dirname(place) if scope else "", encoding="utf-8")
+                except OSError:
+                    pass
             if scope:
                 need = max(need, in_use(scope))
                 peak = max(peak, number(scope / "memory.peak"), number(started, "memory.peak"))
@@ -1978,9 +2002,9 @@ def over_there() -> int:
 
 
 OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env,
-              place_files, pressure, work_folder, places_there, lock_file, there_env, look, put_away, made, used, give_up,
-              delete, make_room, clean, Caller, note_of, is_own, copies, loaded, clear, make_ready, cargo_home,
-              cached, has_revision, lacking, bring_in, job_processes, run_there, over_there)
+              place_files, pressure, work_folder, places_there, lock_file, there_env, jobs_waited, look, put_away, made,
+              used, give_up, delete, make_room, clean, Caller, note_of, is_own, copies, loaded, clear, make_ready,
+              cargo_home, cached, has_revision, lacking, bring_in, job_processes, run_there, over_there)
 
 
 # --- another computer: what runs here -----------------------------------------------------------------
@@ -2690,10 +2714,10 @@ def there_status() -> int:
         unknown = [name for name in computer if name not in FIELDS]
         text += f"; fields it does not know: {', '.join(unknown)}" if unknown else ""
         if "memory_gb" in state:
-            waited = (f"{state[kind]:.0f}% for {what}" for kind, what in (("cpu", "a processor"), ("memory", "memory"),
-                                                                          ("io", "the disk")))
-            text += (f"; {state['memory_gb']:.1f} GB of memory and {state['disk_gb']:.0f} GB of disk free; "
-                     f"in the last minute its work waited {', '.join(waited)}")
+            everything, builds, memory, disk = (f"{state[kind]:.0f}%" for kind in ("cpu_all", "cpu", "memory", "io"))
+            counts = f" (the builds there {builds}, and that counts)" if builds != everything else ""
+            text += (f"; {state['memory_gb']:.1f} GB of memory and {state['disk_gb']:.0f} GB of disk free; in the last minute "
+                     f"its work waited {everything} for a processor{counts}, {memory} for memory, {disk} for the disk")
         print(f"{computer['name']}: {text}; takes {', '.join(computer['repositories'])}")
     return 0
 

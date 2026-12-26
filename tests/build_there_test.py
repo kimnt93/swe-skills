@@ -89,8 +89,9 @@ env = {"HOME": host["home"], "PATH": host.get("path", "") + "/usr/local/bin:/usr
        "SSH_CONNECTION": "x"}
 machine = ("import os, pathlib, types; read = pathlib.Path.read_text; "  # how busy the real one is changes no test
            "pathlib.Path.read_text = lambda path, *a, **k: "
-           f"\\"avg60=\\" + str({json.dumps(host.get('pressure', {}))}.get(path.name, 0)) "
-           "if str(path).startswith(\\"/proc/pressure/\\") else read(path, *a, **k); ")
+           f"\\"avg60=\\" + str({json.dumps(host.get('pressure', {}))}.get(path.name.partition(\\".\\")[0], 0)) "
+           "if str(path).startswith(\\"/proc/pressure/\\") or str(path).startswith(\\"/sys/fs/cgroup/\\") "
+           "and path.name == \\"cpu.pressure\\" else read(path, *a, **k); ")
 if "machine" in host:
     machine += f"exec(open(\\"{host['machine']}\\").read()); "
 if "uname" in host:
@@ -1926,6 +1927,104 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         self.know(self.a, self.b)
         self.assertHere(self.there("pwd"), "work waited for a processor 71% of the last minute on a and 62% of the last minute on b, "
                                            "and a slot is free here")
+
+    def group(self, path: str, waited: float, *weights: int) -> dict[str, str]:
+        """Computer a has this cgroup, whose jobs waited so long; the weights are its own and those above it. Returns what makes
+        the command look for it there."""
+        if REAL:
+            self.skipTest("the stand-in says how busy a computer is")
+        root = self.tmp / "cgroups"
+        shutil.rmtree(root, ignore_errors=True)
+        folder = root / path.lstrip("/")
+        folder.mkdir(parents=True)
+        (folder / "cpu.pressure").write_text(f"some avg10=99.00 avg60={waited} avg300=99.00 total=1\nfull avg10=0.00 avg60=98.00\n")
+        (root / "cpu.pressure").write_text("some avg10=0.00 avg60=1.00 avg300=0.00 total=1\n")  # of the whole computer
+        for one, weight in zip((folder, *folder.parents), weights):
+            (one / "cpu.weight").write_text(f"{weight}\n")
+        return {"CGROUPS": str(root)}
+
+    def note(self, text: str | bytes | None) -> None:
+        """What the last job there wrote down."""
+        path = self.tmp / "a/builds/work/group"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.unlink(missing_ok=True)
+        if text is not None:
+            path.write_bytes(text if isinstance(text, bytes) else text.encode())
+
+    def test_what_the_builds_there_waited_decides_and_not_the_other_work(self) -> None:
+        self.hosts["host-a"]["pressure"] = {"cpu": 63}
+        self.know(self.a)
+        quiet = self.group("/all.slice/builds.slice", 3, 100, 100)
+        self.note("/all.slice/builds.slice")
+        self.assertSays(self.there("--only-there", "true", **quiet), "runs on a, ")
+        busy = self.group("/all.slice/builds.slice", 50, 100, 100)
+        self.hosts["host-a"]["pressure"] = {"cpu": 10}
+        self.know(self.a)
+        self.note("/all.slice/builds.slice")
+        self.assertHere(self.there("pwd", **busy), "work waited for a processor 50% of the last minute on a, and a slot is free here")
+        self.assertSays(self.there("--on", "a", "true", **busy), "runs on a, ")
+        self.hosts["host-a"]["pressure"] = {"cpu": 63}
+        self.know(self.a)
+        light = self.group("/all.slice/builds.slice", 3, 99, 100)
+        self.note("/all.slice/builds.slice")
+        self.assertHere(self.there("pwd", **light), "work waited for a processor 63% of the last minute on a, and a slot is free here")
+
+    def test_the_status_says_which_share_counts(self) -> None:
+        self.hosts["host-a"]["pressure"] = {"cpu": 63}
+        self.know(self.a)
+        path, own = "/all.slice/builds.slice", r"63% for a processor \(the builds there {}%, and that counts\), 0% for memory"
+        whole = "63% for a processor, 0% for memory"
+        for name, note, waited, weights, says in (
+            ("quiet", path, 0, (100, 100), own.format(0)),
+            ("busy", path, 71, (100, 100), own.format(71)),
+            ("more than the usual weight", path, 5, (300, 10000), own.format(5)),
+            ("the same", path, 63.2, (100, 100), whole),
+            ("a small weight", path, 0, (99, 100), whole),
+            ("a small one above it", path, 0, (100, 50), whole),
+            ("idle: only when nobody else wants it", path, 0, (0, 100), whole),
+            ("no weights", path, 0, (), whole),
+            ("no note", None, 0, (100, 100), whole),
+            ("a job without a cgroup of its own", "", 0, (100, 100), whole),
+            ("gone", "/all.slice/other.slice", 0, (100, 100), whole),
+            ("the folder of all", "/", 0, (100, 100, 100), whole),
+            ("no text", b"\xff\xfe\x00", 0, (100, 100), whole),
+            ("a zero", path + "\0", 0, (100, 100), whole),
+            ("too long", "x" * 5000, 0, (100, 100), whole),
+            ("another file", "/../../../etc", 0, (100, 100), whole),
+        ):
+            with self.subTest(name):
+                where = self.group(path, waited, *weights)
+                self.note(note)
+                run = self.there("--status", **where)
+                self.assertEqual(run.stderr, "")
+                self.assertRegex(run.stdout, f"; in the last minute its work waited {says}, ")
+        where = self.group(path, 0, 100, 100)
+        self.note(path)
+        (self.tmp / "cgroups" / path.lstrip("/") / "cpu.pressure").unlink()  # a kernel that does not count it
+        self.assertIn(f"waited {whole}, ", self.there("--status", **where).stdout)
+
+    def test_a_job_notes_the_group_that_the_next_call_looks_at(self) -> None:
+        if not HAS_SYSTEMD:
+            self.skipTest("no systemd for this user")
+        note = self.tmp / "a/builds/work/group"
+        self.hosts["host-a"]["pressure"] = {"cpu": 63}
+        self.know(self.a)
+        self.assertHere(self.there("pwd"), "work waited for a processor 63% .*")
+        self.assertFalse(note.exists())
+        run = self.there("--on", "a", "cat", "/proc/self/cgroup")
+        path = re.search(r"0::(/.+)/[^/]+\.scope$", run.stdout.strip())[1]
+        self.assertEqual(note.read_text(), path)
+        quiet = self.group(path, 0, *[100] * path.count("/"))
+        self.assertSays(self.there("--only-there", "true", **quiet), "runs on a, ")
+        self.know({**self.a, "limit": []})  # the next job has none of its own, so the last one says nothing about it
+        self.assertSays(self.there("--on", "a", "true"), "runs on a, ")
+        self.assertEqual(note.read_text(), "")
+
+    def test_a_note_that_cannot_be_written_stops_no_job(self) -> None:
+        if REAL:
+            self.skipTest("it is about a file there")
+        (self.tmp / "a/builds/work/group").mkdir(parents=True)
+        self.assertSays(self.there("--on", "a", "true"), "runs on a, ", "ended over there after .*, exit code 0")
 
     def test_a_limit_command_that_fails_runs_nothing(self) -> None:
         for limit, why, status in ((["false"], "failed with exit code 1, so the command did not run", "fails with exit code 1"),
