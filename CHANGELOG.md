@@ -90,6 +90,7 @@ Finding and reading a skill:
 - A command in a skill says which folder `<name skill>` is.
 - An update also renews the copy of the plugin that Claude Code made when it was installed and never reads again: agents look there
   for the skills and found old ones. One line says so. `swe-cli update` also works where only projects have the plugin.
+- `developer` and the templates for a brief say where the skills lie, and that nobody searches the whole disk for a file.
 - The folder of every skill in the repository has a short `README.md` for people: what you get, when to use it and how to ask
   for it. It is not installed, so it costs an agent nothing.
 
