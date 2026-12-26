@@ -602,7 +602,7 @@ def find_slice() -> Slice | None:
         return None
     swap = has.get("MemorySwapMax", "")
     return Slice(name, int(has["MemoryMax"]), int(swap) if swap.isdigit() else None,
-                 CGROUPS / has.get("ControlGroup", "").lstrip("/"))
+                 CGROUPS / (has.get("ControlGroup", "").lstrip("/") or "no-job-yet"))  # else the folder of the whole computer
 
 
 def cgroup(pid: int | str) -> str:
