@@ -9,8 +9,8 @@
     @PLUGIN@-build-slot --help                           print this help
 
 Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user, with two slots. When both are busy,
-the first in the queue takes one more after 10 seconds if this computer has room (Linux), up to two more: in the last minute work
-waited less than 25% of the time for a processor and less than 40% for the disk, 6 GB of memory are available, a third of the
+the first in the queue that may takes one more after 10 seconds if this computer has room (Linux), up to two more: in the last
+minute work waited less than 25% of the time for a processor and less than 40% for the disk, 6 GB of memory are available, a third of the
 memory limit below is free, and the last such start is 30 seconds ago. --status says whether there is room, and why not. Where
 the team's list of computers (--there, below) names a folder with the places of this one, these places are the slots, and there
 is never one more: for all its users, and for the builds that other computers send. Who has waited for 10 seconds is told once
@@ -24,8 +24,8 @@ Environment (exported by the caller):
     SWE_BUILD_SLOT_MAX      builds that run at once: exactly so many (default: 2, and up to 2 more while there is room);
                             every caller of one queue should use the same value: the oldest waiter takes the next slot
                             within its own MAX, so mixed values run up to the largest MAX at once and a waiter with a
-                            smaller one holds back those behind it. So does one with 2, as the first in the queue:
-                            while it waits nobody behind it gets one more slot.
+                            smaller one holds back those behind it. Not from the slots there are while there is room:
+                            who sets this gets none of them, and they go to the oldest waiter that does not.
                             Of the places in the team's list it can only leave some out (default: all)
     SWE_BUILD_SLOT_JOBS     job count given to the build tools below (default 6)
     SWE_BUILD_SLOT_TIMEOUT  seconds to wait for a slot, then exit 75 without running (default: no limit)
@@ -96,7 +96,8 @@ Layout of the queue directory (stable; other copies of this script rely on it):
     queue.lock         locked briefly while joining, checking or leaving the queue
     counter            the last ticket number given out
     tickets/<12-digit number>-<pid>.ticket
-                       one per waiter, locked by it for as long as it waits; an unlocked ticket is dead
+                       one per waiter, locked by it for as long as it waits; an unlocked ticket is dead. Something is
+                       in it when its waiter may take a slot that there is while there is room; an older copy leaves it empty
     slot-<n>.lock      one per slot (n from 0; without SWE_BUILD_SLOT_MAX 2 and 3 are those while there is room,
                        and the time of the file is the last such start), locked while a build holds the slot; with the places of the team's list the files place-<n>.lock in their folder instead
     slot-<n>.owner     token, wrapper pid and program name (never the arguments) of the holder, then the build's
@@ -105,7 +106,7 @@ On Linux and macOS the directory and its files are readable by the user only (07
 
 Liveness uses OS file locks (fcntl.flock on Linux and macOS, msvcrt.locking on Windows), never PIDs,
 so a reused PID cannot keep a dead ticket or slot alive. Only the oldest live waiter may take a free
-slot. On Linux and macOS the command inherits the slot's lock, so a wrapper killed by SIGKILL leaves
+slot, and one more only the oldest live waiter whose ticket is not empty. On Linux and macOS the command inherits the slot's lock, so a wrapper killed by SIGKILL leaves
 the slot held until the build ends. On Windows the wrapper and the build run in a Job Object that is killed
 when the wrapper's handle closes, so the build cannot outlive its slot. Standard library only.
 """
@@ -353,8 +354,16 @@ def drop_if_dead(path: Path) -> bool:
     return True
 
 
+def may_take_more(ticket: Path) -> bool:
+    """By its size: on Windows nobody else can read a locked file."""
+    try:
+        return ticket.stat().st_size > 0
+    except OSError:  # it has just left
+        return False
+
+
 class Ticket:
-    def __init__(self, base: Path, queue: QueueLock) -> None:
+    def __init__(self, base: Path, queue: QueueLock, more: bool) -> None:
         self.base = base
         self.queue = queue
         with queue:
@@ -362,16 +371,20 @@ class Ticket:
             self.path = base / "tickets" / f"{self.number:012d}-{os.getpid()}.ticket"
             self.fd = open_lock(self.path)
             lock(self.fd)
+            if more:
+                os.write(self.fd, b"more\n")
 
-    def ahead(self) -> int:
-        """Called under the queue lock: live waiters before this one; dead tickets are removed."""
-        count = 0
+    def ahead(self) -> tuple[int, int]:
+        """Called under the queue lock: live waiters before this one, and how many of them may take one more slot; dead tickets
+        are removed."""
+        count = rivals = 0
         for path in tickets(self.base):
             if ticket_number(path) >= self.number:
                 break
             if not drop_if_dead(path):
                 count += 1
-        return count
+                rivals += may_take_more(path)
+        return count, rivals
 
     def leave(self) -> None:
         if self.fd < 0:
@@ -432,12 +445,12 @@ def free_here() -> str:
     """What a new call would find here now; nothing when it had to wait for another one."""
     base = queue_dir()
     files = slot_files(base)
-    if any(map(is_locked, tickets(base))):
-        return ""
+    waiting = list(filter(is_locked, tickets(base)))
     if not all(map(is_locked, files)):
-        return "a slot is free here"
+        return "" if waiting else "a slot is free here"
     more = more_slots(base, files)
-    return "there is room for one more build here" if not all(map(is_locked, more)) and not no_room(more) else ""
+    return "there is room for one more build here" if not any(map(may_take_more, waiting)) \
+        and not all(map(is_locked, more)) and not no_room(more) else ""
 
 
 def place_files(folder: str) -> list[Path]:
@@ -464,23 +477,25 @@ def take_free_slot(base: Path, files: list[Path]) -> tuple[int, int] | None:
 
 def wait_for_slot(base: Path, files: list[Path], timeout: int, memory: int | None, patience: float) -> tuple[int, int]:
     queue = QueueLock(base)
-    ticket = Ticket(base, queue)
+    more = more_slots(base, files)
+    ticket = Ticket(base, queue, bool(more))
     started = time.monotonic()
     reported_at = 0.0
     reported = None
     asks = 0
-    more, ahead, looked = more_slots(base, files), None, 0.0
+    rivals, looked = None, 0.0
     try:
         while True:
             room = False  # looked for without the lock of the queue, since systemd may take its time to answer
             now = time.monotonic()
-            if ahead == 0 and now - started >= MORE_AFTER and now - looked >= ROOM_AGAIN and not all(map(is_locked, more)):
+            if rivals == 0 and now - started >= MORE_AFTER and now - looked >= ROOM_AGAIN and not all(map(is_locked, more)):
                 room, looked = not no_room(more), now
             with queue:
-                ahead = ticket.ahead()
-                taken = take_free_slot(base, [*files, *more] if room else files) if ahead == 0 else None
-                if taken and taken[0] >= len(files):
-                    os.utime(more[taken[0] - len(files)])  # the next in the queue sees when this one started
+                ahead, rivals = ticket.ahead()
+                taken = take_free_slot(base, files) if ahead == 0 else None
+                if not taken and room and rivals == 0 and (extra := take_free_slot(base, more)):
+                    os.utime(more[extra[0]])  # the next one sees when this one started
+                    taken = len(files) + extra[0], extra[1]
                 if taken:
                     ticket.leave()
             if taken:

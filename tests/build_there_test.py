@@ -1886,14 +1886,23 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         self.assertSays(self.there("--only-there", "true", env={"SWE_BUILD_SLOT_MAX": "2"}), "runs on a, ")
         self.assertHere(self.there("pwd", MORE_AFTER=0.1), f"{full}there is room for one more build here",
                         r"\S+: waiting for .*\n\S+: got slot 2 .*\n")
+        self.env["SWE_BUILD_SLOT_MAX"] = "2"  # who waits with this does not wait for one more
+        two = self.start("true", option=())
+        wait_until(lambda: "waiting for a build slot" in two.log.read_text(), what="one that takes no more than two")
+        del self.env["SWE_BUILD_SLOT_MAX"]
+        self.assertHere(self.there("pwd", MORE_AFTER=0.1), f"{full}there is room for one more build here",
+                        r"\S+: waiting for .*\n\S+: got slot 2 .*\n")
         waiting = self.start("true", option=(), waited=25)
         wait_until(lambda: "waiting for a build slot" in waiting.log.read_text(), what="somebody who waits here")
         self.assertSays(self.there("--only-there", "true"), "runs on a, ")
         self.assertIsNone(waiting.poll())
+        two.send_signal(signal.SIGSTOP)
         for build in self.procs[:2]:
             build.terminate()
             build.wait(WAIT)
-        self.assertEqual(waiting.wait(WAIT), 0)
+        self.assertSays(self.there("--only-there", "true"), "runs on a, ")  # the free slots are for those who wait
+        two.send_signal(signal.SIGCONT)
+        self.assertEqual((two.wait(WAIT), waiting.wait(WAIT)), (0, 0))
 
     def held(self, slot: int) -> bool:
         """A build of this queue here runs in this slot."""
