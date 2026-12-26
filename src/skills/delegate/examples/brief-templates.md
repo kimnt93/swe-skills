@@ -3,7 +3,11 @@
 Use these templates when formulating self-contained briefs for delegated CLI agents.
 
 A delegate that commits or writes on an issue or PR also needs `Your author name: <agent name>` in its brief: it commits
-under that name and signs with `Created: <agent name>` (the `github` skill).
+under that name and signs with `Created: <agent name>` (the `github` skill). One that names skills says how to open them:
+
+```text
+Skills: <the skills to work with>; open each by its name in your harness, or read `SKILL.md` in the folder of that name beside any skill you have; never search below `/` or the home folder
+```
 
 ---
 

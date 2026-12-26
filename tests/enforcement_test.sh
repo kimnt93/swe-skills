@@ -1190,14 +1190,17 @@ BUILDS = [f"every build or test run of more than a minute with {SLOT} --there <c
           f"heavy tests with {SLOT} --no-slot <command>`",
           "run that may take a lot of memory gets a limit of its own: `--memory 3G` before the command in any of these calls, no `systemd-run`",
           "the project has a `logic.json`: `logic_gate.py run --full --there` takes the full logic check there by itself, and needs no git history there"]
+SKILLS = ["; open each by its name in your harness, or read `SKILL.md` in the folder of that name beside any skill you have; "
+          "never search below `/` or the home folder"]
 says = {"bot-orchestration/references/routing.md": ["| changes files (every brief that does not say `Deliver: report only`), in a table that has the row `coding` | `coding`, whatever the rating |",
                                                     "**A row of the team's own**", "**Always rated `hard`, whatever the label says:**"],
         "bot-orchestration/assets/agent-table.template.md": ["The tools read only the rows", "the row `coding`"],
-        "bot-orchestration/assets/agent-brief.template.md": ["Row: <a row of the team's agent table", *BUILDS],
-        "bot-orchestration/assets/example/agent-brief.md": BUILDS, "build-slot/SKILL.md": BUILDS,
+        "bot-orchestration/assets/agent-brief.template.md": ["Row: <a row of the team's agent table", *BUILDS, *SKILLS],
+        "bot-orchestration/assets/example/agent-brief.md": [*BUILDS, *SKILLS], "developer/SKILL.md": ["never below `/` or the home folder"],
+        "build-slot/SKILL.md": BUILDS,
         "bot-orchestration/SKILL.md": ["`coding` and rows of its own"], "router/SKILL.md": ["`coding` for an agent that changes files"],
         "principles/references/money-path.md": ["**Always rated `hard`, whatever the label says.** The review runs on row `hard`", "The work runs on `coding` when the table has"],
-        "delegate/SKILL.md": ["`Row: coding` when the table has it"], "delegate/examples/brief-templates.md": ["write `Row: coding`", *BUILDS]}
+        "delegate/SKILL.md": ["`Row: coding` when the table has it"], "delegate/examples/brief-templates.md": ["write `Row: coding`", *BUILDS, *SKILLS]}
 for page, needles in says.items():
     text = " ".join((skills / page).read_text(encoding="utf-8").split())
     bad += [f"{page}: does not say {x!r}" for x in needles if x not in text]
