@@ -100,7 +100,8 @@ since another tool may use it: `--there --status` names it.
 
 A place is a file, and a build locks it while it runs. All users of the computer share these files: the jobs that other
 computers send, for whatever user, and the computer's own builds through `@PLUGIN@-build-slot`, when its `config.json` names
-the list too. Two places are two builds, whoever they belong to. `add` makes two of them. Root gives a computer one more with
+the list too. Two places are two builds, whoever they belong to, and there is no third one while there is room, as in the queue
+of a single user. `add` makes two of them. Root gives a computer one more with
 
 ```bash
 install -m 644 /dev/null /var/lib/build-places/place-3.lock

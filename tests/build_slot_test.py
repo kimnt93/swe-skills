@@ -50,6 +50,31 @@ INSTALLER = DIST / "scripts" / "install.py"
 WAIT = 30.0
 
 
+# The command on a computer whose kernel says what a file says: the shares of the last minute, and the memory that is available.
+# After the file comes how long the first in the queue waits for one more slot; nothing: as long as it does.
+KERNEL = """
+import importlib.util, json, pathlib, sys
+spec = importlib.util.spec_from_file_location("tool", sys.argv[1])
+tool = sys.modules["tool"] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+read = pathlib.Path.read_text
+def said(path, *how, **more):
+    if path.parent.name == "pressure" or path.name == "meminfo":
+        facts = json.loads(read(pathlib.Path(sys.argv[2])))
+        if path.name == "meminfo":
+            return f"MemAvailable: {int(facts['gb'] * 2**20)} kB"
+        if facts[path.name] is None:
+            raise FileNotFoundError(path)
+        return f"some avg10=99.00 avg60={facts[path.name]} avg300=99.00 total=1\\nfull avg10=99.00 avg60=99.00 avg300=99.00 total=1"
+    return read(path, *how, **more)
+pathlib.Path.read_text = said
+if sys.argv[3]:
+    tool.MORE_AFTER, tool.ROOM_AGAIN = float(sys.argv[3]), 0.1
+sys.exit(tool.main(sys.argv[4:]))
+"""
+OLDER = "5ab30548fb0e976419697b9a997d5e7b86760cb1"  # the last commit whose command knows two slots and no more
+
+
 def wait_until(predicate, timeout: float = WAIT, what: str = "condition") -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -285,6 +310,153 @@ class BuildSlotTest(WrapperTest):
         self.assertEqual(len(counts), 8)
         self.assertLessEqual(max(counts), 2, counts)
         self.assertEqual(self.tickets(), [])
+
+    # --- one more while this computer has room --------------------------------------------------------------------
+
+    ROOM = {"cpu": 24.9, "io": 39.9, "gb": 6}
+
+    def kernel(self, after: str = "0.3", **facts: float | None) -> list[str]:
+        """The start of a call on a computer that has room, but for these facts; the calls that run already see them, too."""
+        path = self.tmp / "kernel.json"
+        path.with_suffix(".new").write_text(json.dumps({**self.ROOM, **facts}))
+        wait_until(lambda: self.replaced(path), what="the facts")
+        return [sys.executable, "-c", KERNEL, str(SCRIPT), str(path), after]
+
+    @staticmethod
+    def replaced(path: Path) -> bool:
+        try:
+            os.replace(path.with_suffix(".new"), path)
+        except PermissionError:  # Windows: a call reads it just now
+            return False
+        return True
+
+    def status(self, wrapper: list[str], **env: str) -> str:
+        run = subprocess.run([*wrapper, "--status"], env={**self.env, **env}, cwd=DISK, capture_output=True, text=True, timeout=WAIT)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout
+
+    def both_busy(self) -> list[tuple]:
+        self.env.pop("SWE_BUILD_SLOT_MAX", None)
+        holders = [self.holder(name) for name in ("a", "b")]
+        wait_until(lambda: all(holder[1].exists() for holder in holders), what="two builds in two slots")
+        return holders
+
+    def test_one_more_build_runs_only_while_there_is_room(self) -> None:
+        holders = self.both_busy()
+        call = self.kernel(cpu=25)
+        waiting, started, release, _ = self.holder("c", wrapper=call)
+        for facts, why in (({"cpu": 25}, "work waited for a processor 25% of the last minute, and less than 25% is room"),
+                           ({"io": 40}, "work waited for the disk 40% of the last minute, and less than 40% is room"),
+                           ({"gb": 5.5}, "5.5 GB of memory available, 6 GB needed"),
+                           ({"cpu": None}, "this system does not say how long its work waits"),
+                           ({"io": None}, "this system does not say how long its work waits")):
+            with self.subTest(**facts):
+                self.kernel(**facts)
+                time.sleep(1.0)
+                self.assertFalse(started.exists(), waiting.log.read_text())
+                self.assertIn(f"\nslot 2: closed, no room for one more build now: {why}\n1 waiting\n", self.status(call))
+        self.assertIn("2 of 2 slots busy", waiting.log.read_text())
+        self.kernel()
+        wait_until(started.exists, what="one more build")
+        self.assertRegex(waiting.log.read_text(), r"got slot 2 after \d+s: one more, since this computer has room\n")
+        wait_until(lambda: ", build pid " in self.status(call).split("slot 2: ")[1], what="its pid")
+        self.assertRegex(self.status(call), rf"\nslot 2: busy  \S+, wrapper pid {waiting.pid}, build pid \d+\n0 waiting\n")
+        fourth, fourth_started, fourth_release, _ = self.holder("d", wrapper=call)
+        wait_until(lambda: "3 of 3 slots busy" in fourth.log.read_text(), what="the fourth build in the queue")
+        time.sleep(1.0)
+        self.assertFalse(fourth_started.exists(), "there is only one more")
+        release.touch()
+        wait_until(fourth_started.exists, what="the fourth build in the slot of the third")
+        for one in (*holders, (None, None, fourth_release)):
+            one[2].touch()
+        for proc in self.procs:
+            self.wait_ok(proc)
+        self.assertIn("\nslot 1: free\nslot 2: free, there is room for one more build now\n0 waiting\n", self.status(call))
+
+    def test_the_first_waits_ten_seconds_for_one_more(self) -> None:
+        self.both_busy()
+        proc, started, _, _ = self.holder("c", wrapper=self.kernel(after=""))
+        begun = time.monotonic()
+        wait_until(started.exists, what="one more build")
+        self.assertGreater(time.monotonic() - begun, 8.5)
+        self.assertLess(time.monotonic() - begun, 20)
+
+    def test_who_sets_the_number_of_builds_gets_that_number(self) -> None:
+        self.both_busy()
+        call = self.kernel()
+        for number, code in (("2", 75), ("", 0)):
+            proc = self.start(self.appender(f"max{number}"), wrapper=call, SWE_BUILD_SLOT_MAX=number, SWE_BUILD_SLOT_TIMEOUT="3")
+            self.wait_ok(proc, code)
+            self.assertEqual("slot 2" in self.status(call, SWE_BUILD_SLOT_MAX=number), not number)
+        self.assertEqual(self.order(), ["max"])
+
+    def test_a_call_inside_the_one_more_takes_no_other_slot(self) -> None:
+        self.both_busy()
+        inner = [*py("import os; print(os.environ['BUILD_SLOT_HOLDER'][:2])")]
+        for env in ([], ["SWE_BUILD_SLOT_MAX=1"]):
+            code = f"import os, subprocess, sys\nos.environ.update(x.split('=') for x in {env!r})\n" \
+                   f"sys.exit(subprocess.call({[sys.executable, str(SCRIPT), *inner]!r}))"
+            proc = self.start(py(code), wrapper=self.kernel(), SWE_BUILD_SLOT_TIMEOUT="5")
+            self.wait_ok(proc)
+            self.assertRegex(proc.log.read_text(), r"got slot 2 .*\n2:\n$")
+
+    def test_nobody_takes_the_one_more_out_of_turn(self) -> None:
+        """Who came later and may take it at once waits behind one that may not take it yet."""
+        holders, call = self.both_busy(), self.kernel()
+        first = self.enqueue(self.appender("first"))
+        late = self.start(self.appender("late"), wrapper=call)
+        last = self.start(self.appender("last"), wrapper=call) if len(self.wait_tickets(2)) else None
+        time.sleep(1.5)
+        self.assertEqual(self.order(), [])
+        holders[0][2].touch()
+        for proc in (first, late, last):
+            self.wait_ok(proc)
+        self.assertEqual(self.order(), ["first", "late", "last"])
+
+    def wait_tickets(self, count: int) -> list[Path]:
+        wait_until(lambda: len(self.tickets()) == count, what=f"{count} waiting")
+        return self.tickets()
+
+    def test_an_older_copy_that_knows_two_slots_shares_the_queue(self) -> None:
+        old = self.tmp / "older.py"
+        shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLDER}:src/skills/build-slot/scripts/@PLUGIN@-build-slot.py"],
+                               capture_output=True)
+        if shown.returncode and not os.environ.get("CI"):
+            self.skipTest(f"this clone does not have {OLDER}")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        old.write_bytes(shown.stdout.replace(b"@PLUGIN@", NAME.encode()))
+        older, inner = [sys.executable, str(old)], py("print('inside')")
+        self.env.pop("SWE_BUILD_SLOT_MAX")
+        a, a_started, a_release, _ = self.holder("a", wrapper=older)
+        b, b_started, b_release, _ = self.holder("b")
+        wait_until(lambda: a_started.exists() and b_started.exists(), what="one build of each")
+        call = self.kernel()
+        c, c_started, c_release, _ = self.holder("c", wrapper=call)
+        wait_until(c_started.exists, what="one more build")
+        waits = self.start(self.appender("older"), wrapper=older)
+        self.wait_tickets(1)
+        behind = self.start(self.appender("newer"), wrapper=call)
+        self.wait_tickets(2)
+        c_release.touch()  # only the newer one may take this slot, and the older one is before it
+        self.wait_ok(c)
+        time.sleep(1.0)
+        self.assertEqual(self.order(), [])
+        self.assertIn("2 waiting", self.status(older))
+        a_release.touch()
+        for proc in (a, waits, behind):
+            self.wait_ok(proc)
+        self.assertEqual(self.order(), ["older", "newer"])
+        for outer, inside in ((older, call), (call, older)):  # a call inside knows the slot of the other kind
+            proc = self.start([*inside, *inner], wrapper=outer, SWE_BUILD_SLOT_TIMEOUT="5")
+            self.wait_ok(proc)
+            self.assertEqual(proc.log.read_text(), "inside\n")
+        d = self.holder("d")
+        wait_until(d[1].exists, what="two builds again")
+        proc = self.start([*older, *inner], wrapper=call)  # in the third one it does not, waits for its turn and gets it
+        wait_until(lambda: "got slot 2" in proc.log.read_text() and self.tickets(), what="the older call inside")
+        b_release.touch()
+        self.wait_ok(proc)
+        self.assertIn("inside\n", proc.log.read_text())
 
     def test_fifo_order(self) -> None:
         h, started, release, _ = self.holder("h")
@@ -861,6 +1033,21 @@ class SliceTest(BuildSlotTest):
         self.wait_ok(bad, 3)  # it cannot know whose process that was
         self.assertIn(f"a process in {self.slice} was ended for memory while the command ran, which may be why it failed",
                       bad.log.read_text())
+
+    def test_one_more_build_runs_only_while_a_third_of_the_limit_is_free(self) -> None:
+        self.both_busy()
+        large = self.tmp / "large.release"
+        self.releases.append(large)
+        self.start(["--no-slot", *py(f"import os, time\nx = bytearray(200 << 20)\nprint('up', flush=True)\n"
+                                     f"while not os.path.exists({str(large)!r}): time.sleep(0.05)")])
+        wait_until(lambda: "up" in self.procs[-1].log.read_text(), what="a job that takes much")
+        call = self.kernel()
+        waiting, started, _, _ = self.holder("c", wrapper=call)
+        time.sleep(1.5)
+        self.assertFalse(started.exists(), waiting.log.read_text())
+        self.assertRegex(self.status(call), rf"\nslot 2: closed, no room for one more build now: \d+ MB left in {self.slice}, a third of its 300 MB needed\n")
+        large.touch()
+        wait_until(started.exists, what="one more build")
 
     def test_a_run_with_a_limit_of_its_own_ends_by_that_one(self) -> None:
         good, started, release, _ = self.holder("good")
