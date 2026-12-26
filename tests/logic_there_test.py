@@ -176,6 +176,16 @@ class LogicThereTest(there.ThereTest):
         path = self.root / "t0.py"
         path.write_text(re.sub(r"'300\.\d+'", f"'{nap}'", path.read_text()))
 
+    def test_it_does_not_go_to_a_full_computer_while_a_build_can_run_here(self) -> None:
+        self.hosts["host-a"]["pressure"] = {"cpu": 63}
+        self.know(self.a)
+        run = self.check("--there")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertNotIn("another computer", run.stdout)
+        self.assertRegex(run.stderr, r"(?m)^\S+-build-slot: work waited for a processor 63% of the last minute on a, and a slot is free here: "
+                                     r"the check runs here$")
+        self.assertNotIn("runs on a", run.stderr)
+
     def test_without_a_list_it_runs_here_and_takes_no_slot(self) -> None:
         (self.tmp / "config.json").write_text("{}")
         queue = {"SWE_BUILD_SLOT_MAX": "1", "SWE_BUILD_SLOT_TIMEOUT": "1"}

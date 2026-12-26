@@ -34,8 +34,8 @@ tell the user `make install` puts the command in `~/.local/bin`.
 1. Before you run a build, a `make` target or a build script, decide whether it is heavy: read what it runs (its
    prerequisites and the scripts it calls).
 2. Heavy: take the first of these that fits.
-   - **More than a minute or 2 GB, a build or tests:** `--there`. Another computer runs it when it has a place, else it waits in
-     the queue here. [Some commands](#another-computer) cannot go there.
+   - **More than a minute or 2 GB, a build or tests:** `--there`. Another computer runs it when it has a place, unless that one is
+     full of work while a slot is free here. Else it waits in the queue here. [Some commands](#another-computer) cannot go there.
    - **Any other compile:** in a slot here, without an option.
    - **Any other heavy tests:** `--no-slot` ([the table](#what-to-run-through-a-slot) tells the two apart).
 
@@ -77,7 +77,9 @@ tell the user `make install` puts the command in `~/.local/bin`.
 `--there` copies this worktree to a computer of the team's list, runs the command in the same folder there, and returns its
 output and its exit code. It takes a computer with a free place and enough free memory. Do not pick one yourself, and do not
 ask a bot first; `--there --status` shows them (a high load average alone says nothing). Without a list, or when none takes
-it, the command runs here, in the queue, and one line says why; `--only-there` exits `75` instead.
+it, the command runs here, in the queue, and one line says why; `--only-there` exits `75` instead. The same happens when work
+over there waited for a processor half of the last minute or more, while a slot is free here and nobody waits for it: here it is
+done sooner. With `--on <name>` the command goes there all the same.
 
 - **Worth the way:** a compile or a test run of more than a minute or 2 GB. Each call costs some seconds, the line may carry
   no more than 1 MB per second, and the first build of a repository there starts from nothing.
