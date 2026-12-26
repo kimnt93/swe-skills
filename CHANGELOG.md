@@ -128,6 +128,9 @@ Builds on a shared machine:
   ten seconds, and at least 30 seconds after the last such start. `--status` says whether there is room, and why not. Linux only,
   and not where a list of computers names the places of this one. A call with `SWE_BUILD_SLOT_MAX=2` waits for the first two slots,
   and one behind it that may take one more passes it.
+- For that room `swe-build-slot` looks at how long the jobs themselves waited for the disk, no longer the whole computer: one search
+  through all files kept the two more slots closed, while the builds hardly waited. Without a `jobs.slice` the whole computer counts as
+  before. `--status` shows both shares of the last minute and whose they are.
 - `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
   free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.
 - `swe-build-slot` in front of `logic_gate.py` holds no slot for the whole check any more, since the gate takes one for each of its
