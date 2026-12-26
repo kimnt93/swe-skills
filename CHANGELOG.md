@@ -125,6 +125,8 @@ Builds on a shared machine:
 - `swe-build-slot` runs a third build while this computer has room: when both slots are busy, the first in the queue takes it after ten
   seconds. `--status` says whether there is room, and why not. Linux only, and not where a list of computers names the places of this
   one. `SWE_BUILD_SLOT_MAX=2` keeps it at two.
+- `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
+  free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.
 - A call of `swe-build-slot` that has waited for ten seconds says once when another computer of the list has a free place.
 - `swe-build-slot --memory 3G` gives one run a limit of its own inside the one that all jobs share, also with `--no-slot` and
   `--there`, and says which of the two ended it. A `systemd-run --user --scope` as the command now stays in the shared limit, and

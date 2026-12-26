@@ -89,7 +89,8 @@ env = {"HOME": host["home"], "PATH": host.get("path", "") + "/usr/local/bin:/usr
        "SSH_CONNECTION": "x"}
 machine = ("import os, pathlib, types; read = pathlib.Path.read_text; "  # how busy the real one is changes no test
            "pathlib.Path.read_text = lambda path, *a, **k: "
-           f"\\"avg60={host.get('pressure', 0)}\\" if str(path).startswith(\\"/proc/pressure/\\") else read(path, *a, **k); ")
+           f"\\"avg60=\\" + str({json.dumps(host.get('pressure', {}))}.get(path.name, 0)) "
+           "if str(path).startswith(\\"/proc/pressure/\\") else read(path, *a, **k); ")
 if "machine" in host:
     machine += f"exec(open(\\"{host['machine']}\\").read()); "
 if "uname" in host:
@@ -304,7 +305,7 @@ class ThereTest(unittest.TestCase):
         return path
 
     def command(self, words: tuple[object, ...], other: dict[str, object]) -> list[str]:
-        other = {"BEAT": 0.3, "AGAIN": 0.3, "ROOM_MEMORY": 0, **({} if REAL else {"HOST": "caller"}), **other}
+        other = {"BEAT": 0.3, "AGAIN": 0.3, "ROOM_MEMORY": 0, **({"FULL": 1000.0} if REAL else {"HOST": "caller"}), **other}
         option = other.pop("option", ("--there",))
         return [sys.executable, "-c", LAUNCH, str(self.script), json.dumps(other), *option, *map(str, words)]
 
@@ -1860,10 +1861,62 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
     def test_one_whose_work_waits_for_memory_gets_no_job(self) -> None:
         if REAL:
             self.skipTest("the stand-in says how busy a computer is")
-        self.hosts["host-a"]["pressure"] = 35
+        self.hosts["host-a"]["pressure"] = {"memory": 35}
         self.know(self.a, self.b)
         run = self.there("true")
         self.assertSays(run, "a: its work waited for memory 35% of the last minute\n", "runs on b, ")
+
+    def test_none_goes_to_a_full_computer_while_a_build_can_run_here(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in says how busy a computer is")
+        self.hosts["host-a"]["pressure"] = {"cpu": 50, "io": 99}
+        self.know(self.a)
+        full = "work waited for a processor 50% of the last minute on a, and "
+        self.assertHere(self.there("pwd"), f"{full}a slot is free here")
+        run = self.there("--only-there", "--wait", "50", "touch", "ran")
+        self.assertEqual((run.returncode, run.stderr.partition(": ")[2]), (75, f"{full}a slot is free here; the command did not run\n"))
+        self.assertFalse((self.root / "ran").exists())
+        self.assertSays(self.there("--on", "a", "true"), "runs on a, ")
+        self.start("sleep", self.nap(), option=())
+        wait_until(lambda: self.held(0), what="a build here")
+        self.assertHere(self.there("pwd"), f"{full}a slot is free here")  # the other one
+        self.start("sleep", self.nap(), option=())
+        wait_until(lambda: self.held(1), what="two builds here")
+        self.assertSays(self.there("--only-there", "true", waited=25), "runs on a, ")  # all is busy here, too
+        self.assertSays(self.there("--only-there", "true", env={"SWE_BUILD_SLOT_MAX": "2"}), "runs on a, ")
+        self.assertHere(self.there("pwd", MORE_AFTER=0.1), f"{full}there is room for one more build here",
+                        r"\S+: waiting for .*\n\S+: got slot 2 .*\n")
+        waiting = self.start("true", option=(), waited=25)
+        wait_until(lambda: "waiting for a build slot" in waiting.log.read_text(), what="somebody who waits here")
+        self.assertSays(self.there("--only-there", "true"), "runs on a, ")
+        self.assertIsNone(waiting.poll())
+        for build in self.procs[:2]:
+            build.terminate()
+            build.wait(WAIT)
+        self.assertEqual(waiting.wait(WAIT), 0)
+
+    def held(self, slot: int) -> bool:
+        """A build of this queue here runs in this slot."""
+        owner = self.tmp / f"queue/slot-{slot}.owner"
+        return owner.exists() and owner.read_text().count("\n") == 4
+
+    def test_a_full_computer_is_passed_by_for_one_that_is_not(self) -> None:
+        if REAL:
+            self.skipTest("the stand-in says how busy a computer is")
+        self.hosts["host-b"]["uname"] = self.b["host"] = "another"
+        self.b["locks"] = str(shutil.copytree(self.tmp / "locks", self.tmp / "locks-b"))
+        self.know(self.a, self.b)
+        self.assertSays(self.there("--on", "a", "true"), "runs on a, ")  # so it is the first choice
+        self.hosts["host-a"]["pressure"] = {"cpu": 49.9}
+        self.know(self.a, self.b)
+        self.assertSays(self.there("--only-there", "true"), "runs on a, ")
+        self.hosts["host-a"]["pressure"] = {"cpu": 71}
+        self.know(self.a, self.b)
+        self.assertSays(self.there("--only-there", "true"), "runs on b, ")
+        self.hosts["host-b"]["pressure"] = {"cpu": 62}
+        self.know(self.a, self.b)
+        self.assertHere(self.there("pwd"), "work waited for a processor 71% of the last minute on a and 62% of the last minute on b, "
+                                           "and a slot is free here")
 
     def test_a_limit_command_that_fails_runs_nothing(self) -> None:
         for limit, why, status in ((["false"], "failed with exit code 1, so the command did not run", "fails with exit code 1"),

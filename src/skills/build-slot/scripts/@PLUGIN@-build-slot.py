@@ -53,7 +53,8 @@ Windows: ending this command (Stop-Process, taskkill) ends the build through a J
 
 Another computer (--there; Linux, macOS): copies this worktree, as its files are now, to a computer of the team's list and
 runs the command in the same folder there, with that computer's places, memory limit and job count. The output comes back
-as it is written, then the exit code. A command that runs on no other computer runs here, and one line says why.
+as it is written, then the exit code. A command that runs on no other computer runs here, and one line says why. So does one
+that would get a slot here at once while work over there waited for a processor half of the last minute or more, but not with --on.
     --on NAME            only this computer               --wait SECONDS   wait that long for a place there (default 0)
     -o PATH              bring this result back; again for another one      --only-there     never run it here: exit 75
     -e NAME              pass this variable; no other one is passed         --big            allow more than 200 MB to send
@@ -161,6 +162,7 @@ ELSEWHERE, ASKED = 10.0, 300.0
 # When both slots are busy the first in the queue may take one more: after so many seconds, and while work waited for a processor
 # and for the disk less than these shares of the last minute (in percent) and so many bytes of memory are available.
 MORE_AFTER, ROOM_CPU, ROOM_DISK, ROOM_MEMORY = 10.0, 25.0, 40.0, 6 * 2**30
+FULL = 50.0  # from this share on, for a processor, --there leaves another computer alone while a build can run here
 ROOM_AGAIN = 2.0  # seconds between two looks for it: the kernel counts these shares anew as often
 
 
@@ -413,6 +415,18 @@ def no_room() -> str:
     if jobs and left < jobs.limit // 3:
         return f"{size(left)} left in {jobs.name}, a third of its {size(jobs.limit)} needed"
     return ""
+
+
+def free_here() -> str:
+    """What a new call would find here now; nothing when it had to wait for another one."""
+    base = queue_dir()
+    files = slot_files(base)
+    if any(map(is_locked, tickets(base))):
+        return ""
+    if not all(map(is_locked, files)):
+        return "a slot is free here"
+    more = one_more(base, files)
+    return "there is room for one more build here" if more and not is_locked(more) and not no_room() else ""
 
 
 def place_files(folder: str) -> list[Path]:
@@ -2515,9 +2529,16 @@ def there(command: list[str], name: str | None, wait: int, results: list[str], e
         for state in states:
             if state["why"] and first:
                 say(f"{state['computer']['name']}: {state['why']}")
+        good = [state for state in states if not state["why"]]
+        full = [state for state in good if state["cpu"] >= FULL]
+        if full and not name and (free := free_here()):
+            good = [state for state in good if state not in full]
+            if not good:
+                waited = " and ".join(f"{state['cpu']:.0f}% of the last minute on {state['computer']['name']}" for state in full)
+                raise Nowhere(f"work waited for a processor {waited}, and {free}")
         # First where this worktree has a copy, so that a build has only to do what changed, then where its repository has one,
         # then the most free places.
-        for state in sorted((x for x in states if not x["why"]), key=lambda x: (-x["has"], -x["free"], x["cpu"])):
+        for state in sorted(good, key=lambda x: (-x["has"], -x["free"], x["cpu"])):
             code = run_on(state["computer"], job, roots, files, big)
             if code is not None:
                 return code
