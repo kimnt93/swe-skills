@@ -10,8 +10,9 @@
 
 Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user, with two slots. When both are busy,
 the first in the queue that may takes one more after 10 seconds if this computer has room (Linux), up to two more: in the last
-minute work waited less than 25% of the time for a processor and less than 40% for the disk, 6 GB of memory are available, a third of the
-memory limit below is free, and the last such start is 30 seconds ago. --status says whether there is room, and why not. Where
+minute all its work waited less than 25% of the time for a processor, and the jobs less than 40% for the disk, 6 GB of memory are
+available, a third of the memory limit below is free, and the last such start is 30 seconds ago. Without the slice below, all work
+counts for the disk, too. --status says whether there is room, why not, and who waited how long. Where
 the team's list of computers (--there, below) names a folder with the places of this one, these places are the slots, and there
 is never one more: for all its users, and for the builds that other computers send. Who has waited for 10 seconds is told once
 when a computer of that list has a free place.
@@ -167,8 +168,8 @@ REPORT_EVERY = 60.0
 # Seconds that a call waits here before it asks whether another computer has a place; the second when --there has just asked.
 ELSEWHERE, ASKED = 10.0, 300.0
 # When both slots are busy the first in the queue may take one more, up to so many: after so many seconds, so many after the last
-# such start, which the shares below have to show first, and while work waited for a processor and for the disk less than these
-# shares of the last minute (in percent) and so many bytes of memory are available.
+# such start, which the shares below have to show first, and while all work waited for a processor and the jobs for the disk less
+# than these shares of the last minute (in percent) and so many bytes of memory are available.
 MORE, MORE_APART = 2, 30.0
 MORE_AFTER, ROOM_CPU, ROOM_DISK, ROOM_MEMORY = 10.0, 25.0, 40.0, 6 * 2**30
 FULL = 50.0  # from this share on, for a processor, --there leaves another computer alone while a build can run here
@@ -421,18 +422,27 @@ def more_slots(base: Path, files: list[Path]) -> list[Path]:
     return [base / f"slot-{len(files) + index}.lock" for index in range(MORE)]
 
 
+def shares(jobs: Slice | None) -> list[tuple[str, str, float | None, float]]:
+    """Who waited for what, which share of the last minute, and from which share on there is no room. For the disk these are the
+    jobs, where a slice knows them apart: one search through all files makes the share of the whole computer large, while the
+    disk answers the builds as fast as ever."""
+    here, own = "work on this computer", pressure("io", jobs.folder) if jobs else None
+    disk = (here, pressure("io")) if own is None else (f"the jobs in {jobs.name}", own)
+    return [(here, "a processor", pressure("cpu"), ROOM_CPU), (disk[0], "the disk", disk[1], ROOM_DISK)]
+
+
 def no_room(more: list[Path]) -> str:
     """Why this computer has no room for one more build now; nothing when it has."""
     started = time.time() - max((file.stat().st_mtime for file in more if file.exists()), default=0)
     if 0 <= started < MORE_APART:  # below 0 somebody has set the clock back
         return f"one more started {started:.0f} s ago, and {MORE_APART:.0f} s lie between two such starts"
-    for kind, most, what in (("cpu", ROOM_CPU, "a processor"), ("io", ROOM_DISK, "the disk")):
-        waited = pressure(kind)
+    jobs = find_slice()
+    for whose, what, waited, most in shares(jobs):
         if waited is None:
             return "this system does not say how long its work waits"
         if waited >= most:
-            return f"work waited for {what} {waited:.0f}% of the last minute, and less than {most:.0f}% is room"
-    available, jobs = number(Path("/proc/meminfo"), "MemAvailable:") * 1024, find_slice()
+            return f"{whose} waited for {what} {waited:.0f}% of the last minute, and less than {most:.0f}% is room"
+    available = number(Path("/proc/meminfo"), "MemAvailable:") * 1024
     if available < ROOM_MEMORY:
         return f"{size(available)} of memory available, {size(ROOM_MEMORY)} needed"
     left = max(0, jobs.limit - in_use(jobs.folder)) if jobs else 0
@@ -1271,6 +1281,9 @@ def main_status() -> int:
     if not all(map(is_locked, more)):
         why = no_room(more)
         print(f"one more: {f'no room now, {why}' if why else 'there is room now'}")
+        waits = [f"{whose} {waited:.0f}% for {what}" for whose, what, waited, _ in shares(find_slice()) if waited is not None]
+        if waits:
+            print(f"waited in the last minute: {', '.join(waits)}")
     waiting = [p for p in tickets(base) if is_locked(p)]
     print(f"{len(waiting)} waiting")
     for position, path in enumerate(waiting, 1):
@@ -1303,10 +1316,12 @@ def print_memory() -> None:
 # there_program() sends the functions of OVER_THERE and nothing else of this file: one argument of a command may have 128 KB,
 # and this file grows. So they use only each other and the names that there_program() sets.
 
-def pressure(kind: str) -> float | None:
-    """The share of the last minute in which work waited for it, in percent; None when the kernel does not say."""
+def pressure(kind: str, group: Path | None = None) -> float | None:
+    """The share of the last minute in which work waited for it, on the whole computer or in a cgroup, in percent; None when the
+    kernel does not say."""
+    file = group / f"{kind}.pressure" if group else Path(f"/proc/pressure/{kind}")
     try:
-        return float(re.search(r"avg60=([\d.]+)", Path(f"/proc/pressure/{kind}").read_text(encoding="ascii"))[1])
+        return float(re.search(r"avg60=([\d.]+)", file.read_text(encoding="ascii"))[1])
     except (OSError, TypeError):
         return None
 

@@ -50,7 +50,8 @@ INSTALLER = DIST / "scripts" / "install.py"
 WAIT = 30.0
 
 
-# The command on a computer whose kernel says what a file says: the shares of the last minute, and the memory that is available.
+# The command on a computer whose kernel says what a file says: the shares of the last minute (`jobs`: that of the slice for the
+# disk, else as the computer's), and the memory that is available.
 # After the file comes how long the first in the queue waits for one more slot, and how much time lies between two such starts;
 # nothing: as long as it does.
 KERNEL = """
@@ -66,8 +67,15 @@ def said(path, *how, **more):
             return f"MemAvailable: {int(facts['gb'] * 2**20)} kB"
         if facts[path.name] is None:
             raise FileNotFoundError(path)
-        return f"some avg10=99.00 avg60={facts[path.name]} avg300=99.00 total=1\\nfull avg10=99.00 avg60=99.00 avg300=99.00 total=1"
+        return line(facts[path.name])
+    if path.name == "io.pressure" and path.parent.exists():
+        facts = json.loads(read(pathlib.Path(sys.argv[2])))
+        if (jobs := facts.get("jobs", facts["io"])) is None:
+            raise FileNotFoundError(path)
+        return line(jobs)
     return read(path, *how, **more)
+def line(share):
+    return f"some avg10=99.00 avg60={share} avg300=99.00 total=1\\nfull avg10=99.00 avg60=99.00 avg300=99.00 total=1"
 pathlib.Path.read_text = said
 if sys.argv[3]:
     (tool.MORE_AFTER, tool.MORE_APART), tool.ROOM_AGAIN = map(float, sys.argv[3].split()), 0.1
@@ -315,6 +323,8 @@ class BuildSlotTest(WrapperTest):
     # --- one more while this computer has room --------------------------------------------------------------------
 
     ROOM = {"cpu": 24.9, "io": 39.9, "gb": 6}
+    HERE = "work on this computer"
+    WHO = HERE  # whose waiting for the disk counts
 
     def kernel(self, after: str = "0.3 0", **facts: float | None) -> list[str]:
         """The start of a call on a computer that has room, but for these facts; the calls that run already see them, too."""
@@ -346,8 +356,8 @@ class BuildSlotTest(WrapperTest):
         holders = self.both_busy()
         call = self.kernel(cpu=25)
         waiting, started, release, _ = self.holder("c", wrapper=call)
-        for facts, why in (({"cpu": 25}, "work waited for a processor 25% of the last minute, and less than 25% is room"),
-                           ({"io": 40}, "work waited for the disk 40% of the last minute, and less than 40% is room"),
+        for facts, why in (({"cpu": 25}, f"{self.HERE} waited for a processor 25% of the last minute, and less than 25% is room"),
+                           ({"io": 40}, f"{self.WHO} waited for the disk 40% of the last minute, and less than 40% is room"),
                            ({"gb": 5.5}, "5.5 GB of memory available, 6 GB needed"),
                            ({"cpu": None}, "this system does not say how long its work waits"),
                            ({"io": None}, "this system does not say how long its work waits")):
@@ -355,13 +365,14 @@ class BuildSlotTest(WrapperTest):
                 self.kernel(**facts)
                 time.sleep(1.0)
                 self.assertFalse(started.exists(), waiting.log.read_text())
-                self.assertRegex(self.status(call), rf"\nslot 1: busy .*\none more: no room now, {why}\n1 waiting\n")
+                self.assertRegex(self.status(call), rf"\nslot 1: busy .*\none more: no room now, {why}\n(waited in .*\n)?1 waiting\n")
         self.assertIn("2 of 2 slots busy", waiting.log.read_text())
         self.kernel()
         wait_until(started.exists, what="one more build")
         self.assertRegex(waiting.log.read_text(), r"got slot 2 after \d+s: one more, since this computer has room\n")
         wait_until(lambda: ", build pid " in self.status(call).split("slot 2: ")[1], what="its pid")
-        self.assertRegex(self.status(call), rf"\nslot 2: busy  \S+, wrapper pid {waiting.pid}, build pid \d+\none more: there is room now\n0 waiting\n")
+        self.assertRegex(self.status(call), rf"\nslot 2: busy  \S+, wrapper pid {waiting.pid}, build pid \d+\none more: there is room now\n"
+                         rf"waited in the last minute: {self.HERE} 25% for a processor, {self.WHO} 40% for the disk\n0 waiting\n")
         fourth = self.holder("d", wrapper=call)
         wait_until(fourth[1].exists, what="a second one more")
         self.assertRegex(self.status(call), r"\nslot 3: busy .*\n0 waiting\n")
@@ -375,7 +386,7 @@ class BuildSlotTest(WrapperTest):
             one[2].touch()
         for proc in self.procs:
             self.wait_ok(proc)
-        self.assertIn("\nslot 1: free\none more: there is room now\n0 waiting\n", self.status(call))
+        self.assertIn("\nslot 1: free\none more: there is room now\n", self.status(call))
 
     def test_between_two_starts_of_one_more_lies_time(self) -> None:
         """So that the pressure shows the first one before the second. Also in the slot of one that has ended meanwhile."""
@@ -1006,6 +1017,17 @@ class NoSliceTest(WrapperTest):
             "LoadState=loaded\\nMemoryMax=8589934592\\nMemorySwapMax=0\\nControlGroup=\\n")).stdout
         self.assertIn("\nmemory limit: mine.slice, 0 MB of 8 GB used, 0 MB of 0 MB swap\nmemory available on this machine: ", status)
 
+    @unittest.skipUnless(sys.platform == "linux", "only Linux says how long work waits")
+    def test_before_the_first_job_of_a_slice_the_computer_counts_for_the_disk(self) -> None:
+        answer = self.programs("LoadState=loaded\\nMemoryMax=8589934592\\nMemorySwapMax=0\\nControlGroup=\\n")
+        (self.tmp / "kernel.json").write_text(json.dumps({"cpu": 1, "io": 41, "jobs": 2, "gb": 60}))
+        run = subprocess.run([sys.executable, "-c", KERNEL, str(SCRIPT), str(self.tmp / "kernel.json"), "", "--status"], cwd=DISK,
+                             env={**self.env, **answer, "SWE_JOBS_SLICE": "mine", "SWE_BUILD_SLOT_MAX": ""},
+                             capture_output=True, text=True, timeout=WAIT)
+        self.assertIn("\none more: no room now, work on this computer waited for the disk 41% of the last minute, and less than 40% is room\n"
+                      "waited in the last minute: work on this computer 1% for a processor, work on this computer 41% for the disk\n",
+                      run.stdout, run.stderr)
+
     def test_a_limit_that_nothing_can_set_is_said_and_the_command_runs(self) -> None:
         nothing = f"{COMMAND}: nothing limits this run to 3 GB: "
         for options in ([], ["--no-slot"]):
@@ -1067,6 +1089,7 @@ class SliceTest(BuildSlotTest):
     def setUp(self) -> None:
         super().setUp()
         self.env["SWE_JOBS_SLICE"] = self.slice
+        self.WHO = f"the jobs in {self.slice}"
         self.pids: Path | None = None
         self.stand_ins: set[int] = set()
 
@@ -1140,6 +1163,20 @@ class SliceTest(BuildSlotTest):
         self.assertRegex(self.status(call), rf"\none more: no room now, \d+ MB left in {self.slice}, a third of its 300 MB needed\n")
         large.touch()
         wait_until(started.exists, what="one more build")
+
+    def test_for_the_disk_the_jobs_count_and_not_the_whole_computer(self) -> None:
+        """One search through all files makes the share of the computer large, while no build waits."""
+        self.both_busy()
+        call = self.kernel(io=1, jobs=40)
+        waiting, started, _, _ = self.holder("c", wrapper=call)
+        time.sleep(1.5)
+        self.assertFalse(started.exists(), waiting.log.read_text())
+        self.assertIn(f"\none more: no room now, {self.WHO} waited for the disk 40% of the last minute, and less than 40% is room\n"
+                      f"waited in the last minute: {self.HERE} 25% for a processor, {self.WHO} 40% for the disk\n", self.status(call))
+        self.kernel(io=57, jobs=6)
+        wait_until(started.exists, what="one more build while something else reads the disk")
+        self.kernel(io=57, jobs=None)  # a kernel that does not say it for a slice
+        self.assertIn(f"no room now, {self.HERE} waited for the disk 57% of the last minute", self.status(call))
 
     def test_a_run_with_a_limit_of_its_own_ends_by_that_one(self) -> None:
         good, started, release, _ = self.holder("good")
