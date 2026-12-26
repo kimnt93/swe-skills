@@ -15,6 +15,10 @@ limit below is free. --status says whether there is room, and why not. Where the
 names a folder with the places of this one, these places are the slots, and there is no third one: for all its users, and for
 the builds that other computers send. Who has waited for 10 seconds is told once when a computer of that list has a free place.
 
+The logic gate (`python3 <path>/logic_gate.py`, also behind `timeout`) holds no slot: it takes one for each of its builds by
+itself. It runs as with --no-slot, and one line says so. Behind --there its `run` is refused: it goes there with a --there of
+its own.
+
 Environment (exported by the caller):
     SWE_BUILD_SLOT_MAX      builds that run at once: exactly so many (default: 2, and one more while there is room);
                             every caller of one queue should use the same value: the oldest waiter takes the next slot
@@ -715,6 +719,13 @@ def run_options(argv: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
         return [], []
 
 
+def gate_words(argv: list[str]) -> list[str]:
+    """The logic gate and what it is told, when Python runs it in this command, also behind `timeout 3600`; else nothing."""
+    at = next((index for index, word in enumerate(argv) if os.path.basename(word) == "logic_gate.py"), 0)
+    before = [os.path.basename(word) for word in argv[:at] if not word.startswith("-")]
+    return argv[at:] if before and re.fullmatch(r"(python[\d.]*|py)(\.exe)?", before[-1]) else []
+
+
 def leaves_slice(argv: list[str]) -> bool:
     """A `systemd-run --user --scope` that names no slice: it would take its command out of the limit that all jobs share."""
     options = run_options(argv)[0] if is_systemd_run(argv) else []
@@ -1133,6 +1144,9 @@ def main_run(argv: list[str], memory: int | None, patience: float) -> int:
     files = [] if SENT_ENV in os.environ else slot_files(base)
     if not files or in_slot(base, files):
         return run(argv, command_env(jobs, {}), None, memory=memory)
+    if gate_words(argv) and shutil.which(PROG):  # by this name it finds the command, and without it takes no slot
+        say("logic_gate.py takes a slot for each of its builds by itself, so this call holds none: it runs as with --no-slot")
+        return main_no_slot(argv, memory)
     say_in_memory()
     previous = {}
     for name in ("SIGTERM", "SIGHUP", "SIGBREAK"):
@@ -2607,6 +2621,10 @@ def main_there(argv: list[str], memory: int | None = None) -> int:
     if is_systemd_run(command):
         say("systemd-run would take the command out of the memory limit over there. Instead: "
             + without_systemd_run(argv[:len(argv) - len(command)], command))
+        return EXIT_WRONG
+    if "run" in (told := gate_words(command)):
+        say("logic_gate.py would have no git history over there; it goes there by itself. Instead: "
+            + shlex.join([*command, *["--there"] * ("--there" not in told)]))
         return EXIT_WRONG
     if command and SENT_ENV in os.environ:
         say("another computer sent this job here, and it goes no further: it runs here")
