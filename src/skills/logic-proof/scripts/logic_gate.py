@@ -131,6 +131,10 @@ class Stop(Exception):
     """The gate cannot go on: exit 2."""
 
 
+class Stopped(Exception):
+    """The gate ends: no check starts any more."""
+
+
 class NotThere(Exception):
     """Only on another computer: the check would not be there what it is here, so it has to run here."""
 
@@ -948,7 +952,7 @@ class Runner:
         self.running: set[subprocess.Popen] = set()
         self.failed: dict[Path, int | None] = {}  # the log and the exit code of each check that failed and should not
         self.slot = None if there else shutil.which(SLOT)  # a job over there has its place and its limit
-        self.count = 0
+        self.count, self.stopped = 0, False
         self.lock = threading.Lock()
         elan = cache() / "elan"
         self.env = {**os.environ, "ELAN_HOME": str(elan), "PATH": f"{elan / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -981,13 +985,16 @@ class Runner:
             err.write(f"$ {' '.join(parts)}\n".encode())
             err.flush()
             try:
-                child = subprocess.Popen(parts, cwd=folder or where, env={**self.env, **(env or {})}, stdin=source,
-                                         stdout=out, stderr=err, start_new_session=True)
+                with self.lock:  # a stop comes before the start, or finds the check among those that run
+                    if self.stopped:
+                        raise Stopped
+                    child = subprocess.Popen(parts, cwd=folder or where, env={**self.env, **(env or {})}, stdin=source,
+                                             stdout=out, stderr=err, start_new_session=True)
+                    self.running.add(child)
             except OSError as error:
                 err.write(f"{error}\n".encode())
                 self.failed[log] = 127
                 return Done(127, f"cannot run {parts[0]}: {error.strerror or error}", limit, log)
-            self.running.add(child)
             code = self.wait(child, limit, began if heavy and self.slot else None, self.way)
             self.running.discard(child)
         text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
@@ -1026,22 +1033,24 @@ class Runner:
         try:
             return child.wait(limit)
         except subprocess.TimeoutExpired:
-            stop_group(child)
+            stop_groups(child)
             return None
 
     def stop(self) -> None:
-        for child in list(self.running):
-            stop_group(child)
+        with self.lock:
+            self.stopped = True  # those that wait for their turn come to its end soon, and start nothing
+        stop_groups(*self.running.copy())
 
 
-def stop_group(child: subprocess.Popen) -> None:
+def stop_groups(*children: subprocess.Popen) -> None:
     for sign in (signal.SIGTERM, signal.SIGKILL):
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(child.pid, sign)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            child.wait(5)
-            if sign == signal.SIGTERM:
-                continue
+        for child in children:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(child.pid, sign)
+        until = time.monotonic() + 5
+        for child in children:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(max(0, until - time.monotonic()))
 
 
 # ---------------------------------------------------------------- reading what the checkers print
@@ -1464,6 +1473,10 @@ class Gate:
                 old = self.results[rule["id"]].get(check)
                 if old is None or (order.index(result.state), -place) > (order.index(old.state), -self.places[key]):
                     self.results[rule["id"]][check], self.places[key] = result, place
+
+    def work(self, what):
+        """Does it in a thread, since a signal interrupts the main one wherever it is, also while a check is being started."""
+        return self.pool.submit(what).result()
 
     def each(self, work, items) -> list:
         return [f.result() for f in [self.pool.submit(work, item) for item in items]]
@@ -2249,15 +2262,17 @@ def gate_of(args: argparse.Namespace, sent: Facts | None = None, work: Path | No
         gate = Gate(manifest, copy, args, facts, bool(sent))
         try:
             yield gate
-        finally:
+        finally:  # `timeout` sends its signal twice, and the second one must not end this
+            before = signal.signal(signal.SIGTERM, lambda *_: None)
             gate.runner.stop()
-            gate.pool.shutdown(wait=False, cancel_futures=True)
+            gate.pool.shutdown(cancel_futures=True)  # the threads put back what they changed in the copy, before others may have it
+            signal.signal(signal.SIGTERM, before)
 
 
 def run(args: argparse.Namespace, sent: Facts | None = None, work: Path | None = None) -> int:
     with gate_of(args, sent, work) as gate:
         started = time.monotonic()
-        gate.run()
+        gate.work(gate.run)
         text, code = gate.report(started)
         if sent and code and gate.runner.failed:
             say(gate.runner.ends())
@@ -2374,7 +2389,7 @@ def save(args: argparse.Namespace) -> int:
     args.kind, args.rule, args.full, args.seed, args.base = None, None, False, SAVED_SEED, None
     with gate_of(args) as gate:
         home = gate.m.home
-        files, notes, wrong = gate.save()
+        files, notes, wrong = gate.work(gate.save)
         wrong += [f"{name} is ignored by git, so nobody else would get it" for name in files
                   if git(home, "check-ignore", "-q", str(home / name)) is not None]
         if wrong:
@@ -3370,6 +3385,66 @@ def runs_again_alone(folder: Path) -> list[str]:
     return wrong
 
 
+def stops(folder: Path) -> list[str]:
+    """What is wrong with a stop: the checks that run end, and none starts after it, whatever it waits for."""
+    write(folder, {"tmp/x": ""})
+    wrong, began, start, done = [], folder / "began", subprocess.Popen, threading.Event()
+
+    def check(runner: Runner, how: dict) -> None:
+        with contextlib.suppress(Stopped):
+            runner.run("x", ["sh", "-c", 'echo x >>"$0"; exec sleep 20', str(began)], 30, **how)
+
+    def tried(what: str, turns: Turns, count: int, waiting: list[dict], reached: threading.Event | None = None) -> None:
+        """`count` checks run and the others wait. With `reached` there is one, and the stop comes at that point of its start."""
+        began.write_text("", encoding="utf-8")
+        done.clear()
+        runner = Runner(argparse.Namespace(base=folder, logs=folder, home=folder))
+        runner.limited, runner.turns = [], turns
+        threads = [threading.Thread(target=check, args=(runner, how), daemon=True) for how in [{}] * count + waiting]
+        for number, thread in enumerate(threads, 1):
+            thread.start()
+            until = time.monotonic() + 5
+            while not reached and len(lines_of(began)) + len(turns.line) < number and time.monotonic() < until:
+                time.sleep(0.01)
+        reached.wait(5) if reached else time.sleep(0.2)
+        ran, at = len(lines_of(began)), time.monotonic()
+        runner.stop()
+        done.set()
+        for thread in threads:
+            thread.join(8)
+        after, left = len(lines_of(began)) - ran, sum(thread.is_alive() for thread in threads)
+        if left or time.monotonic() - at > 7 or not reached and (ran, after) != (count, 0):
+            wrong.append(f"a stop while {what}: {ran} ran, {after} started after it, {left} still go on")
+
+    tried("checks wait for a turn", Turns(2), 2, [{}] * 3)
+    tried("checks wait for memory", Turns(6, Memory(0)), 1, [{}] * 3)
+    tried("one waits to run alone", Turns(6, Memory(64)), 2, [{"again": True}, {}])
+    has_turn, is_there, turns = threading.Event(), threading.Event(), Turns(6)
+    turn = turns.one
+
+    @contextlib.contextmanager
+    def slow_turn(*what, **how):
+        with turn(*what, **how):
+            has_turn.set()
+            done.wait(5)
+            yield
+
+    def slow_start(*command, **how) -> subprocess.Popen:
+        child = start(*command, **how)
+        if str(began) in command[0]:  # not what the gate starts to look at the slice
+            is_there.set()
+            done.wait(1)  # it runs, and the gate does not know it yet: the stop has to wait for that
+        return child
+    turns.one = slow_turn
+    tried("a check has its turn and did not start", turns, 1, [], has_turn)
+    try:
+        subprocess.Popen = slow_start
+        tried("a check is being started", Turns(6), 1, [], is_there)
+    finally:
+        subprocess.Popen = start
+    return wrong
+
+
 def sets_up(folder: Path) -> list[str]:
     """What is wrong with how `setup` gets everystate, tried on a stand-in: only the pinned bytes are kept, and `setup --check`
     names it when it is missing."""
@@ -3472,7 +3547,8 @@ def self_test() -> int:
                 if target.exists() != fine or list(Path(folder).glob("*.part")):
                     failures.append("download: only the pinned bytes may be kept")
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
-            + shares_memory(Path(folder, "memory")) + runs_again_alone(Path(folder, "again"))
+            + shares_memory(Path(folder, "memory")) + runs_again_alone(Path(folder, "again")) \
+            + stops(Path(folder, "stops"))
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
             ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),
