@@ -1454,6 +1454,28 @@ class SliceTest(BuildSlotTest):
         log = next((self.tmp / "tools").rglob("*tests-1.log")).read_text()
         self.assertIn(f"own limit {900000 * 1024}\n", log, "the check lost its own limit")
 
+    def test_the_gate_of_logic_proof_starts_one_more_check_only_while_the_slice_has_room(self) -> None:
+        home, times = self.tmp / "project", self.tmp / "times"
+        home.mkdir()
+        times.mkdir()
+        (home / "code.py").touch()
+        for name in "ab":
+            (home / f"{name}.py").write_text(f"import time\nbegan = time.time()\ntime.sleep(1)\nprint('PASSED t::test_{name}')\n"
+                                             f"open({str(times / name)!r}, 'w').write(f'{{began}} {{time.time()}}')\n")
+        (home / "logic.json").write_text(json.dumps({
+            "covered": ["code.py"],
+            "tests": [{"command": [sys.executable, f"{x}.py"], "results": "pytest", "files": [f"{x}.py"]} for x in "ab"],
+            "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["test_a", "test_b"]}]}))
+        gate = [sys.executable, str(DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py"), "run", "--root", str(home)]
+        for what, start, env, at_once in (("in 300 MB", [], {}, False),  # and also when the gate is one of the jobs
+                                          ("inside a job", [sys.executable, str(SCRIPT), "--no-slot"], {}, False),
+                                          ("without a slice", [], {"SWE_JOBS_SLICE": ""}, True)):
+            run = subprocess.run([*start, *gate], cwd=home, capture_output=True, text=True, timeout=WAIT,
+                                 env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools"), **env})
+            self.assertIn("**Holds:** `A-R1`", run.stdout, run.stderr)
+            (first, end), (second, _) = sorted([float(x) for x in (times / name).read_text().split()] for name in "ab")
+            self.assertEqual(second < end, at_once, f"{what}: {first} to {end}, then {second}")
+
     SERVER = """
 import os, signal, socket
 port, path = os.environ.get("SCCACHE_SERVER_PORT"), os.environ.get("SCCACHE_SERVER_UDS", "")
