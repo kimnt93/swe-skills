@@ -1,6 +1,6 @@
 # build-slot
 
-You get a queue for heavy builds on a shared machine: two run at once, a third one while the machine has room, and the others wait for their turn.
+You get a queue for heavy builds on a shared machine: two run at once, up to two more while the machine has room, and the others wait for their turn.
 The command is `swe-build-slot`. It can also run a build on another computer that you registered, and on Linux it can keep all jobs together under one memory limit.
 
 **Use it when:** a compile, an image build or a heavy test run is about to start on a machine that other agents use too, when such jobs already fill it, or when a new computer is to take builds.
