@@ -747,6 +747,48 @@ class BuildSlotTest(WrapperTest):
             self.assertEqual((result.returncode, result.stderr), (64, f"{COMMAND}: systemd-run would take the command out of the "
                                                                       f"memory limit over there. Instead: {COMMAND} {right}\n"))
 
+    def gate(self) -> tuple[list[str], dict[str, str]]:
+        """A stand-in for the logic gate that shows whether it holds a slot, and the way to find the installed command."""
+        path, folder = self.tmp / "logic_gate.py", self.tmp / "programs"
+        path.write_text("import os, sys; print('BUILD_SLOT_HOLDER' in os.environ, *sys.argv[1:]); sys.exit(6)\n")
+        folder.mkdir(exist_ok=True)
+        for name in (COMMAND, f"{COMMAND}.cmd"):
+            (folder / name).write_text("")
+            (folder / name).chmod(0o755)
+        return [sys.executable, str(path), "run", "--full"], {"PATH": f"{folder}{os.pathsep}{self.env['PATH']}"}
+
+    def test_a_whole_logic_check_holds_no_slot(self) -> None:
+        h, started, release, _ = self.holder("h")
+        wait_until(started.exists, what="the holder")
+        gate, env = self.gate()
+        env["SWE_BUILD_SLOT_TIMEOUT"] = "1"
+        said = f"{COMMAND}: logic_gate.py takes a slot for each of its builds by itself, so this call holds none: it runs as with --no-slot\n"
+        launcher = [*py("import subprocess, sys; sys.exit(subprocess.call(sys.argv[2:]))"), "3600"]  # as `timeout 3600`
+        for words in (gate, [gate[0], "-I", *gate[1:]], [*launcher, *gate]):
+            with self.subTest(words=words):
+                result = self.run_wrapper(words, **env)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (6, "False run --full\n", said))
+        for words in ([*py("pass"), gate[1]], [gate[0], "-m", "py_compile", gate[1]], [gate[0], f"{gate[1]}.txt"]):
+            with self.subTest(words=words):  # it only reads the file
+                self.assertEqual(self.run_wrapper(words, **env).returncode, 75)
+        self.assertEqual(self.run_wrapper(gate, SWE_BUILD_SLOT_TIMEOUT="1", PATH=str(self.tmp)).returncode, 75,
+                         "without the installed command the gate takes no slot")
+        release.touch()
+        self.wait_ok(h)
+        inside = self.run_wrapper(py(f"import subprocess, sys; sys.exit(subprocess.call({[sys.executable, str(SCRIPT), *gate]!r}))"), **env)
+        self.assertEqual((inside.returncode, inside.stdout, inside.stderr), (6, "True run --full\n", ""), "it is in a slot already")
+
+    def test_there_with_a_whole_logic_check_is_refused_and_shows_the_right_call(self) -> None:
+        why = f"{COMMAND}: logic_gate.py would have no git history over there; it goes there by itself. Instead: "
+        for words, right in ((["python3", "a b/logic_gate.py", "run", "--full"], "python3 'a b/logic_gate.py' run --full --there"),
+                             (["-o", "r.txt", "timeout", "3600", "python3.13", "x/logic_gate.py", "run", "--there", "--full"],
+                              "timeout 3600 python3.13 x/logic_gate.py run --there --full")):
+            result = self.run_wrapper(["--there", *words])
+            self.assertEqual((result.returncode, result.stderr), (64, f"{why}{right}\n"))
+        gate, env = self.gate()
+        result = self.run_wrapper(["--there", *gate[:2], "--self-test"], **env)
+        self.assertEqual((result.returncode, result.stdout), (6, "False --self-test\n"), "it needs no history")
+
     def test_there_without_another_computer_runs_here_and_says_so(self) -> None:
         """The rest of --there: tests/build_there_test.py."""
         why = "Windows cannot use another computer" if WINDOWS else f'no list of other computers ("computers" in {self.tmp / "config.json"})'

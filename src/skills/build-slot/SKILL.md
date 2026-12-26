@@ -101,6 +101,9 @@ done sooner. With `--on <name>` the command goes there all the same.
   `.venv`, and never copy them there: the other system is not the same.
 - **Cancel** it like any other command: it ends there too, also when the connection is closed, or silent for three minutes.
 - **`69`:** the computer was lost while the command ran. Run it once more; the second time, report it.
+- **The whole logic check** goes there with an option of its own, `logic_gate.py run --full --there`. Put no
+  `@PLUGIN@-build-slot` in front of `logic_gate.py`: it takes a slot for each of its builds by itself. In front of it this command
+  holds no slot, and with `--there` it refuses (`64`) and shows the right call.
 - **A make target that calls `@PLUGIN@-build-slot`** needs the command there too. In a job that was sent it takes no second
   place and sends nothing on.
 
