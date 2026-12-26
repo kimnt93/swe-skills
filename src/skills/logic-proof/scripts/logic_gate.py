@@ -29,6 +29,10 @@ TLA+ has two checkers. everystate, a native program, does every check of every r
 runs only in `run --full`, and only on what everystate passed: the small world, the large world and each recorded run. Where
 they differ, TLC is right.
 
+Up to six checks run at once. Where all jobs of the user share a memory limit (the build-slot skill), one more starts only while
+2 GB of it are free for it, and 2 for each that began in the last minute; 1 for a run of a TLA+ checker. One always runs. A check that
+waits loses nothing of its time limit.
+
 --there needs the build-slot skill, which knows the computers and sends the files. This program goes along, and so does what
 git says: the list of files, the head, what changed since the base. So nothing but the tools has to be there (`setup`, once,
 as the user of the builds). Its copy of the project lies in the copy that `@PLUGIN@-build-slot --there` clears when another
@@ -103,7 +107,7 @@ MEMORY = "1g"  # the most that one run of either may take
 MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
 SLOT = "@PLUGIN@-build-slot"
 NO_MEMORY = "was ended for memory"  # what that command says when the limit of all jobs ended this one
-SLOT_QUIET = 15  # seconds a build waits for its slot before the gate says so
+SLOT_QUIET = 15  # seconds a build waits for its slot, or a check for memory, before the gate says so
 BUILDERS = {"cargo", "cmake", "go", "make", "maturin"}  # programs that build a whole project; a linter needs no slot
 NATIVE = re.compile(rb"maturin|setuptools[-_]rust|scikit[-_]build|meson-?py")  # what an input of `prepare` names when it builds
 SAVED = 500  # cases in the file that a project's own tests read; the seed of `save` is fixed, so saving twice changes nothing
@@ -111,7 +115,10 @@ SAVED_SEED = 1
 SAVED_WIDTH = 1_900  # characters in a line of a saved file: the security scan of a pull request reads no line over 2,000
 SETUP = "run `logic_gate.py setup`"  # on another computer over_there() adds where
 LOG_END, LOG_WIDTH = 40, 400  # lines, and characters of each, that come back from another computer of a failed check
-ROOM = 2 * 2**30  # memory for one of the checks that run at once there: a test suite with some workers, a Lean build, a model
+ROOM = 2 * 2**30  # memory for one of the checks that run at once: a test suite with some workers, a Lean build, a model
+ROOM_CHECKER = 2**30  # and for one run of a TLA+ checker, which gets no more than MEMORY: a full check has hundreds of them
+FRESH = 60  # seconds after which a check has taken its memory, so that it shows in what the jobs use
+LOOK = 0.5  # seconds between two looks at that while a check waits for it
 CGROUPS = Path("/sys/fs/cgroup")
 NOT_THERE = 65  # what the program over there exits with when the check cannot be there what it is here
 STAYS = (64, NOT_THERE, 75, 126, 127)  # and what the command says for: too much to send, nobody took it, it did not start
@@ -827,13 +834,33 @@ def slot_script() -> Path:
     return own.parent / own.name.replace("logic-proof", "build-slot") / "scripts" / f"{SLOT}.py"
 
 
-def limited() -> list[str]:
-    """The start of a command line for a check when the build-slot skill beside this one finds a memory limit for all jobs of
-    the user: the kernel then ends that check, and neither the gate nor what started it."""
+class Shared:
+    """The memory that all jobs of the user share, as the build-slot skill beside this one finds it."""
+
+    def __init__(self, tool: dict, jobs) -> None:
+        self.tool, self.jobs = tool, jobs
+
+    def free(self) -> int:
+        if not self.jobs.folder.exists():  # systemd makes it with the first job
+            self.jobs = self.tool["find_slice"]() or self.jobs
+        return max(0, self.jobs.limit - self.tool["in_use"](self.jobs.folder))
+
+    def says(self, needed: int) -> str:
+        size = self.tool["size"]
+        return f"{size(self.free())} of the {size(self.jobs.limit)} of {self.jobs.name} are free, {size(needed)} needed"
+
+
+def limited() -> tuple[list[str], Shared | None]:
+    """The start of a command line for a check, and the memory it shares, when that skill finds a memory limit for all jobs of
+    the user: the kernel then ends that check, and neither the gate nor what started it. A gate that is itself one of these jobs
+    needs no such start. On another computer the limit of the job counts."""
     script = slot_script()
-    if not script.is_file() or not runpy.run_path(str(script))["slice_to_join"]():
-        return []
-    return [sys.executable, str(script), "--no-slot"]
+    tool = runpy.run_path(str(script)) if script.is_file() else {}
+    if not tool or tool["SENT_ENV"] in os.environ:
+        return [], None
+    joins = tool["slice_to_join"]()
+    jobs = joins or tool["find_slice"]()
+    return [sys.executable, str(script), "--no-slot"] if joins else [], Shared(tool, jobs) if jobs else None
 
 
 def memory_limit(place: str, groups: Path) -> int:
@@ -857,6 +884,49 @@ def turns_there(jobs: str, memory: int) -> int:
     return max(1, min(6, int(jobs) if jobs.isdigit() else 2, memory // ROOM if memory else 6))
 
 
+class Turns:
+    """Which checks run now, in the order they came: up to `most` at once. Where all jobs share a memory, a further one starts only
+    while there is room for it, and for each that began a moment ago: that one has not taken its memory yet."""
+
+    def __init__(self, most: int, shared: Shared | None = None, way: str = "") -> None:
+        self.most, self.shared, self.way = most, shared, way
+        self.changed = threading.Condition()
+        self.line: list[object] = []
+        self.began: dict[object, tuple[float, int]] = {}  # of each that runs: when, and the memory it may need
+        self.said = False
+
+    def needed(self, room: int) -> int:
+        """The memory that has to be free for one more; 0: it starts whatever is free."""
+        fresh = (its for began, its in self.began.values() if time.monotonic() - began < FRESH)
+        return room + sum(fresh) if self.shared and self.began else 0
+
+    @contextlib.contextmanager
+    def one(self, room: int):
+        me, short = object(), 0.0  # since when only memory is missing
+        with self.changed:
+            self.line.append(me)
+            try:
+                while True:
+                    first = self.line[0] is me and len(self.began) < self.most
+                    if first and (not (needed := self.needed(room)) or self.shared.free() >= needed):
+                        break
+                    short = first and (short or time.monotonic())
+                    if first and not self.said and time.monotonic() - short > SLOT_QUIET:
+                        self.said = True
+                        say(f"the next check waits for memory: {self.shared.says(needed)}. `{SLOT} --status` shows who uses it{self.way}")
+                    self.changed.wait(LOOK if first else None)
+                self.began[me] = time.monotonic(), room
+            finally:
+                self.line.remove(me)
+                self.changed.notify_all()
+        try:
+            yield
+        finally:
+            with self.changed:
+                del self.began[me]
+                self.changed.notify_all()
+
+
 class Runner:
     """Runs commands in the copy: a time limit each, a few at once, all stopped when the gate stops."""
 
@@ -869,12 +939,12 @@ class Runner:
             turns = turns_there(jobs, memory_limit(place[1], CGROUPS) if place else 0)
             if jobs.isdigit():  # these take a process or a thread for each processor of the computer, unless they are told
                 more = {name: os.environ.get(name, jobs) for name in ("LEAN_NUM_THREADS", "RUST_TEST_THREADS", "PYTEST_XDIST_AUTO_NUM_WORKERS")}
-        self.turns = threading.BoundedSemaphore(turns)
+        self.limited, shared = ([], None) if there else limited()
+        self.turns = Turns(turns, shared, way)
         self.one_tlc = threading.Lock()  # each takes a core or two and up to a gigabyte, and other work runs on this machine
         self.running: set[subprocess.Popen] = set()
         self.failed: dict[Path, int | None] = {}  # the log and the exit code of each check that failed and should not
         self.slot = None if there else shutil.which(SLOT)  # a job over there has its place and its limit
-        self.limited = [] if there else limited()
         self.count = 0
         self.lock = threading.Lock()
         elan = cache() / "elan"
@@ -886,7 +956,8 @@ class Runner:
             self.env.pop(name, None)
 
     def run(self, name: str, command, limit: int, *, values: dict | None = None, env: dict | None = None,
-            stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None) -> Done:
+            stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None,
+            room: int = ROOM) -> Done:
         """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file."""
         parts, where = (command["run"], self.copy.home / command["dir"]) if isinstance(command, dict) \
             else (command, self.copy.home)
@@ -901,7 +972,7 @@ class Runner:
             parts = [self.slot, "sh", "-c", 'touch "$0" && exec "$@"', str(began), *parts]
         else:
             parts = [*self.limited, *parts]
-        with self.turns, open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
+        with self.turns.one(room), open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
                 (open(stdout, "wb") if stdout else contextlib.nullcontext(err)) as out:
             err.write(f"$ {' '.join(parts)}\n".encode())
             err.flush()
@@ -1748,10 +1819,11 @@ class Gate:
             states = own / "states"
             command = final_command(config, module, states, self.copy.base / "tmp", workers=workers, more=more)
             with self.runner.one_tlc:  # outside `run`, so the time limit starts with this TLC and not while it waits
-                done = self.runner.run(name, command, limit, env=env, folder=folder)
+                done = self.runner.run(name, command, limit, env=env, folder=folder, room=ROOM_CHECKER)
             shutil.rmtree(states, ignore_errors=True)
         else:
-            done = self.runner.run(name, fast_command(config, module, workers=workers, more=more), limit, env=env, folder=folder)
+            done = self.runner.run(name, fast_command(config, module, workers=workers, more=more), limit, env=env, folder=folder,
+                                   room=ROOM_CHECKER)
         for warning in warnings_in(done.out):
             with self.runner.lock:
                 new = warning not in self.warned
@@ -3151,6 +3223,109 @@ def waits_aloud(folder: Path) -> list[str]:
     return wrong
 
 
+class Memory:
+    """Stands in for the memory that all jobs share."""
+
+    def __init__(self, gigabytes: float) -> None:
+        self.gigabytes = gigabytes
+
+    def free(self) -> int:
+        return int(self.gigabytes * 2**30)
+
+    def says(self, needed: int) -> str:
+        return f"{self.gigabytes} GB free, {needed >> 30} GB needed"
+
+
+class Checks:
+    """Checks that take their turn, one after the other, and run until they are told to end."""
+
+    def __init__(self, turns: Turns, count: int, room: int = 0) -> None:
+        self.running, self.order, self.ends = set(), [], [threading.Event() for _ in range(count)]
+        self.turns, self.room, self.threads = turns, room or ROOM, []
+        for number in range(count):
+            self.add(number)
+
+    def add(self, number: int, **how) -> None:
+        def check() -> None:
+            with self.turns.one(self.room, **how):
+                self.order.append(number)
+                self.running.add(number)
+                self.ends[number].wait(20)
+                self.running.discard(number)
+        before = len(self.turns.line) + len(self.order)
+        self.threads.append(threading.Thread(target=check, daemon=True))
+        self.threads[-1].start()
+        while len(self.turns.line) + len(self.order) == before:
+            time.sleep(0.001)
+
+    def run(self, *numbers: int) -> bool:
+        """Whether these run now or in a moment, and no other."""
+        until = time.monotonic() + 5
+        while self.running != set(numbers) and time.monotonic() < until:
+            time.sleep(0.01)
+        time.sleep(0.1)
+        return self.running == set(numbers)
+
+    def end(self) -> None:
+        for event in self.ends:
+            event.set()
+        for thread in self.threads:
+            thread.join(20)
+
+
+def shares_memory(folder: Path) -> list[str]:
+    """What is wrong with how many checks run at once where all jobs share a memory."""
+    global FRESH, LOOK, SLOT_QUIET
+    before, wrong, LOOK = (FRESH, LOOK, SLOT_QUIET), [], 0.02
+
+    def expect(what: str, fine: bool) -> None:
+        if not fine:
+            wrong.append(f"checks that share the memory of all jobs: {what}")
+
+    for what, memory, fresh, room, count in (
+            ("a full one", Memory(0), 60, ROOM, 1), ("room for less than one more and the one that began", Memory(3.9), 60, ROOM, 1),
+            ("room for one more and the one that began", Memory(4), 60, ROOM, 2), ("an empty one", Memory(64), 60, ROOM, 6),
+            ("room for one more, and the others have taken theirs", Memory(2), 0, ROOM, 6),
+            ("no room for one more, and the others have taken theirs", Memory(1.9), 0, ROOM, 1),
+            ("small ones", Memory(6), 60, ROOM_CHECKER, 6), ("none", None, 60, ROOM, 6)):
+        FRESH = fresh
+        checks = Checks(Turns(6, memory), 8, room)
+        expect(f"{what}: {checks.running} run, not {count}", checks.run(*range(count)))
+        checks.end()
+        expect(f"{what}: not each one ran, or not in turn", sorted(checks.order) == [*range(8)])
+    FRESH, SLOT_QUIET, memory = 60, 0.2, Memory(0)
+    with contextlib.redirect_stderr(io.StringIO()) as said:
+        checks = Checks(Turns(6, memory, ". Elsewhere"), 6)
+        expect("the first does not run", checks.run(0))
+        time.sleep(0.3)
+        checks.ends[0].set()
+        expect("one ends, and the next does not start alone", checks.run(1))
+        checks.ends[1].set()
+        expect("one more ends, and the next does not start alone", checks.run(2))
+        time.sleep(0.3)
+        memory.gigabytes = 64
+        expect("the job of somebody else ends, and the others go on waiting", checks.run(2, 3, 4, 5))
+        checks.end()
+    expect(f"a long wait is not said once: {said.getvalue()!r}", said.getvalue().count(
+        f"waits for memory: 0 GB free, 4 GB needed. `{SLOT} --status` shows who uses it. Elsewhere\n") == 1 == said.getvalue().count("\n"))
+    write(folder, {"tmp/x": ""})
+    runner = Runner(argparse.Namespace(base=folder, logs=folder, home=folder))
+    runner.limited, runner.turns.shared, SLOT_QUIET = [], Memory(0), 60
+    checks = Checks(runner.turns, 1)
+    timer = threading.Timer(3, checks.end)
+    timer.start()
+    with contextlib.redirect_stderr(io.StringIO()) as said:
+        done = runner.run("x", ["true"], 2)
+    expect(f"the wait counts for the time limit, or a short one is said: {done} {said.getvalue()!r}", done.code == 0 and not said.getvalue())
+    timer.join()
+    group, jobs = folder / "group", argparse.Namespace(limit=5, folder=folder / "no-job-yet")
+    found = Shared({"find_slice": lambda: argparse.Namespace(limit=5, folder=group), "in_use": lambda path: 3 if path == group else 0}, jobs)
+    group.mkdir()
+    expect("before the first job", found.free() == 2)
+    FRESH, LOOK, SLOT_QUIET = before
+    return wrong
+
+
 def sets_up(folder: Path) -> list[str]:
     """What is wrong with how `setup` gets everystate, tried on a stand-in: only the pinned bytes are kept, and `setup --check`
     names it when it is missing."""
@@ -3252,7 +3427,8 @@ def self_test() -> int:
                     pass
                 if target.exists() != fine or list(Path(folder).glob("*.part")):
                     failures.append("download: only the pinned bytes may be kept")
-        failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits"))
+        failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
+            + shares_memory(Path(folder, "memory"))
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
             ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),
