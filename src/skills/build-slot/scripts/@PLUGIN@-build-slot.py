@@ -8,14 +8,18 @@
     @PLUGIN@-build-slot --status                         print the slots, who waits, and the memory limit and its use
     @PLUGIN@-build-slot --help                           print this help
 
-Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user. Where the team's list of computers
-(--there, below) names a folder with the places of this one, these places are the slots: for all its users, and for the
-builds that other computers send. Who has waited for 10 seconds is told once when a computer of that list has a free place.
+Callers wait in arrival order (FIFO). Every copy on a machine shares one queue per user, with two slots. When both are busy,
+the first in the queue takes a third one after 10 seconds if this computer has room (Linux): in the last minute work waited less
+than 25% of the time for a processor and less than 40% for the disk, 6 GB of memory are available, and a third of the memory
+limit below is free. --status says whether there is room, and why not. Where the team's list of computers (--there, below)
+names a folder with the places of this one, these places are the slots, and there is no third one: for all its users, and for
+the builds that other computers send. Who has waited for 10 seconds is told once when a computer of that list has a free place.
 
 Environment (exported by the caller):
-    SWE_BUILD_SLOT_MAX      builds that run at once (default 2); every caller of one queue should use the same
-                            value: the oldest waiter takes the next slot within its own MAX, so mixed values run
-                            up to the largest MAX at once and a waiter with a smaller one holds back those behind it.
+    SWE_BUILD_SLOT_MAX      builds that run at once: exactly so many (default: 2, and one more while there is room);
+                            every caller of one queue should use the same value: the oldest waiter takes the next slot
+                            within its own MAX, so mixed values run up to the largest MAX at once and a waiter with a
+                            smaller one holds back those behind it.
                             Of the places in the team's list it can only leave some out (default: all)
     SWE_BUILD_SLOT_JOBS     job count given to the build tools below (default 6)
     SWE_BUILD_SLOT_TIMEOUT  seconds to wait for a slot, then exit 75 without running (default: no limit)
@@ -86,8 +90,8 @@ Layout of the queue directory (stable; other copies of this script rely on it):
     counter            the last ticket number given out
     tickets/<12-digit number>-<pid>.ticket
                        one per waiter, locked by it for as long as it waits; an unlocked ticket is dead
-    slot-<n>.lock      one per slot (n from 0), locked while a build holds the slot; with the places of the team's
-                       list the files place-<n>.lock in their folder instead
+    slot-<n>.lock      one per slot (n from 0; without SWE_BUILD_SLOT_MAX 2 is the one more), locked while a build
+                       holds the slot; with the places of the team's list the files place-<n>.lock in their folder instead
     slot-<n>.owner     token, wrapper pid and program name (never the arguments) of the holder, then the build's
                        pid once it starts; a nested call checks its token. Only builds of this user here have one
 On Linux and macOS the directory and its files are readable by the user only (0700 and 0600).
@@ -154,6 +158,10 @@ REPORT_MIN = 5.0
 REPORT_EVERY = 60.0
 # Seconds that a call waits here before it asks whether another computer has a place; the second when --there has just asked.
 ELSEWHERE, ASKED = 10.0, 300.0
+# When both slots are busy the first in the queue may take one more: after so many seconds, and while work waited for a processor
+# and for the disk less than these shares of the last minute (in percent) and so many bytes of memory are available.
+MORE_AFTER, ROOM_CPU, ROOM_DISK, ROOM_MEMORY = 10.0, 25.0, 40.0, 6 * 2**30
+ROOM_AGAIN = 2.0  # seconds between two looks for it: the kernel counts these shares anew as often
 
 
 class Interrupted(Exception):
@@ -382,6 +390,31 @@ def slot_files(base: Path) -> list[Path]:
     return [base / f"slot-{index}.lock" for index in range(env_int(MAX_ENV, 2, 1))]
 
 
+def one_more(base: Path, files: list[Path]) -> Path | None:
+    """The lock file of the slot that there is only while this computer has room. The places of a computer are shared with others,
+    and who sets the number of builds gets that number: then there is none."""
+    if files[0].parent != base or os.environ.get(MAX_ENV, "").strip():
+        return None
+    return base / f"slot-{len(files)}.lock"
+
+
+def no_room() -> str:
+    """Why this computer has no room for one more build now; nothing when it has."""
+    for kind, most, what in (("cpu", ROOM_CPU, "a processor"), ("io", ROOM_DISK, "the disk")):
+        waited = pressure(kind)
+        if waited is None:
+            return "this system does not say how long its work waits"
+        if waited >= most:
+            return f"work waited for {what} {waited:.0f}% of the last minute, and less than {most:.0f}% is room"
+    available, jobs = number(Path("/proc/meminfo"), "MemAvailable:") * 1024, find_slice()
+    if available < ROOM_MEMORY:
+        return f"{size(available)} of memory available, {size(ROOM_MEMORY)} needed"
+    left = max(0, jobs.limit - in_use(jobs.folder)) if jobs else 0
+    if jobs and left < jobs.limit // 3:
+        return f"{size(left)} left in {jobs.name}, a third of its {size(jobs.limit)} needed"
+    return ""
+
+
 def place_files(folder: str) -> list[Path]:
     """The places that all users of a computer share: a file for each. They are made once, and nothing here makes one."""
     found = [Path(folder) / name for name in sorted(os.listdir(folder)) if re.fullmatch(r"place-\d+\.lock", name)]
@@ -411,17 +444,23 @@ def wait_for_slot(base: Path, files: list[Path], timeout: int, memory: int | Non
     reported_at = 0.0
     reported = None
     asks = 0
+    more, ahead, looked = one_more(base, files), None, 0.0
     try:
         while True:
+            room = False  # looked for without the lock of the queue, since systemd may take its time to answer
+            now = time.monotonic()
+            if more and ahead == 0 and now - started >= MORE_AFTER and now - looked >= ROOM_AGAIN and not is_locked(more):
+                room, looked = not no_room(), now
             with queue:
                 ahead = ticket.ahead()
-                taken = take_free_slot(base, files) if ahead == 0 else None
+                taken = take_free_slot(base, [*files, more] if room else files) if ahead == 0 else None
                 if taken:
                     ticket.leave()
             if taken:
                 waited = time.monotonic() - started
                 if reported is not None:
-                    say(f"got slot {taken[0]} after {waited:.0f}s")
+                    say(f"got slot {taken[0]} after {waited:.0f}s"
+                        + (": one more, since this computer has room" if taken[0] == len(files) else ""))
                 return taken
             now = time.monotonic()
             if timeout and now - started >= timeout:
@@ -430,8 +469,9 @@ def wait_for_slot(base: Path, files: list[Path], timeout: int, memory: int | Non
             position = ahead + 1
             if reported is None or (position != reported and now - reported_at >= REPORT_MIN) \
                     or now - reported_at >= REPORT_EVERY:
-                busy = sum(map(is_locked, files))
-                say(f"waiting for a build slot: position {position} in the queue, {busy} of {len(files)} "
+                there_are = [*files, more] if more and is_locked(more) else files
+                busy = sum(map(is_locked, there_are))
+                say(f"waiting for a build slot: position {position} in the queue, {busy} of {len(there_are)} "
                     f"slots busy, {now - started:.0f}s so far ({files[0].parent})")
                 reported, reported_at = position, now
             if not asks and now - started >= patience and hasattr(os, "fork"):
@@ -451,13 +491,14 @@ def in_slot(base: Path, files: list[Path]) -> bool:
     """An outer build-slot already holds a slot for this process tree."""
     raw = os.environ.get(HOLDER_ENV, "")
     index, _, token = raw.partition(":")
-    if not index.isdigit() or not token or int(index) >= len(files):
+    if not index.isdigit() or not token:
         return False
+    file = files[int(index)] if int(index) < len(files) else base / f"slot-{index}.lock"  # one more, or a larger MAX outside
     try:
         owner = (base / f"slot-{index}.owner").read_text(encoding="utf-8").split("\n", 1)[0]
     except OSError:
         return False
-    return owner == token and is_locked(files[int(index)])
+    return owner == token and is_locked(file)
 
 
 # --- Windows Job Object -----------------------------------------------------------------------------
@@ -1161,9 +1202,13 @@ def main_status() -> int:
     files = slot_files(base)
     shared = "" if files[0].parent == base else f": the places of this computer in {files[0].parent}"
     print(f"queue {base}, {len(files)} slots{shared}")
-    for index, file in enumerate(files):
+    more = one_more(base, files)
+    for index, file in enumerate([*files, more] if more else files):
         detail = "free"
-        if is_locked(file):
+        if file == more and not is_locked(file):
+            why = no_room()
+            detail = f"closed, no room for one more build now: {why}" if why else "free, there is room for one more build now"
+        elif is_locked(file):
             lines = holder(base, index, file)
             detail = f"busy  {shown(lines[2])}, wrapper pid {lines[1]}" if len(lines) > 2 \
                 else "busy  with a job of another user, or one that another computer sent"
@@ -1204,12 +1249,12 @@ def print_memory() -> None:
 # there_program() sends the functions of OVER_THERE and nothing else of this file: one argument of a command may have 128 KB,
 # and this file grows. So they use only each other and the names that there_program() sets.
 
-def pressure(kind: str) -> float:
-    """The share of the last minute in which work waited for it, in percent; 0 when the kernel does not say."""
+def pressure(kind: str) -> float | None:
+    """The share of the last minute in which work waited for it, in percent; None when the kernel does not say."""
     try:
         return float(re.search(r"avg60=([\d.]+)", Path(f"/proc/pressure/{kind}").read_text(encoding="ascii"))[1])
     except (OSError, TypeError):
-        return 0.0
+        return None
 
 
 def work_folder(computer: dict) -> Path:
@@ -1256,7 +1301,7 @@ def look(computer: dict, thorough: bool = False) -> dict:
     """What is free here, and in `why` what keeps this computer from taking a job now."""
     found = {"host": os.uname().nodename, "free": 0, "places": 0, "why": "", "disk_gb": 0.0,
              "memory_gb": number(Path("/proc/meminfo"), "MemAvailable:") / 2**20,
-             **{kind: pressure(kind) for kind in ("cpu", "memory", "io")}}
+             **{kind: pressure(kind) or 0.0 for kind in ("cpu", "memory", "io")}}
     try:
         found["disk_gb"] = shutil.disk_usage(work_folder(computer)).free / 1e9
         files = places_there(computer)

@@ -8,9 +8,9 @@ metadata:
 
 # Build slot
 
-At most 2 heavy builds run at once on this machine (per user, or for all together where [the team's
-list](references/another-computer.md) says so); the others wait in arrival order. Builds and heavy tests share one
-[memory limit](#memory).
+Two heavy builds run at once on this machine, and a third one while it has room; the others wait in arrival order. They count
+per user, or for all users together where [the team's list](references/another-computer.md#the-places) says so: then there is no
+third one. Builds and heavy tests share one [memory limit](#memory).
 
 ```bash
 @PLUGIN@-build-slot --there <command> [args...]      # more than a minute or 2 GB: on another computer, else here
@@ -20,9 +20,10 @@ list](references/another-computer.md) says so); the others wait in arrival order
 ```
 
 The command runs as given, with no shell (for `&&` or a pipe, make one call per command), and its exit code is
-returned. `--status` prints the slots, who waits and the memory in use; `--help` prints the settings and the details. Not
-found? Run the script by its full path, `python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` (`python` or `py` on Windows,
-`<skill-dir>` is this file's directory), and tell the user `make install` puts the command in `~/.local/bin`.
+returned. `--status` prints the slots, whether there is room for a third build, who waits and the memory in use; `--help` prints
+the settings and the details. Not found? Run the script by its full path,
+`python3 "<skill-dir>/scripts/@PLUGIN@-build-slot.py"` (`python` or `py` on Windows, `<skill-dir>` is this file's directory), and
+tell the user `make install` puts the command in `~/.local/bin`.
 
 ## Steps
 
@@ -168,8 +169,8 @@ verify:
 
 `@PLUGIN@-build-slot --help` lists them. The ones you meet: `SWE_BUILD_SLOT_TIMEOUT=<seconds>` gives up waiting and exits
 `75` without running the command; `143` means it was cancelled; `137` that it was ended for memory or killed; every other
-code but [`69`](#another-computer) is the command's own. Every caller on a machine uses the same `SWE_BUILD_SLOT_MAX`
-(2).
+code but [`69`](#another-computer) is the command's own. Leave `SWE_BUILD_SLOT_MAX` alone: who sets it gets exactly that number
+of builds at once and no third one, and every caller on the machine would need the same number.
 
 ## Caveats
 

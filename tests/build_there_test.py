@@ -53,6 +53,8 @@ tool = sys.modules["tool"] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 other = json.loads(sys.argv[2])
 tool.in_memory = lambda folder: ""  # these folders may lie in memory: build_slot_test.py has a test for that line
+waited = other.pop("waited", 0)  # how busy this computer is; what is sent there keeps its own look at that one
+tool.pressure = lambda kind: waited
 for name, value in other.items():
     assert hasattr(tool, name), name
     setattr(tool, name, value)
@@ -302,7 +304,7 @@ class ThereTest(unittest.TestCase):
         return path
 
     def command(self, words: tuple[object, ...], other: dict[str, object]) -> list[str]:
-        other = {"BEAT": 0.3, "AGAIN": 0.3, **({} if REAL else {"HOST": "caller"}), **other}
+        other = {"BEAT": 0.3, "AGAIN": 0.3, "ROOM_MEMORY": 0, **({} if REAL else {"HOST": "caller"}), **other}
         option = other.pop("option", ("--there",))
         return [sys.executable, "-c", LAUNCH, str(self.script), json.dumps(other), *option, *map(str, words)]
 
@@ -1779,6 +1781,17 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         self.assertIn(", 1 slots: ", own("--status", SWE_BUILD_SLOT_MAX="1").stdout)
         self.assertIn(", 2 slots: ", own("--status", SWE_BUILD_SLOT_MAX="9").stdout)
         self.assertEqual(sorted(path.name for path in locks.iterdir()), ["place-1.lock", "place-2.lock"])
+        here = {"option": (), "HOST": os.uname().nodename, "MORE_AFTER": 0.1}  # it has room, and still there is no third one
+        self.assertNotIn("slot 2", self.there("--status", **here).stdout)
+        naps = [self.nap(), self.nap()]
+        busy = [self.start("sleep", nap, **here) for nap in naps]
+        wait_until(lambda: all(subprocess.run(["pgrep", "-f", f"^sleep {nap}$"], capture_output=True).returncode == 0 for nap in naps),
+                   what="a build in each place")
+        run = self.there("true", env={"SWE_BUILD_SLOT_TIMEOUT": "2"}, **here)
+        self.assertEqual(run.returncode, 75, run.stderr)
+        for proc in busy:
+            proc.terminate()
+            proc.wait(WAIT)
         for change in (lambda: (locks / "place-1.lock").chmod(0), lambda: shutil.rmtree(locks)):
             change()
             run = own("echo", "still runs")
