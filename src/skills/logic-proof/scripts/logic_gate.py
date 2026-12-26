@@ -31,7 +31,7 @@ they differ, TLC is right.
 
 Up to six checks run at once. Where all jobs of the user share a memory limit (the build-slot skill), one more starts only while
 2 GB of it are free for it, and 2 for each that began in the last minute; 1 for a run of a TLA+ checker. One always runs. A check that
-waits loses nothing of its time limit.
+waits loses nothing of its time limit. One that is ended because that memory was full runs once more, alone.
 
 --there needs the build-slot skill, which knows the computers and sends the files. This program goes along, and so does what
 git says: the list of files, the head, what changed since the base. So nothing but the tools has to be there (`setup`, once,
@@ -107,6 +107,7 @@ MEMORY = "1g"  # the most that one run of either may take
 MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
 SLOT = "@PLUGIN@-build-slot"
 NO_MEMORY = "was ended for memory"  # what that command says when the limit of all jobs ended this one
+ENDED = f"the command {NO_MEMORY} (exit code 137): the jobs in "  # and when that was the limit of all jobs, and none of its own
 SLOT_QUIET = 15  # seconds a build waits for its slot, or a check for memory, before the gate says so
 BUILDERS = {"cargo", "cmake", "go", "make", "maturin"}  # programs that build a whole project; a linter needs no slot
 NATIVE = re.compile(rb"maturin|setuptools[-_]rust|scikit[-_]build|meson-?py")  # what an input of `prepare` names when it builds
@@ -886,14 +887,15 @@ def turns_there(jobs: str, memory: int) -> int:
 
 class Turns:
     """Which checks run now, in the order they came: up to `most` at once. Where all jobs share a memory, a further one starts only
-    while there is room for it, and for each that began a moment ago: that one has not taken its memory yet."""
+    while there is room for it, and for each that began a moment ago: that one has not taken its memory yet. One that runs alone
+    waits until no other runs, and none starts beside it."""
 
     def __init__(self, most: int, shared: Shared | None = None, way: str = "") -> None:
         self.most, self.shared, self.way = most, shared, way
         self.changed = threading.Condition()
         self.line: list[object] = []
         self.began: dict[object, tuple[float, int]] = {}  # of each that runs: when, and the memory it may need
-        self.said = False
+        self.said = self.alone = False
 
     def needed(self, room: int) -> int:
         """The memory that has to be free for one more; 0: it starts whatever is free."""
@@ -901,13 +903,13 @@ class Turns:
         return room + sum(fresh) if self.shared and self.began else 0
 
     @contextlib.contextmanager
-    def one(self, room: int):
+    def one(self, room: int, alone: bool = False):
         me, short = object(), 0.0  # since when only memory is missing
         with self.changed:
-            self.line.append(me)
+            self.line.insert(0 if alone else len(self.line), me)
             try:
                 while True:
-                    first = self.line[0] is me and len(self.began) < self.most
+                    first = self.line[0] is me and not self.alone and len(self.began) < (1 if alone else self.most)
                     if first and (not (needed := self.needed(room)) or self.shared.free() >= needed):
                         break
                     short = first and (short or time.monotonic())
@@ -915,7 +917,7 @@ class Turns:
                         self.said = True
                         say(f"the next check waits for memory: {self.shared.says(needed)}. `{SLOT} --status` shows who uses it{self.way}")
                     self.changed.wait(LOOK if first else None)
-                self.began[me] = time.monotonic(), room
+                self.began[me], self.alone = (time.monotonic(), room), alone
             finally:
                 self.line.remove(me)
                 self.changed.notify_all()
@@ -924,6 +926,7 @@ class Turns:
         finally:
             with self.changed:
                 del self.began[me]
+                self.alone = False  # beside one that runs alone no other ends
                 self.changed.notify_all()
 
 
@@ -957,8 +960,9 @@ class Runner:
 
     def run(self, name: str, command, limit: int, *, values: dict | None = None, env: dict | None = None,
             stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None,
-            room: int = ROOM) -> Done:
-        """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file."""
+            room: int = ROOM, again: bool = False) -> Done:
+        """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file. When the check is ended
+        because all jobs together took too much memory, it runs once `again`, alone."""
         parts, where = (command["run"], self.copy.home / command["dir"]) if isinstance(command, dict) \
             else (command, self.copy.home)
         for key, value in (values or {}).items():
@@ -972,7 +976,7 @@ class Runner:
             parts = [self.slot, "sh", "-c", 'touch "$0" && exec "$@"', str(began), *parts]
         else:
             parts = [*self.limited, *parts]
-        with self.turns.one(room), open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
+        with self.turns.one(room, alone=again), open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
                 (open(stdout, "wb") if stdout else contextlib.nullcontext(err)) as out:
             err.write(f"$ {' '.join(parts)}\n".encode())
             err.flush()
@@ -987,6 +991,9 @@ class Runner:
             code = self.wait(child, limit, began if heavy and self.slot else None, self.way)
             self.running.discard(child)
         text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
+        if code == 137 and ENDED in text[-1000:] and self.turns.shared and not again:
+            say(f"{name} was ended for memory: it runs once more, alone")
+            return self.run(name, command, limit, values=values, env=env, stdin=stdin, stdout=stdout, heavy=heavy, folder=folder, again=True)
         if code and NO_MEMORY in text[-1000:]:  # it gave no answer, like a check that ran out of time
             code = None
         if code != 0:
@@ -3240,12 +3247,15 @@ class Checks:
     """Checks that take their turn, one after the other, and run until they are told to end."""
 
     def __init__(self, turns: Turns, count: int, room: int = 0) -> None:
-        self.running, self.order, self.ends = set(), [], [threading.Event() for _ in range(count)]
+        self.running, self.order, self.ends = set(), [], []
         self.turns, self.room, self.threads = turns, room or ROOM, []
-        for number in range(count):
-            self.add(number)
+        for _ in range(count):
+            self.add()
 
-    def add(self, number: int, **how) -> None:
+    def add(self, **how) -> None:
+        number = len(self.ends)
+        self.ends.append(threading.Event())
+
         def check() -> None:
             with self.turns.one(self.room, **how):
                 self.order.append(number)
@@ -3323,6 +3333,40 @@ def shares_memory(folder: Path) -> list[str]:
     group.mkdir()
     expect("before the first job", found.free() == 2)
     FRESH, LOOK, SLOT_QUIET = before
+    return wrong
+
+
+def runs_again_alone(folder: Path) -> list[str]:
+    """What is wrong with a check that is ended for memory: it runs once more, with no other beside it, and one that failed does not."""
+    wrong, checks = [], Checks(Turns(2, Memory(64)), 3)
+    checks.add(alone=True)
+    for running in (0, 1), (1,), (3,), (2,):
+        if not checks.run(*running):
+            wrong.append(f"beside a check that has to run alone: {checks.running}, not {running}")
+        checks.ends[running[0]].set()
+    checks.end()
+    write(folder, {"tmp/x": ""})
+    shared, own = "the jobs in x.slice share 12 GB", "it reached its own limit of 1 GB, not the one of x.slice"
+    ended = f"{SLOT}: the command {NO_MEMORY} (exit code 137): "
+    other = f"{SLOT}: a process in x.slice {NO_MEMORY} while the command ran, which may be why it failed: {shared}"
+    for what, memory, first, second, code, times in (
+            ("ended once", Memory(64), (137, ended + shared), (0, "fine"), 0, 2),
+            ("ended once, then it fails", Memory(64), (137, ended + shared), (1, "bad"), 1, 2),
+            ("ended twice", Memory(64), (137, ended + shared), (137, ended + shared), None, 2),
+            ("ended by its own limit", Memory(64), (137, ended + own), (0, "fine"), None, 1),
+            ("failed", Memory(64), (1, "bad"), (0, "fine"), 1, 1), ("killed", Memory(64), (137, "bad"), (0, "fine"), 137, 1),
+            ("failed while another one was ended", Memory(64), (3, other), (0, "fine"), None, 1),
+            ("ended without a slice", None, (137, ended + shared), (0, "fine"), None, 1)):
+        runner, log = Runner(argparse.Namespace(base=folder, logs=folder, home=folder)), folder / "times"
+        runner.limited, runner.turns = [], Turns(6, memory)
+        log.write_text("", encoding="utf-8")
+        script = 'echo x >>"$0"; if [ $(wc -l <"$0") = 1 ]; then echo "$2"; exit $1; fi; echo "$4"; exit $3'
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            done = runner.run("x", ["sh", "-c", script, str(log), *map(str, (*first, *second))], 5)
+        ran, last = len(lines_of(log)), first if times == 1 else second
+        if (done.code, done.out.strip(), ran, len(runner.failed), said.getvalue().count("once more, alone")) != \
+                (code, last[1], times, int(code != 0), times - 1):
+            wrong.append(f"a check that is {what}: it ran {ran} times, {done}, {runner.failed}, {said.getvalue()!r}")
     return wrong
 
 
@@ -3428,7 +3472,7 @@ def self_test() -> int:
                 if target.exists() != fine or list(Path(folder).glob("*.part")):
                     failures.append("download: only the pinned bytes may be kept")
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
-            + shares_memory(Path(folder, "memory"))
+            + shares_memory(Path(folder, "memory")) + runs_again_alone(Path(folder, "again"))
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
             ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),

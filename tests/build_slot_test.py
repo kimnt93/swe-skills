@@ -1437,22 +1437,29 @@ class SliceTest(BuildSlotTest):
             self.wait_ok(keeper)
 
     def test_the_gate_of_logic_proof_goes_on_when_a_check_is_ended(self) -> None:
-        home = self.tmp / "project"
+        """It runs once more, alone, and when it is ended again there is no answer."""
+        home, large = self.tmp / "project", "bytearray(400 << 20)"
         home.mkdir()
         (home / "hog.py").write_text("import resource\nprint('own limit', resource.getrlimit(resource.RLIMIT_AS)[0], flush=True)\n"
-                                     "x = bytearray(400 << 20)\nprint('PASSED t::test_a')\n")
+                                     f"x = {large}\nprint('PASSED t::test_a')\n")
         (home / "logic.json").write_text(json.dumps({
             "covered": ["hog.py"], "compile": [["true"]],
             "tests": [{"command": ["sh", "-c", f"ulimit -v 900000; exec '{sys.executable}' hog.py"], "results": "pytest", "files": ["hog.py"]}],
             "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["test_a"]}],
             "faults": [{"id": "A-F1", "file": "hog.py", "find": "400", "replace": "401", "noticed_by": ["A-R1"]}]}))
         gate = DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py"
-        run = subprocess.run([sys.executable, str(gate), "run", "--root", str(home)], cwd=home, capture_output=True, text=True,
-                             env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools")}, timeout=WAIT)
+        check = [sys.executable, str(gate), "run", "--root", str(home)]
+        env, ended = {**self.env, "LOGIC_TOOLS": str(self.tmp / "tools")}, "was ended for memory (exit code 137): the jobs in"
+        run = subprocess.run(check, cwd=home, capture_output=True, text=True, env=env, timeout=WAIT)
         self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
-        self.assertIn(f"was ended for memory (exit code 137): the jobs in {self.slice} share 300 MB", run.stdout)
-        log = next((self.tmp / "tools").rglob("*tests-1.log")).read_text()
-        self.assertIn(f"own limit {900000 * 1024}\n", log, "the check lost its own limit")
+        self.assertIn(f"{ended} {self.slice} share 300 MB", run.stdout)
+        logs = [log.read_text() for log in (self.tmp / "tools").rglob("*tests-1.log")]
+        self.assertEqual([(f"own limit {900000 * 1024}\n" in log, ended in log) for log in logs], [(True, True)] * 2, logs)
+        once = f"try: open({str(self.tmp / 'once')!r}, 'x')\nexcept FileExistsError: pass\nelse: x = {large}"  # too much only the first time
+        (home / "hog.py").write_text((home / "hog.py").read_text().replace(f"x = {large}", once))
+        run = subprocess.run(check, cwd=home, capture_output=True, text=True, env=env, timeout=WAIT)
+        self.assertIn("**Holds:** `A-R1`", run.stdout, run.stderr)
+        self.assertIn("tests-1 was ended for memory: it runs once more, alone\n", run.stderr)
 
     def test_the_gate_of_logic_proof_starts_one_more_check_only_while_the_slice_has_room(self) -> None:
         home, times = self.tmp / "project", self.tmp / "times"
