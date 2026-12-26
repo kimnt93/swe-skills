@@ -175,6 +175,7 @@ It logs in to every computer of the list, tries the limit command, and runs no b
 | It says | Look at |
 |---|---|
 | `2 of 2 places free; ...` | nothing: jobs can go there. The shares of the last minute say what its work waited for. From 50% for a processor on it counts as full: a call without `--on` then runs where it was started, while a slot is free there |
+| `63% for a processor (the builds there 0%, and that counts)` | nothing: the computer is busy with other work, and a build gets its share all the same. [Which number counts](#when-a-computer-is-full) |
 | `not reachable: ...` | the text of `ssh` behind it; then `@PLUGIN@-cli computers check`. `Connection reset by peer` or `the connection was closed at once`: after some failed logins `sshd` takes nobody from that address for 15 seconds and more |
 | `no answer in 8 s` | the line or the computer is busy; try again |
 | `all 2 places are busy` | nothing. Who has them: `lslocks` over there |
@@ -188,3 +189,13 @@ It logs in to every computer of the list, tries the limit command, and runs no b
 | `it has no rsync` | install it there |
 | `off in the list`, `this computer`, `takes no builds` | nothing: `on` is `false`, or you are there, or it only sends |
 | `fields it does not know: ...` | a mistake in the name of a field, or one that another tool uses |
+
+## When a computer is full
+
+What a build would get there decides, not what the others wait for. Each job leaves a note, `<folder>/work/group`: the cgroup above
+its own, in which `limit` puts the jobs. How long that group waited for a processor counts, when it and each one above it has a
+`cpu.weight` of 100, the usual one, or more. With less the others go first, and the whole computer counts. It also does before the
+first job, when the group is gone, and when `limit` gives a job no cgroup of its own.
+
+- On a computer that is always busy, one call with `--on <name>` for each entry leaves the first note.
+- To keep processors for the others, give the slice of the builds a `CPUQuota`, and no `CPUWeight` below 100.

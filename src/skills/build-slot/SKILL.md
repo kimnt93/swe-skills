@@ -80,7 +80,8 @@ output and its exit code. It takes a computer with a free place and enough free 
 ask a bot first; `--there --status` shows them (a high load average alone says nothing). Without a list, or when none takes
 it, the command runs here, in the queue, and one line says why; `--only-there` exits `75` instead. The same happens when work
 over there waited for a processor half of the last minute or more, while a slot is free here and nobody waits for it: here it is
-done sooner. With `--on <name>` the command goes there all the same.
+done sooner. A computer that is busy with other work still takes builds when these get their share: `--there --status` says which
+number counts. With `--on <name>` the command goes there all the same.
 
 - **Worth the way:** a compile or a test run of more than a minute or 2 GB. Each call costs some seconds, the line may carry
   no more than 1 MB per second, and the first build of a repository there starts from nothing.
