@@ -3084,7 +3084,7 @@ def beside_it(folder: Path) -> list[str]:
         if done.returncode or (line and line[1]) != beside or any(x not in done.stderr for x in said) or before != after:
             wrong.append(f"a project with neighbours, {what}: exit {done.returncode}; it wrote into them: "
                          f"{before != after}; not {beside!r} in\n{done.stdout}{done.stderr[-2500:]}")
-        return next((folder / "cache/work").glob("issue-9-*"), None)
+        return next((path for path in (folder / "cache/work").glob("issue-9-*") if path.is_dir()), None)
 
     def head(root: Path) -> str:
         return (git(root, "rev-parse", "HEAD") or "").strip()
