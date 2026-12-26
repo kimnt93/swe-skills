@@ -37,8 +37,10 @@ Environment (exported by the caller):
 Memory (Linux): when the user's systemd knows that slice and it has a MemoryMax, the command runs in it, in a scope of
 its own; its pid, signals, exit code, working directory, environment and slot stay as they are. All jobs in the slice
 share the limit. When it is reached the kernel ends the largest process there and the rest of its job (exit code 137,
-and one line that says so), never what started it. Without the slice the command runs as it is. On every Linux it gets
-the highest oom_score_adj, so a machine without memory ends it before anything else.
+and one line that says so), never what started it. Without the slice the command runs as it is.
+When the computer itself has no memory left, the program that fills it ends first, and a job before the small programs of a
+session: its oom_score_adj is 100 more than that of what started it, and at least 300. A call inside a job adds nothing. Without
+the slice a job may fill the computer itself, with many processes of which none is large. So there it has 1000, and ends first.
 With --memory <size> (500M, 3G) this run has a limit of its own in that slice, without swap: when it reaches it, all of it is
 ended, with exit code 137 and one line that says which limit it was. So has each such call that a script inside a job makes.
 Where nothing can limit it, one line says so and the command runs. With --there the limit of that computer for a job counts,
@@ -713,9 +715,14 @@ def cgroup(pid: int | str) -> str:
     return next((line[3:] for line in lines if line.startswith("0::")), "")
 
 
+def in_job() -> bool:
+    """Whether this call runs inside a job, whose scope and mark for the kernel count for it, too."""
+    return SENT_ENV in os.environ or f"/{slice_name()}/" in cgroup("self")
+
+
 def slice_to_join() -> Slice | None:
     """The slice for a new job; None also for a call inside a job, which stays in the scope of that job."""
-    return None if SENT_ENV in os.environ or f"/{slice_name()}/" in cgroup("self") else find_slice()
+    return None if in_job() else find_slice()
 
 
 def scope_command(jobs: Slice, program: str, on_memory: str, memory: int | None = None) -> list[str]:
@@ -775,12 +782,27 @@ def leaves_slice(argv: list[str]) -> bool:
         and not any(value.startswith("Slice=") for _, value in options)
 
 
-def first_to_go() -> None:
-    """Between fork and exec: when memory runs out the kernel ends this process and those below it first."""
+# When memory runs out the kernel ends the process that has the most of it, and adds to each its mark, in thousandths of all
+# memory and swap of the computer, or of the slice when that is full. systemd gives 200 to the programs of a session.
+
+def first_to_go(limited: bool) -> None:
+    """Between fork and exec: the mark of a job. With the highest one a job of 100 MB goes before any program, however much that
+    has. Only a job without a limit needs that: it can fill the computer with processes that are all small. Another one goes
+    before the small programs of a session, and after one that has a tenth of the memory more."""
+    mark = Path("/proc/self/oom_score_adj")
     try:
-        with open("/proc/self/oom_score_adj", "w", encoding="ascii") as file:
-            file.write("1000")
+        mark.write_text(str(min(1000, max(200, number(mark)) + 100) if limited else 1000), encoding="ascii")
     except OSError:
+        pass
+
+
+def last_to_go() -> None:
+    """The same for the server that compiles for all jobs: less than any of them, whoever started it."""
+    mark = Path("/proc/self/oom_score_adj")
+    try:
+        if number(mark) > 200:
+            mark.write_text("200", encoding="ascii")
+    except OSError:  # it was given by somebody whom only root overrules
         pass
 
 
@@ -867,7 +889,7 @@ def start_sccache(jobs: Slice, env: dict[str, str]) -> None:
             env["SCCACHE_IDLE_TIMEOUT"] = "0"
         subprocess.run([*scope_command(jobs, "sccache", "continue"), program, "--start-server"], env=bus_env(env),
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
-                       preexec_fn=first_to_go)
+                       preexec_fn=last_to_go)
     except (KeyError, OSError, subprocess.SubprocessError):  # KeyError: this user is not in the password database
         pass  # the build starts it, as it does without this
 
@@ -1123,8 +1145,8 @@ def run_in(jobs: Slice | None, argv: list[str], env: dict[str, str], slot_fd: in
         env = bus_env(env)
     if not WINDOWS:
         kwargs["pass_fds"] = fds
-    if sys.platform == "linux":
-        kwargs["preexec_fn"] = first_to_go
+    if sys.platform == "linux" and not in_job():
+        kwargs["preexec_fn"] = lambda: first_to_go(jobs is not None)
     try:
         child = subprocess.Popen(command, env=env, **kwargs)
     except OSError as exc:
@@ -1865,7 +1887,7 @@ sys.exit(128 - code if code < 0 else code)
     begun = time.monotonic()
     try:
         child = subprocess.Popen(command, cwd=folder, env=there_env(computer, job["env"]), stdin=subprocess.DEVNULL,
-                                 start_new_session=True, preexec_fn=first_to_go,
+                                 start_new_session=True, preexec_fn=lambda: first_to_go("limit" in computer),
                                  pass_fds=[lock])  # if this is killed, nobody else gets the copy while the command still runs
     except OSError as error:
         say(f"the limit command over there does not start: {error}")

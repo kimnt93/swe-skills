@@ -2026,6 +2026,24 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         (self.tmp / "a/builds/work/group").mkdir(parents=True)
         self.assertSays(self.there("--on", "a", "true"), "runs on a, ", "ended over there after .*, exit code 0")
 
+    def test_a_job_with_a_limit_ends_after_a_program_that_fills_the_computer(self) -> None:
+        if REAL:
+            self.skipTest("the limit command there may set another mark")
+        mark = self.tmp / "mark"  # it plays the one of the kernel, since only root may set a low one
+        (self.tmp / "mark.py").write_text(f"""
+import pathlib
+def place(path):
+    return pathlib.Path({str(mark)!r}) if str(path) == "/proc/self/oom_score_adj" else path
+pathlib.Path.read_text = lambda path, *a, read=pathlib.Path.read_text, **k: read(place(path), *a, **k)
+pathlib.Path.write_text = lambda path, *a, write=pathlib.Path.write_text, **k: write(place(path), *a, **k)
+""")
+        self.hosts["host-a"]["machine"] = str(self.tmp / "mark.py")
+        for limit, starter, of_job in ((["env"], 0, "300"), (["env"], 250, "350"), (None, 0, "1000")):  # None: it can fill the computer
+            mark.write_text(f"{starter}\n")
+            self.know({name: value for name, value in {**self.a, "limit": limit}.items() if value})
+            self.assertSays(self.there("--only-there", "true"), "runs on a, ")
+            self.assertEqual(mark.read_text().strip(), of_job)
+
     def test_a_limit_command_that_fails_runs_nothing(self) -> None:
         for limit, why, status in ((["false"], "failed with exit code 1, so the command did not run", "fails with exit code 1"),
                                    (["/does/not/exist"], "does not start: .*No such file", "fails: .*No such file")):
