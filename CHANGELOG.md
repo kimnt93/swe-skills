@@ -161,6 +161,8 @@ Builds on a shared machine:
 - `logic_gate.py run` looks at the memory that all jobs share before it starts one more check: it fills no `jobs.slice` any more in which
   others build. One check always runs, a wait does not count for its time limit, and a long one is said. With room, or without a
   slice, as many run at once as before.
+- A check of `logic_gate.py run` that is ended because the memory of all jobs was full runs once more, alone, so the whole check need
+  not. Ended again, it is "not proved", as before.
 
 Services, data and frontends:
 

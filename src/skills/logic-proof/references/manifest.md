@@ -113,10 +113,10 @@ waits for a slot of the `build-slot` skill, when that is installed, only if it b
 input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Where the user's
 systemd has a memory limit for all jobs (that skill's page), each check runs under it by itself, beside its own limit: do not wrap the gate.
 While the jobs leave little room there, fewer checks run at once: the wait does not count for a `timeout`, and a long one is said on stderr.
-A check that is ended for memory is "not proved", and the others go on. Only one TLC runs at a time, with a small heap. It starts for a
-model only when no rule of it is broken, but for those marked `known_broken`. Without Java `run`, `save` and `changed` work as usual, and
-`run --full` says "not proved: the final check needs Java" for the rules with a model, exit 2. In CI run it nightly, or by hand; it is not a
-required check.
+A check that is ended because the memory of all jobs was full runs once more, alone; ended again, it is "not proved", and the others go on.
+Only one TLC runs at a time, with a small heap. It starts for a model only when no rule of it is broken, but for those marked
+`known_broken`. Without Java `run`, `save` and `changed` work as usual, and `run --full` says "not proved: the final check needs Java" for
+the rules with a model, exit 2. In CI run it nightly, or by hand; it is not a required check.
 
 **Neighbours.** What `Cargo.toml`, `pyproject.toml`, `package.json`, `go.mod` or `go.work` names by path in another repository
 (`../library`), and what that one names, is copied too. It lies beside the project as it does here, and the copy of the project
