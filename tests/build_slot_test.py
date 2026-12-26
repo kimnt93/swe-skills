@@ -1466,8 +1466,8 @@ class SliceTest(BuildSlotTest):
             keeper, started, release, _ = self.holder("keeper")
             wait_until(started.exists, what="a job that keeps the slice")
             self.assertEqual(self.run_wrapper(["--no-slot", *py(f"open({temp!r} + '/data', 'wb').write(bytes(50 << 20))")]).returncode, 0)
-            self.assertRegex(self.run_wrapper(["--status"]).stdout,
-                             rf"\nmemory limit: {self.slice}, [56]\d MB of 300 MB used, 50 MB of it by files in memory, ")
+            text = rf"\nmemory limit: {self.slice}, [56]\d MB of 300 MB used, 50 MB of it by files in memory, "
+            wait_until(lambda: re.search(text, self.run_wrapper(["--status"]).stdout), 15, "the kernel to count it, some seconds late")
             release.touch()
             self.wait_ok(keeper)
 
