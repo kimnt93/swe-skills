@@ -305,7 +305,7 @@ class ThereTest(unittest.TestCase):
         return path
 
     def command(self, words: tuple[object, ...], other: dict[str, object]) -> list[str]:
-        other = {"BEAT": 0.3, "AGAIN": 0.3, "ROOM_MEMORY": 0, **({"FULL": 1000.0} if REAL else {"HOST": "caller"}), **other}
+        other = {"BEAT": 0.3, "AGAIN": 0.3, "ROOM_MEMORY": 0, "MORE_APART": 0, **({"FULL": 1000.0} if REAL else {"HOST": "caller"}), **other}
         option = other.pop("option", ("--there",))
         return [sys.executable, "-c", LAUNCH, str(self.script), json.dumps(other), *option, *map(str, words)]
 
@@ -1782,8 +1782,8 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         self.assertIn(", 1 slots: ", own("--status", SWE_BUILD_SLOT_MAX="1").stdout)
         self.assertIn(", 2 slots: ", own("--status", SWE_BUILD_SLOT_MAX="9").stdout)
         self.assertEqual(sorted(path.name for path in locks.iterdir()), ["place-1.lock", "place-2.lock"])
-        here = {"option": (), "HOST": os.uname().nodename, "MORE_AFTER": 0.1}  # it has room, and still there is no third one
-        self.assertNotIn("slot 2", self.there("--status", **here).stdout)
+        here = {"option": (), "HOST": os.uname().nodename, "MORE_AFTER": 0.1}  # it has room, and still there is no more
+        self.assertNotIn("one more", self.there("--status", **here).stdout)
         naps = [self.nap(), self.nap()]
         busy = [self.start("sleep", nap, **here) for nap in naps]
         wait_until(lambda: all(subprocess.run(["pgrep", "-f", f"^sleep {nap}$"], capture_output=True).returncode == 0 for nap in naps),

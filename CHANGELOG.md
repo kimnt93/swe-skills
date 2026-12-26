@@ -122,8 +122,8 @@ Builds on a shared machine:
   `pyproject.toml`, `package.json`, `go.mod`, `go.work`), and those that they name. `--with` is only for what no manifest names.
 - `logic_gate.py` does the same, here and with `--there`: a project that needs `../library` is checked where it is, without a
   copy made by hand. The report names each such repository with its commit, and says when it has uncommitted changes.
-- `swe-build-slot` runs a third build while this computer has room: when both slots are busy, the first in the queue takes it after ten
-  seconds. `--status` says whether there is room, and why not. Linux only, and not where a list of computers names the places of this
+- `swe-build-slot` runs up to two more builds while this computer has room: when both slots are busy, the first in the queue starts after
+  ten seconds, and at least 30 seconds after the last such start. `--status` says whether there is room, and why not. Linux only, and not where a list of computers names the places of this
   one. `SWE_BUILD_SLOT_MAX=2` keeps it at two.
 - `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
   free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.

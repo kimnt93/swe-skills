@@ -51,7 +51,8 @@ WAIT = 30.0
 
 
 # The command on a computer whose kernel says what a file says: the shares of the last minute, and the memory that is available.
-# After the file comes how long the first in the queue waits for one more slot; nothing: as long as it does.
+# After the file comes how long the first in the queue waits for one more slot, and how much time lies between two such starts;
+# nothing: as long as it does.
 KERNEL = """
 import importlib.util, json, pathlib, sys
 spec = importlib.util.spec_from_file_location("tool", sys.argv[1])
@@ -69,7 +70,7 @@ def said(path, *how, **more):
     return read(path, *how, **more)
 pathlib.Path.read_text = said
 if sys.argv[3]:
-    tool.MORE_AFTER, tool.ROOM_AGAIN = float(sys.argv[3]), 0.1
+    (tool.MORE_AFTER, tool.MORE_APART), tool.ROOM_AGAIN = map(float, sys.argv[3].split()), 0.1
 sys.exit(tool.main(sys.argv[4:]))
 """
 OLDER = "5ab30548fb0e976419697b9a997d5e7b86760cb1"  # the last commit whose command knows two slots and no more
@@ -315,7 +316,7 @@ class BuildSlotTest(WrapperTest):
 
     ROOM = {"cpu": 24.9, "io": 39.9, "gb": 6}
 
-    def kernel(self, after: str = "0.3", **facts: float | None) -> list[str]:
+    def kernel(self, after: str = "0.3 0", **facts: float | None) -> list[str]:
         """The start of a call on a computer that has room, but for these facts; the calls that run already see them, too."""
         path = self.tmp / "kernel.json"
         path.with_suffix(".new").write_text(json.dumps({**self.ROOM, **facts}))
@@ -354,24 +355,50 @@ class BuildSlotTest(WrapperTest):
                 self.kernel(**facts)
                 time.sleep(1.0)
                 self.assertFalse(started.exists(), waiting.log.read_text())
-                self.assertIn(f"\nslot 2: closed, no room for one more build now: {why}\n1 waiting\n", self.status(call))
+                self.assertRegex(self.status(call), rf"\nslot 1: busy .*\none more: no room now, {why}\n1 waiting\n")
         self.assertIn("2 of 2 slots busy", waiting.log.read_text())
         self.kernel()
         wait_until(started.exists, what="one more build")
         self.assertRegex(waiting.log.read_text(), r"got slot 2 after \d+s: one more, since this computer has room\n")
         wait_until(lambda: ", build pid " in self.status(call).split("slot 2: ")[1], what="its pid")
-        self.assertRegex(self.status(call), rf"\nslot 2: busy  \S+, wrapper pid {waiting.pid}, build pid \d+\n0 waiting\n")
-        fourth, fourth_started, fourth_release, _ = self.holder("d", wrapper=call)
-        wait_until(lambda: "3 of 3 slots busy" in fourth.log.read_text(), what="the fourth build in the queue")
+        self.assertRegex(self.status(call), rf"\nslot 2: busy  \S+, wrapper pid {waiting.pid}, build pid \d+\none more: there is room now\n0 waiting\n")
+        fourth = self.holder("d", wrapper=call)
+        wait_until(fourth[1].exists, what="a second one more")
+        self.assertRegex(self.status(call), r"\nslot 3: busy .*\n0 waiting\n")
+        fifth = self.holder("e", wrapper=call)
+        wait_until(lambda: "4 of 4 slots busy" in fifth[0].log.read_text(), what="the fifth build in the queue")
         time.sleep(1.0)
-        self.assertFalse(fourth_started.exists(), "there is only one more")
+        self.assertFalse(fifth[1].exists(), "there are only two more")
         release.touch()
-        wait_until(fourth_started.exists, what="the fourth build in the slot of the third")
-        for one in (*holders, (None, None, fourth_release)):
+        wait_until(fifth[1].exists, what="the fifth build in the slot of the third")
+        for one in (*holders, fourth, fifth):
             one[2].touch()
         for proc in self.procs:
             self.wait_ok(proc)
-        self.assertIn("\nslot 1: free\nslot 2: free, there is room for one more build now\n0 waiting\n", self.status(call))
+        self.assertIn("\nslot 1: free\none more: there is room now\n0 waiting\n", self.status(call))
+
+    def test_between_two_starts_of_one_more_lies_time(self) -> None:
+        """So that the pressure shows the first one before the second. Also in the slot of one that has ended meanwhile."""
+        self.both_busy()
+        call = self.kernel(after="0.3 3")
+        begun = []
+        for name in ("c", "d", "e", "f"):
+            proc, started, release, _ = self.holder(name, wrapper=call)
+            wait_until(started.exists, what=name)
+            begun.append(time.monotonic())
+            if name != "c":
+                release.touch()
+                self.wait_ok(proc)
+        for one, two in zip(begun, begun[1:]):
+            self.assertGreater(two - one, 2)
+        call = self.kernel(after="")
+        for file in ("slot-2.lock", "slot-3.lock"):
+            for ago, said in ((27, r"one more: no room now, one more started 2[789] s ago, and 30 s lie between two such starts"),
+                              (31, "one more: there is room now"), (-3600, "one more: there is room now")):
+                for other in ("slot-2.lock", "slot-3.lock"):
+                    os.utime(self.queue / other, (0, 0))
+                os.utime(self.queue / file, (time.time() - ago,) * 2)
+                self.assertRegex(self.status(call), said)
 
     def test_the_first_waits_ten_seconds_for_one_more(self) -> None:
         self.both_busy()
@@ -387,7 +414,7 @@ class BuildSlotTest(WrapperTest):
         for number, code in (("2", 75), ("", 0)):
             proc = self.start(self.appender(f"max{number}"), wrapper=call, SWE_BUILD_SLOT_MAX=number, SWE_BUILD_SLOT_TIMEOUT="3")
             self.wait_ok(proc, code)
-            self.assertEqual("slot 2" in self.status(call, SWE_BUILD_SLOT_MAX=number), not number)
+            self.assertEqual("one more" in self.status(call, SWE_BUILD_SLOT_MAX=number), not number)
         self.assertEqual(self.order(), ["max"])
 
     def test_a_call_inside_the_one_more_takes_no_other_slot(self) -> None:
@@ -1087,7 +1114,7 @@ class SliceTest(BuildSlotTest):
         waiting, started, _, _ = self.holder("c", wrapper=call)
         time.sleep(1.5)
         self.assertFalse(started.exists(), waiting.log.read_text())
-        self.assertRegex(self.status(call), rf"\nslot 2: closed, no room for one more build now: \d+ MB left in {self.slice}, a third of its 300 MB needed\n")
+        self.assertRegex(self.status(call), rf"\none more: no room now, \d+ MB left in {self.slice}, a third of its 300 MB needed\n")
         large.touch()
         wait_until(started.exists, what="one more build")
 
