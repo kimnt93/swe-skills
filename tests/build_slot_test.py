@@ -197,6 +197,22 @@ class WrapperTest(unittest.TestCase):
         self.assertEqual(proc.wait(timeout=WAIT), code, proc.log.read_text())
 
 
+    def mark(self, starter: int, calls: int = 1, **env: str) -> str:
+        """The oom_score_adj of a job that is started by a program with this one, through so many calls inside each other. A file
+        plays the one of the kernel, since only root may set a low one."""
+        file = self.tmp / "mark"
+        file.write_text(f"{starter}\n")
+        other = ("import pathlib, runpy, sys\nread, write = pathlib.Path.read_text, pathlib.Path.write_text\n"
+                 "place = lambda path, file=pathlib.Path(sys.argv.pop(1)): file if str(path) == '/proc/self/oom_score_adj' else path\n"
+                 "pathlib.Path.read_text = lambda path, **how: read(place(path), **how)\n"
+                 "pathlib.Path.write_text = lambda path, *text, **how: write(place(path), *text, **how)\n"
+                 "sys.argv.pop(0)\nrunpy.run_path(sys.argv[0], run_name='__main__')")
+        run = subprocess.run([*[sys.executable, "-c", other, str(file), str(SCRIPT), "--no-slot"] * calls, *py("pass")], cwd=DISK,
+                             env={**self.env, **env}, capture_output=True, text=True, timeout=WAIT)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return file.read_text().strip()
+
+
 class BuildSlotTest(WrapperTest):
 
     def test_exit_code_is_the_commands(self) -> None:
@@ -984,6 +1000,7 @@ class BuildSlotTest(WrapperTest):
         self.assertEqual((tools / "arg.txt").read_text().strip(), "hello")
 
 
+OWN_MARK = Path("/proc/self/oom_score_adj").read_text().strip() if sys.platform == "linux" else ""
 FACTS = """
 import json, os, resource
 fields = dict(line.split(":", 1) for line in open("/proc/self/status"))
@@ -1165,8 +1182,18 @@ class NoSliceTest(WrapperTest):
             given = (self.tmp / "options").read_text()
             self.assertEqual([x for x in ("OOMPolicy=kill", "--expand-environment=no") if x in given], list(options), version)
 
-    def test_the_kernel_ends_the_command_before_other_programs(self) -> None:
-        self.assertEqual(json.loads(self.run_wrapper(py(FACTS)).stdout)["oom"], "1000")
+    def test_a_job_that_nothing_limits_ends_before_any_other_program(self) -> None:
+        """It can fill the computer with processes that are all small."""
+        broken = self.programs("LoadState=loaded\\nMemoryMax=1048576\\nMemorySwapMax=0\\nControlGroup=/x\\n")
+        for more in ({}, {**broken, "SWE_JOBS_SLICE": "mine"}):
+            for options in ([], ["--no-slot"]):
+                self.assertEqual(json.loads(self.run_wrapper([*options, *py(FACTS)], **more).stdout)["oom"], "1000")
+            for starter in (-500, 0, 200, 950, 1000):
+                self.assertEqual(self.mark(starter, **more), "1000", starter)
+
+    def test_a_job_that_was_sent_keeps_its_mark(self) -> None:
+        self.assertEqual(json.loads(self.run_wrapper(py(FACTS), SWE_BUILD_SLOT_SENT="1").stdout)["oom"], OWN_MARK)
+        self.assertEqual(self.mark(300, SWE_BUILD_SLOT_SENT="1"), "300")
 
 
 def systemd_slice(name: str, limit: int) -> str:
@@ -1222,13 +1249,21 @@ class SliceTest(BuildSlotTest):
             self.assertIn(f"/{self.slice}/", inside["cgroup"])
             self.assertNotIn(self.slice, plain["cgroup"])
             for run in (plain, inside):
-                del run["cgroup"], run["pid"], run["group"], run["env"]["SWE_JOBS_SLICE"]
+                del run["cgroup"], run["pid"], run["group"], run["env"]["SWE_JOBS_SLICE"], run["oom"]
             self.assertEqual(inside, plain)
         proc, started, release, _ = self.holder("h")
         wait_until(lambda: started.exists() and started.read_text(), what="the build")
         wait_until(lambda: (self.queue / "slot-0.owner").read_text().split("\n")[3] == started.read_text(), what="its pid in the owner file")
         release.touch()
         self.wait_ok(proc)
+
+    def test_a_job_goes_before_the_small_programs_of_a_session_and_after_a_large_one(self) -> None:
+        for starter, mark in ((-500, "300"), (0, "300"), (100, "300"), (200, "300"), (201, "301"), (300, "400"), (900, "1000"), (950, "1000"),
+                              (1000, "1000")):
+            self.assertEqual(self.mark(starter), mark, starter)
+        self.assertEqual([self.mark(200, calls) for calls in (2, 3)], ["300", "300"], "a call inside a job adds nothing")
+        for options in ([], ["--no-slot"], ["--no-slot", "--memory", "100M"]):  # and what the kernel says of a real one
+            self.assertEqual(json.loads(self.run_wrapper([*options, *py(FACTS)]).stdout)["oom"], str(min(1000, max(200, int(OWN_MARK)) + 100)))
 
     def test_without_the_variables_of_a_login_it_finds_systemd_and_adds_none(self) -> None:
         for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "INVOCATION_ID"):
@@ -1587,6 +1622,8 @@ while True:
         server, = self.servers()
         self.assertFalse(self.gone(server), "the server ended with the job")
         self.assertIn(self.slice, Path(f"/proc/{server}/cgroup").read_text())
+        self.assertLess(int(Path(f"/proc/{server}/oom_score_adj").read_text()), int(json.loads(self.run_wrapper(py(FACTS)).stdout)["oom"]),
+                        "it goes before a job of the same size")
         self.assertTrue(self.slot_free(), "the server holds the slot")
         self.assertEqual(self.run_wrapper(py("pass"), RUSTC_WRAPPER="").stderr, "")
         self.assertEqual(self.servers(), [server], "one server is enough")
@@ -1665,6 +1702,18 @@ while True:
             with self.subTest(**own):
                 server = self.first_server(**self.OWN, **own)
                 self.assertEqual({name: server.get(name) for name in {**self.OWN, **own}}, {**self.OWN, **own})
+
+    def test_the_sccache_server_has_a_lower_mark_than_every_job(self) -> None:
+        """Whoever started it: that is only the first of all who use it."""
+        tools, seen = self.tmp / "tools", self.tmp / "seen"
+        tools.mkdir()
+        (tools / "sccache").write_text(f'#!/bin/sh\ncat "{self.tmp}/mark" >"{seen}"\n')
+        (tools / "sccache").chmod(0o755)
+        env = {"PATH": f"{tools}{os.pathsep}{self.env['PATH']}", "RUSTC_WRAPPER": "sccache", **self.addresses()[0]}
+        for starter, mark in ((0, "0"), (200, "200"), (300, "200"), (1000, "200")):
+            self.mark(starter, **env)
+            self.assertEqual(seen.read_text().strip(), mark, starter)
+            seen.unlink()
 
     def test_the_sccache_server_of_all_builds_never_ends_by_itself(self) -> None:
         """When it did, the next compile of a job that still ran started one with the environment of that job."""
