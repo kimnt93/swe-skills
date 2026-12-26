@@ -27,7 +27,7 @@ Build settings live in `plugin.env`. Put private values (your real domain, owner
 | Orca is the only way agents start; no model id in a tracked file | `tests/enforcement_test.sh` |
 | a good submit: branch, title, body, issue, size, scope | `github/scripts/pr_lint.py` |
 | one command per job (`swe-work start`, `submit`, `merge`, `delegate`): every gate runs, nothing is written after a refusal | `github/scripts/work.py`; `tests/work_command_test.py` |
-| installing touches only what it wrote, and says so when it failed | `scripts/install.py`; `tests/install_test.py` |
+| installing touches only what it wrote, and says so when it failed; the copy that Claude Code keeps equals the build after an update, and the harness's own files stay | `scripts/install.py`; `tests/install_test.py` |
 | repo: rebase only, protected `main`, labels | `project/scripts/setup_repo.sh` |
 | "done" means proven | `verify-create/assets/verify.mk` + the `verify` CI job in `deployment-setup` |
 | security and outbound data on every reviewed PR: the verdict's `## Security` section, no unasked outbound path | `work-package/scripts/package_lint.py`, `github/scripts/pr_loop.py`, `issue_gate.py asked`; their self-tests and `tests/enforcement_test.sh` |

@@ -146,6 +146,10 @@ class Case(unittest.TestCase):
         [version] = (self.home / ".codex/plugins/cache/swe-skills/swe").iterdir()
         return version
 
+    def claude_copy(self) -> Path:
+        [version] = (self.home / ".claude/plugins/cache/swe-skills/swe").iterdir()
+        return version
+
     def commands(self) -> list[str]:
         return sorted(p.name for p in self.bin.iterdir()) if self.bin.is_dir() else []
 
@@ -497,6 +501,188 @@ class UpdateTest(Case):
         self.assertIn("not a git checkout", self.update(code=1))
 
 
+class CopyTest(Case):
+    """Claude Code reads the build where it lies and never renews its copy of it, but agents look for the skills there."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fake("claude")
+        self.clone()
+        self.installer("install", "--agent", "claude")
+        self.copy, self.build = self.claude_copy(), self.source / "dist/swe"
+        self.list = self.home / ".claude/plugins/installed_plugins.json"
+
+    def entries(self, *paths: Path) -> None:
+        """The list of Claude Code with one entry for each path, as projects have them."""
+        data = json.loads(self.list.read_text())
+        [entry] = data["plugins"]["swe@swe-skills"]
+        data["plugins"]["swe@swe-skills"] = [{**entry, "installPath": str(path)} for path in paths]
+        self.list.write_text(json.dumps(data, indent=2))
+        store = self.home / ".claude/fake.json"  # from which the stand-in writes the list again
+        store.write_text(json.dumps({**json.loads(store.read_text()), "plugins": data["plugins"]["swe@swe-skills"]}))
+
+    def outdated(self, copy: Path) -> Path:
+        """A copy of an older build: a skill that is gone since, one that is not there yet, and one with another text."""
+        if not copy.exists():
+            shutil.copytree(self.build, copy)
+        (copy / "skills/tdd/SKILL.md").write_text("old\n")
+        shutil.rmtree(copy / "skills/build-slot")
+        shutil.copytree(copy / "skills/deslop", copy / "skills/gone")
+        (copy / "agents/gone.md").write_text("old\n")
+        (copy / "old-page.md").write_text("old\n")
+        return copy
+
+    def renewed(self, out: str, *copies: Path) -> None:
+        said = re.findall(r"-> renewed the copy that Claude Code keeps in (.*)", out)
+        self.assertEqual(sorted(said), sorted(map(str, copies)), out)
+        for copy in copies:
+            self.assertEqual(tree(copy), tree(self.build))
+
+    def test_an_update_and_an_install_renew_the_copy(self) -> None:
+        self.outdated(self.copy)
+        self.publish()
+        self.renewed(self.update(), self.copy)
+        self.assertIn("News.", (self.copy / "skills/tdd/SKILL.md").read_text())
+        self.renewed(self.update("--no-pull"))
+        other = self.outdated(self.copy.with_name("1.0.0"))  # the harness renews its own at an install, and not this one
+        self.entries(self.copy, other)
+        self.renewed(self.installer("install", "--agent", "claude"), other)
+
+    def test_only_the_files_change_that_differ_and_each_in_one_step(self) -> None:
+        same, other = self.copy / "skills/deslop/SKILL.md", self.copy / "skills/tdd/SKILL.md"
+        self.outdated(self.copy)
+        script = self.copy / "skills/build-slot/scripts/swe-build-slot.py"
+        before = same.stat().st_ino, same.stat().st_mtime_ns
+        with other.open() as reader:  # an agent that reads it just now
+            self.renewed(self.update("--no-pull"), self.copy)
+            self.assertEqual(reader.read(), "old\n")
+        self.assertEqual((same.stat().st_ino, same.stat().st_mtime_ns), before)
+        (self.build / script.relative_to(self.copy)).chmod(0o755)
+        script.chmod(0o644)
+        self.installer("install", "--installed", "--agent", "claude")
+        self.assertTrue(os.access(script, os.X_OK))
+
+    def test_the_new_files_are_there_before_the_old_ones_go(self) -> None:
+        self.outdated(self.copy)
+        (self.copy / "agents").chmod(0o500)  # its gone.md cannot be removed, and it comes first
+        self.addCleanup((self.copy / "agents").chmod, 0o700)
+        if os.access(self.copy / "agents", os.W_OK):
+            self.skipTest("root may write everywhere")
+        self.assertIn("is NOT renewed", self.update("--no-pull"))
+        self.assertTrue((self.copy / "skills/build-slot/SKILL.md").is_file())
+
+    def test_what_the_harness_and_python_put_there_stays(self) -> None:
+        self.outdated(self.copy)
+        (self.copy / ".in_use").mkdir()
+        (self.copy / ".in_use/4711").write_text("{}")
+        (self.copy / ".orphaned_at").write_text("1")
+        (self.copy / ".build.json.1.swe-new").write_text("half")  # of an update that was ended
+        (self.copy / "skills/tdd/.old.md").write_text("old\n")
+        python = self.copy / "skills/github/scripts/__pycache__"
+        python.mkdir()
+        (python / "calls.pyc").write_text("x")
+        gone = self.copy / "skills/gone/scripts/__pycache__"
+        gone.mkdir(parents=True)
+        (gone / "x.pyc").write_text("x")
+        self.assertIn("-> renewed", self.update("--no-pull"))
+        self.assertEqual(set(tree(self.copy)) - set(tree(self.build)),
+                         {".in_use/4711", ".orphaned_at", "skills/github/scripts/__pycache__/calls.pyc"})
+        self.assertFalse((self.copy / "skills/gone").exists())
+        self.renewed(self.update("--no-pull"))
+
+    def test_nothing_is_written_through_a_link(self) -> None:
+        notes = self.own_skill(self.home / "notes/tdd")
+        (notes / "references").mkdir()
+        (notes / "references/mine.md").write_text("mine\n")
+        shutil.copy2(self.copy / "agents/worker.md", notes / "worker.md")
+        before = tree(self.home / "notes")
+        shutil.rmtree(self.copy / "skills")
+        (self.copy / "skills").symlink_to(self.home / "notes")  # a folder of the build
+        (self.copy / "agents/worker.md").unlink()
+        (self.copy / "agents/worker.md").symlink_to(notes / "worker.md")  # a file of the build, with the same text
+        (self.copy / "LICENSE").unlink()
+        (self.copy / "LICENSE").mkdir()
+        self.renewed(self.update("--no-pull"), self.copy)
+        self.assertEqual(tree(self.home / "notes"), before)
+
+    def test_only_a_copy_of_ours_in_the_cache_of_the_harness(self) -> None:
+        cache = self.home / ".claude/plugins/cache"
+        far = self.outdated(self.home / "work/swe")
+        linked = cache / "swe-skills/swe/0.9.0"
+        linked.symlink_to(far)
+        parent = cache / "linked"
+        parent.symlink_to(far.parent)
+        foreign = self.outdated(cache / "other/tool/1.0.0")
+        (foreign / "build.json").write_text('{"name": "tool"}')
+        unnamed = self.outdated(cache / "other/tool/2.0.0")
+        (unnamed / "build.json").unlink()
+        not_listed = self.outdated(cache / "swe-skills/swe/0.8.0")
+        self.entries(far, linked, parent / "swe", foreign, unnamed, cache / "../../../work/swe", cache / "nowhere")
+        before = tree(self.home, (".local",))
+        self.renewed(self.update("--no-pull"))
+        self.assertEqual(tree(self.home, (".local",)), before)
+        self.assertTrue((not_listed / "skills/gone").is_dir())
+
+    def test_many_entries_with_one_copy_and_the_files_of_the_harness_stay(self) -> None:
+        self.ok([str(self.fakes / "claude"), "switch-off"])
+        self.outdated(self.copy)
+        self.entries(*[self.copy] * 16)
+        files = [p for p in (self.home / ".claude").rglob("*.json") if self.copy not in p.parents]
+        self.assertIn(self.list, files)
+        self.assertIn(self.home / ".claude/settings.json", files)
+        before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files}
+        self.assertEqual(self.installer("install", "--installed", "--dry-run").count("would renew"), 1)
+        out = self.update("--no-pull")
+        self.renewed(out, self.copy)
+        self.assertIn("it is switched off and stays so", out)
+        self.assertEqual({p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files}, before)
+
+    def test_a_plugin_that_only_projects_have(self) -> None:
+        project = self.tmp / "app"
+        project.mkdir()
+        self.installer("uninstall", "--agent", "claude")
+        self.installer("install", "--agent", "claude", "--scope", "project", "--project-dir", str(project))
+        self.outdated(self.copy)
+        out = self.update("--no-pull")
+        self.renewed(out, self.copy)
+        self.assertIn("is up to date", out)
+        self.assertNotIn('"user"', self.list.read_text(), "the update installed it for the user")
+
+    def test_a_dry_run_says_it_and_changes_nothing(self) -> None:
+        self.outdated(self.copy)
+        before = tree(self.home)
+        for command in (("install", "--installed"), ("install", "--agent", "claude")):
+            self.assertIn(f"-> would renew the copy that Claude Code keeps in {self.copy}\n", self.installer(*command, "--dry-run"))
+            self.assertEqual(tree(self.home), before)
+        self.update("--no-pull")
+        self.assertNotIn("would renew", self.installer("install", "--installed", "--dry-run"))
+
+    def test_a_copy_that_cannot_be_written_is_named_and_no_failure(self) -> None:
+        other = self.outdated(self.copy.with_name("1.0.0"))
+        self.outdated(self.copy)
+        self.entries(self.copy, other)
+        (self.copy / "skills/tdd").chmod(0o500)
+        self.addCleanup((self.copy / "skills/tdd").chmod, 0o700)
+        if os.access(self.copy / "skills/tdd", os.W_OK):
+            self.skipTest("root may write everywhere")
+        out = self.update("--no-pull")
+        self.assertRegex(out, rf"note: the copy that Claude Code keeps in {re.escape(str(self.copy))} is NOT renewed: .*Permission denied")
+        self.assertIn("is up to date", out)
+        self.renewed(out, other)
+
+    def test_a_copy_of_another_folder_is_left(self) -> None:
+        self.outdated(self.copy)
+        before = tree(self.copy)
+        self.clone("second")
+        self.renewed(self.update("--no-pull", code=1))
+        self.assertEqual(tree(self.copy), before)
+
+    def test_a_list_that_cannot_be_read_stops_nothing(self) -> None:
+        for text in ("", "[]", '{"plugins": {"swe@swe-skills": {"scope": "user"}}}', '{"plugins": {"swe@swe-skills": [{}, 3]}}'):
+            self.list.write_text(text)
+            self.assertIn("is up to date", self.update("--no-pull"))
+
+
 class InstallMdTest(Case):
     """An agent follows INSTALL.md: install, update after a new commit, uninstall, in a home with things of the person."""
 
@@ -543,6 +729,8 @@ class InstallMdTest(Case):
         read = [p.read_text() for p in loaded.rglob("SKILL.md") if p.parent.name in ("tdd", "swe-tdd") and p.parent != own]
         self.assertTrue(all("News." in text for text in read) if plugin else not read, "the update is not there")
         self.assertTrue([p for p in loaded.rglob("SKILL.md") if p.parent.name in ("fresh", "swe-fresh")])
+        if name == "claude":
+            self.assertEqual(tree(self.claude_copy()), tree(source / "dist/swe"), "Claude Code keeps an old copy")
 
         uninstall, last = self.blocks("Uninstall")
         out = self.follow(uninstall, name)

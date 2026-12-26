@@ -2,8 +2,8 @@
 """Stand-in for the plugin commands of claude, codex and omp, for tests/install_test.py; it is called by one of those names.
 
 It keeps the files that scripts/install.py reads (the marketplaces and the installed plugins) in the harness's settings
-folder and answers as the real command does: Claude Code reads a plugin where it lies, Codex and omp keep a copy, Codex
-fails altogether when a marketplace's folder is gone. `switch-off` disables the plugin; a file `refuse` in the settings
+folder and answers as the real command does: Claude Code reads a plugin where it lies and never looks at the copy that it
+made, Codex and omp read their copy, Codex fails altogether when a marketplace's folder is gone. `switch-off` disables the plugin; a file `refuse` in the settings
 folder names the actions and options that fail. InstallMdTest runs the same steps with the real commands, where they are installed."""
 import json
 import os
@@ -41,7 +41,8 @@ def save():
         config.write_text(own.lstrip("\n") + "\n")
         return
     (base / "plugins").mkdir(exist_ok=True)
-    (base / "plugins/installed_plugins.json").write_text(json.dumps({"plugins": {p["id"]: p for p in plugins}}))
+    (base / "plugins/installed_plugins.json").write_text(json.dumps(
+        {"version": 2, "plugins": {p["id"]: [q for q in plugins if q["id"] == p["id"]] for p in plugins}}))
     (base / "plugins/known_marketplaces.json").write_text(
         json.dumps({n: {"source": {"source": "directory", "path": p}} for n, p in market.items()}))
 
@@ -108,24 +109,24 @@ key = next(a for a in args[2:] if "@" in a)
 name, place = key.split("@")
 same = [p for p in plugins if p["id"] == key and p["scope"] == scope and (scope == "user" or p["projectPath"] == here)]
 copy = base / "plugins/cache" / place / name
-if tool == "codex" and place in market and (Path(market[place]) / ".codex-plugin/plugin.json").exists():
+if tool != "omp" and place in market and (Path(market[place]) / ".codex-plugin/plugin.json").exists():
     copy /= json.loads((Path(market[place]) / ".codex-plugin/plugin.json").read_text())["version"]
 if action in ("install", "add"):
     if place not in market or not Path(market[place]).exists():
         say(f"{place} is not there", 1)
-    if tool != "claude":
-        shutil.rmtree(copy, ignore_errors=True)
-        shutil.copytree(market[place], copy)
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(market[place], copy)
     if not same:
         plugins.append({"id": key, "scope": scope, "enabled": True, "projectPath": here if scope == "project" else "",
-                        "installPath": str(copy) if tool != "claude" else ""})
+                        "installPath": str(copy)})
     elif tool != "omp":
         same[0]["enabled"] = True
 elif action in ("uninstall", "remove"):
     if not same:
         say(f"{key} is not installed", 0 if tool == "codex" else 1)
     plugins.remove(same[0])
-    shutil.rmtree(copy, ignore_errors=True)
+    if tool != "claude":
+        shutil.rmtree(copy, ignore_errors=True)
 elif action == "enable":
     same[0]["enabled"] = True
 else:

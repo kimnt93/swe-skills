@@ -88,6 +88,8 @@ Finding and reading a skill:
 - Every skill names its scripts so that an agent finds them from the project it works in. `mock-data` and `ui-design` are
   listed beside `design-handoff`, no longer under Languages.
 - A command in a skill says which folder `<name skill>` is.
+- An update also renews the copy of the plugin that Claude Code made when it was installed and never reads again: agents look there
+  for the skills and found old ones. One line says so. `swe-cli update` also works where only projects have the plugin.
 - The folder of every skill in the repository has a short `README.md` for people: what you get, when to use it and how to ask
   for it. It is not installed, so it costs an agent nothing.
 

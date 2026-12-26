@@ -96,4 +96,5 @@ Report what was removed and what stayed. Claude Code keeps a harmless cached cop
 | `BROKEN`, or `failed to load` in Claude Code | the source folder was moved or deleted: install again |
 | `NOT installed: <file> exists and this installer did not write it` | leave the person's file and report it; the skills work without that command |
 | `~/.local/bin is not on PATH` | report it with the line for the person's shell |
+| `the copy ... is NOT renewed` | report it; Claude Code loads the skills from the source all the same |
 | anything else | stop, change nothing more, and report the command and its last lines |
