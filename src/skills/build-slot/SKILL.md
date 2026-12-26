@@ -175,7 +175,7 @@ verify:
 `@PLUGIN@-build-slot --help` lists them. The ones you meet: `SWE_BUILD_SLOT_TIMEOUT=<seconds>` gives up waiting and exits
 `75` without running the command; `143` means it was cancelled; `137` that it was ended for memory or killed; every other
 code but [`69`](#another-computer) is the command's own. Leave `SWE_BUILD_SLOT_MAX` alone: who sets it gets exactly that number
-of builds at once, also when there is room for more, and keeps those behind it in the queue from the room while it waits.
+of builds at once, also when there is room for more.
 
 ## Caveats
 

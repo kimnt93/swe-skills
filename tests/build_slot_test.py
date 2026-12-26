@@ -440,6 +440,29 @@ class BuildSlotTest(WrapperTest):
             self.wait_ok(proc)
         self.assertEqual(self.order(), ["first", "late", "last"])
 
+    def test_one_more_passes_those_that_may_not_take_it(self) -> None:
+        """Who sets the number of builds waits for the first two slots, and the next free one of these is still its own."""
+        holders, call = self.both_busy(), self.kernel(cpu=99)
+        first = self.start(self.appender("two"), wrapper=call, SWE_BUILD_SLOT_MAX="2")
+        self.wait_tickets(1)
+        others = []
+        for name in ("c", "d"):
+            others.append(self.holder(name, wrapper=call))
+            self.wait_tickets(len(others) + 1)
+        last = self.start(self.appender("last"), wrapper=call)
+        self.wait_tickets(4)
+        self.kernel()
+        wait_until(lambda: all(other[1].exists() for other in others), what="two more builds")
+        time.sleep(1.0)
+        self.assertEqual((self.order(), len(self.tickets())), ([], 2), first.log.read_text())
+        self.assertRegex(others[0][0].log.read_text(), "position 2 in the queue")
+        self.kernel(cpu=99)
+        holders[1][2].touch()
+        for proc in (first, last):
+            self.wait_ok(proc)
+        self.assertEqual(self.order(), ["two", "last"])
+        self.assertRegex(first.log.read_text(), "got slot [01] ")
+
     def wait_tickets(self, count: int) -> list[Path]:
         wait_until(lambda: len(self.tickets()) == count, what=f"{count} waiting")
         return self.tickets()
@@ -462,17 +485,17 @@ class BuildSlotTest(WrapperTest):
         wait_until(c_started.exists, what="one more build")
         waits = self.start(self.appender("older"), wrapper=older)
         self.wait_tickets(1)
-        behind = self.start(self.appender("newer"), wrapper=call)
-        self.wait_tickets(2)
-        c_release.touch()  # only the newer one may take this slot, and the older one is before it
+        behind = self.start(self.appender("newer"), wrapper=call)  # only this one may take one more, and passes the older one
+        c_release.touch()
         self.wait_ok(c)
-        time.sleep(1.0)
-        self.assertEqual(self.order(), [])
-        self.assertIn("2 waiting", self.status(older))
+        self.wait_ok(behind)
+        self.assertRegex(behind.log.read_text(), r"position 2 in the queue(.*\n)+.*got slot [23] ")
+        self.assertIn("1 waiting", self.status(older))
+        self.assertEqual(self.order(), ["newer"])
         a_release.touch()
-        for proc in (a, waits, behind):
+        for proc in (a, waits):
             self.wait_ok(proc)
-        self.assertEqual(self.order(), ["older", "newer"])
+        self.assertEqual(self.order(), ["newer", "older"])
         for outer, inside in ((older, call), (call, older)):  # a call inside knows the slot of the other kind
             proc = self.start([*inside, *inner], wrapper=outer, SWE_BUILD_SLOT_TIMEOUT="5")
             self.wait_ok(proc)

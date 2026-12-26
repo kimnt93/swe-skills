@@ -123,8 +123,9 @@ Builds on a shared machine:
 - `logic_gate.py` does the same, here and with `--there`: a project that needs `../library` is checked where it is, without a
   copy made by hand. The report names each such repository with its commit, and says when it has uncommitted changes.
 - `swe-build-slot` runs up to two more builds while this computer has room: when both slots are busy, the first in the queue starts after
-  ten seconds, and at least 30 seconds after the last such start. `--status` says whether there is room, and why not. Linux only, and not where a list of computers names the places of this
-  one. `SWE_BUILD_SLOT_MAX=2` keeps it at two.
+  ten seconds, and at least 30 seconds after the last such start. `--status` says whether there is room, and why not. Linux only,
+  and not where a list of computers names the places of this one. A call with `SWE_BUILD_SLOT_MAX=2` waits for the first two slots,
+  and one behind it that may take one more passes it.
 - `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
   free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.
 - `swe-build-slot` in front of `logic_gate.py` holds no slot for the whole check any more, since the gate takes one for each of its
