@@ -82,7 +82,8 @@ class Case(unittest.TestCase):
         self.home.mkdir()
         self.bin, self.fakes = self.home / ".local" / "bin", self.tmp / "fakes"
         self.fakes.mkdir()
-        self.git(self.shared, "clone", "-q", str(self.shared / "origin"), str(self.origin))
+        # a clone of a local folder makes hard links, and with Apple's git it then ends with "unable to read tree"
+        self.git(self.shared, "clone", "-q", "--no-hardlinks", str(self.shared / "origin"), str(self.origin))
         (self.home / ".gitconfig").write_text(f'[url "{self.origin}"]\n\tinsteadOf = {URL}\n')
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(MOVED)}
         system = [str(Path(shutil.which(c)).parent) for c in ("git", "bash")]
@@ -105,7 +106,7 @@ class Case(unittest.TestCase):
 
     def clone(self, where: str = ".local/share/swe-skills") -> Path:
         self.source = self.home / where
-        self.git(self.tmp, "clone", "-q", str(self.origin), str(self.source))
+        self.git(self.tmp, "clone", "-q", "--no-hardlinks", str(self.origin), str(self.source))
         self.ok([sys.executable, "scripts/build.py"], cwd=self.source)
         return self.source
 
