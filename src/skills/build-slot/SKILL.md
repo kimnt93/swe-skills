@@ -127,7 +127,9 @@ job less does not get it. Put no `systemd-run` in front of the call or inside it
 limit that all share.
 
 What a build writes to a folder in memory (a tmpfs, as `/tmp` is on many systems) counts there, too, and stays after the job
-until somebody deletes it. So build in the worktree, or in a folder on the disk that you delete with the job.
+until somebody deletes it. So build in the worktree, or in a folder on the disk that you delete with the job. Only the folders of
+`pytest` go by themselves, also those of a run that was ended: an hour after it a new job unlocks them, and the next runs of `pytest`
+delete them.
 
 What Docker runs, and an emulator, is not in the slice.
 

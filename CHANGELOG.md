@@ -155,6 +155,8 @@ Builds on a shared machine:
   first job of a slice they show 0, no longer the memory of the whole computer.
 - `swe-build-slot` says when the current folder or `CARGO_TARGET_DIR` lies in memory, as `/tmp` does on many systems: what is
   built there counts against the limit of all builds until somebody deletes it. It only says so.
+- Test runs that were ended no longer fill a `/tmp` in memory for three days: before a job starts in the slice, `swe-build-slot` removes
+  the `.lock` that such a run of `pytest` left, an hour after its last change, and the next runs of `pytest` delete the folder.
 
 Services, data and frontends:
 

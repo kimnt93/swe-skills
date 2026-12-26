@@ -44,6 +44,10 @@ ended, with exit code 137 and one line that says which limit it was. So has each
 Where nothing can limit it, one line says so and the command runs. With --there the limit of that computer for a job counts,
 and one whose memory_gb is less than <size> does not get it. Use no systemd-run instead: it takes the command out of the
 slice. In front of the command, as `systemd-run --user --scope` without a slice, it is given this one; --there refuses it.
+Files in memory count, too, and stay when their job has ended. Those of pytest go by themselves: it deletes the folder of every
+run but the last three, only not one that still has its .lock, as a run that was ended leaves it. So before a command starts in
+the slice this removes the .lock of such a run, when the temporary folder ($TMPDIR, else /tmp) lies in memory, the process of the
+run is gone, and nothing changed in its folder for an hour.
 A daemon that the command leaves behind stays in that scope: it is not ended with the command, and its memory counts
 until it exits (--status names it). The server of sccache, when Cargo is set to use it, gets a scope of its own before
 the command starts, so it holds no slot and does not end with a job. All builds share the one on sccache's own port, so it
@@ -174,6 +178,7 @@ MORE, MORE_APART = 2, 30.0
 MORE_AFTER, ROOM_CPU, ROOM_DISK, ROOM_MEMORY = 10.0, 25.0, 40.0, 6 * 2**30
 FULL = 50.0  # from this share on, for a processor, --there leaves another computer alone while a build can run here
 ROOM_AGAIN = 2.0  # seconds between two looks for it: the kernel counts these shares anew as often
+TESTS_QUIET = 3600.0  # seconds without a change before the folder of a test run may be one that nobody needs
 
 
 class Interrupted(Exception):
@@ -913,6 +918,69 @@ def say_in_memory() -> None:
             "deletes it. Build in the worktree, or in a folder on the disk that you delete with the job")
 
 
+def lives(pid: int, wrote: float) -> bool:
+    """Whether the process that wrote its number down at that time still runs. One that began later only got the same number."""
+    if not running(pid):
+        return False
+    try:
+        ticks = int(Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return True
+    booted = number(Path("/proc/stat"), "btime")
+    return not booted or booted + ticks / os.sysconf("SC_CLK_TCK") < wrote + 60  # both clocks are not exact
+
+
+def left_behind(run: int) -> bool:
+    """Whether the folder of a pytest run, open as `run`, still has the .lock of a run that was ended. When in doubt: no."""
+    old, lock = time.time() - TESTS_QUIET, os.stat(".lock", dir_fd=run, follow_symlinks=False)
+    if not stat.S_ISREG(lock.st_mode) or {lock.st_uid, os.fstat(run).st_uid} != {os.getuid()}:
+        return False
+    if lock.st_size:  # an empty one is from a run that could not write its number, as on a full disk
+        file = os.open(".lock", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=run)
+        try:
+            text = os.read(file, 32)
+        finally:
+            os.close(file)
+        if not re.fullmatch(rb"\d{1,9}", text) or lives(int(text), lock.st_mtime):
+            return False
+    with os.scandir(run) as entries:
+        return os.fstat(run).st_mtime <= old and all(x.stat(follow_symlinks=False).st_mtime <= old for x in entries)
+
+
+def unlock_ended_tests(env: dict[str, str]) -> None:
+    """pytest deletes the folder of every run but the last three, only not one with a .lock, for three days. A run that was ended
+    leaves its .lock, so where these folders lie in memory they take room from all jobs. Without it the next runs delete them."""
+    # Not from tempfile: it tries to write there, and takes the next folder when this one is full.
+    folder = next((x for x in map(env.get, ("TMPDIR", "TEMP", "TMP")) if x and os.path.isdir(x)), "/tmp")
+    if not in_memory(folder):
+        return
+    real = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        user = next(filter(None, map(env.get, ("LOGNAME", "USER", "LNAME", "USERNAME"))), "") or pwd.getpwuid(os.getuid()).pw_name
+        root = os.open(os.path.join(folder, f"pytest-of-{user}"), real)
+    except (OSError, KeyError):
+        return
+    try:
+        # garbage-...: what a run was deleting when it was ended
+        names = os.listdir(root) if os.fstat(root).st_uid == os.getuid() else []
+        for name in filter(re.compile(r"pytest-\d+|garbage-.+").fullmatch, names):
+            try:
+                run = os.open(name, real, dir_fd=root)
+            except OSError:
+                continue
+            try:
+                if left_behind(run):
+                    os.unlink(".lock", dir_fd=run)
+            except OSError:  # as when there is none
+                pass
+            finally:
+                os.close(run)
+    except OSError:
+        pass
+    finally:
+        os.close(root)
+
+
 def resolve(argv: list[str]) -> list[str]:
     """On Windows find npm.cmd and the like by PATHEXT; CreateProcess alone finds only .exe."""
     if WINDOWS:
@@ -1021,6 +1089,7 @@ def run(argv: list[str], env: dict[str, str], slot_fd: int | None, started=None,
     jobs, sent = slice_to_join(), SENT_ENV in os.environ
     if jobs:
         start_sccache(jobs, env)
+        unlock_ended_tests(env)
     if memory or leaves_slice(argv):  # also inside a job, which else stays in the scope that it has
         limited = jobs or (None if sent else find_slice())
         if memory and limited:

@@ -81,6 +81,21 @@ if sys.argv[3]:
     (tool.MORE_AFTER, tool.MORE_APART), tool.ROOM_AGAIN = map(float, sys.argv[3].split()), 0.1
 sys.exit(tool.main(sys.argv[4:]))
 """
+# The command two hours later, for which the files with these inodes belong to somebody else.
+LATER = """
+import importlib.util, os, sys, time
+spec = importlib.util.spec_from_file_location("tool", sys.argv[1])
+tool = sys.modules["tool"] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+others, now = set(map(int, sys.argv[2].split())), time.time
+def owner(look):
+    def looked(*what, **how):
+        found = look(*what, **how)
+        return os.stat_result([*found[:4], found.st_uid + 1, *found[5:]]) if found.st_ino in others else found
+    return looked
+os.stat, os.fstat, time.time = owner(os.stat), owner(os.fstat), lambda: now() + 7200
+sys.exit(tool.main(sys.argv[3:]))
+"""
 OLDER = "5ab30548fb0e976419697b9a997d5e7b86760cb1"  # the last commit whose command knows two slots and no more
 
 
@@ -114,6 +129,8 @@ class WrapperTest(unittest.TestCase):
         self.env["SWE_BUILD_SLOT_MAX"] = "1"
         self.env["SWE_JOBS_SLICE"] = ""  # never the user's own slice, nor their sccache
         self.env["CARGO_HOME"] = str(self.tmp / "cargo")
+        self.env["TMPDIR"] = str(self.tmp / "temp")  # never what the user's own test runs left in memory
+        (self.tmp / "temp").mkdir()
         self.count = 0
 
     def tearDown(self) -> None:
@@ -1049,6 +1066,97 @@ class NoSliceTest(WrapperTest):
         self.assertEqual(self.order(), ["ran"])
         self.assertEqual(result.stderr, f"{COMMAND}: cannot start the command in mine.slice: it runs without a memory limit\n")
 
+    def runs_in(self, folder: str) -> Path:
+        """The place of the folders that pytest makes for each run, in a temporary folder of this test."""
+        temp = tempfile.TemporaryDirectory(prefix="build-slot-test-", dir=folder)
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name, "pytest-of-tester")
+        root.mkdir(0o700)
+        return root
+
+    def ended_run(self, root: Path, name: str, number: str = "999999999") -> Path:
+        """What a run leaves when it is ended; the number is that of no process."""
+        run = root / name
+        (run / "test_a0" / "deep").mkdir(parents=True)
+        (run / "test_a0" / "large").write_text("x")
+        (run / ".lock").write_text(number)
+        return run
+
+    def locks_gone(self, root: Path, others: tuple[Path, ...] = (), **env: str) -> set[str]:
+        """The runs that lose their .lock when a job starts two hours later. Nothing else may go, and the job runs as ever."""
+        def files() -> set[str]:
+            return {str(path.relative_to(root)) for path in root.rglob("*")}
+        before, slice_, inodes = files(), "LoadState=loaded\\nMemoryMax=1048576\\nControlGroup=/x\\n", [str(x.lstat().st_ino) for x in others]
+        given = {"TMPDIR": str(root.parent), "LOGNAME": "tester", "SWE_JOBS_SLICE": "mine", **self.programs(slice_), **env}
+        run = subprocess.run([sys.executable, "-c", LATER, str(SCRIPT), " ".join(inodes), "--no-slot", *py("raise SystemExit(3)")],
+                             cwd=DISK, env={**self.env, **given}, capture_output=True, text=True, timeout=WAIT)
+        said = f"{COMMAND}: cannot start the command in mine.slice: it runs without a memory limit\n" if given["SWE_JOBS_SLICE"] else ""
+        self.assertEqual((run.returncode, run.stderr), (3, said))
+        after = files()
+        self.assertLessEqual(after, before)
+        self.assertEqual({Path(name).name for name in before - after} - {".lock"}, set())
+        return {str(Path(name).parent) for name in before - after}
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux tells what lies in memory")
+    def test_an_ended_test_run_in_memory_loses_its_lock(self) -> None:
+        root, elsewhere = self.runs_in("/dev/shm"), self.runs_in("/dev/shm")
+        sleeps = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(sleeps.wait)
+        self.addCleanup(sleeps.kill)
+        now = time.time()
+
+        def aged(name: str, minutes: float, *inside: str, number: str = "999999999") -> None:
+            """What was changed so many minutes before the job starts."""
+            when = now + 7200 - 60 * minutes
+            os.utime(self.ended_run(root, name, number).joinpath(*inside), (when, when))
+
+        self.ended_run(root, "pytest-0")
+        self.ended_run(root, "pytest-1", str(sleeps.pid))
+        aged("pytest-2", 240, ".lock", number=str(sleeps.pid))  # the process with this number began two hours later
+        self.ended_run(root, "pytest-3", "")
+        aged("pytest-4", 1)
+        aged("pytest-5", 1, "test_a0")
+        aged("pytest-6", 1, ".lock")
+        aged("pytest-7", 59)
+        aged("pytest-8", 61)
+        aged("pytest-9", 1, "test_a0", "deep")
+        self.ended_run(root, "pytest-10", "12 or so")
+        self.ended_run(root, "garbage-1b2c")  # it was ended while it deleted this one
+        self.ended_run(root, "notes-1")
+        link = self.ended_run(root, "pytest-11") / ".lock"
+        link.rename(link.with_name("number"))
+        link.symlink_to("number")
+        (root / "pytest-12").symlink_to(self.ended_run(elsewhere, "pytest-12"))
+        closed = self.ended_run(root, "pytest-13")
+        closed.chmod(0)
+        self.ended_run(root, "pytest-14", "0")
+        pipe = self.ended_run(root, "pytest-16") / ".lock"
+        pipe.unlink()
+        os.mkfifo(pipe)
+        (self.ended_run(root, "pytest-15") / ".lock").unlink()
+        try:
+            gone = self.locks_gone(root)
+        finally:
+            closed.chmod(0o700)
+        self.assertEqual(gone, {"pytest-0", "pytest-2", "pytest-3", "pytest-8", "pytest-9", "garbage-1b2c"})
+        self.assertTrue((elsewhere / "pytest-12" / ".lock").exists(), "it followed a link")
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux tells what lies in memory")
+    def test_only_the_own_runs_in_a_memory_that_jobs_share_lose_their_lock(self) -> None:
+        root, disk = self.runs_in("/dev/shm"), self.runs_in("/var/tmp")
+        run = self.ended_run(root, "pytest-0")
+        self.ended_run(disk, "pytest-0")
+        self.assertEqual(self.locks_gone(disk), set(), "on a disk")
+        self.assertEqual(self.locks_gone(root, SWE_JOBS_SLICE=""), set(), "without a slice")
+        for other in root, run, run / ".lock":
+            self.assertEqual(self.locks_gone(root, (other,)), set(), f"{other} belongs to somebody else")
+        linked = root.parent / "linked"
+        linked.mkdir()
+        (linked / root.name).symlink_to(root)
+        self.assertEqual(self.locks_gone(root, TMPDIR=str(linked)), set(), "it followed a link")
+        self.assertEqual(self.locks_gone(root, LOGNAME="nobody-here"), set())
+        self.assertEqual(self.locks_gone(root, LOGNAME="", USER="tester", TMPDIR="/not/there", TEMP=str(root.parent)), {"pytest-0"})
+
     def test_each_systemd_gets_only_the_options_it_knows(self) -> None:
         for version, options in ((252, ()), (253, ("OOMPolicy=kill",)), (259, ("OOMPolicy=kill", "--expand-environment=no"))):
             body = f'[ "$1" = --version ] && echo "systemd {version} (x)" && exit 0\necho "$@" >{self.tmp}/options\nexit 1'
@@ -1285,6 +1393,17 @@ class SliceTest(BuildSlotTest):
             self.assertRegex(status, r"memory available on this machine: \d+(\.\d)? [GM]B\n")
         finally:
             os.kill(daemon, signal.SIGKILL)
+
+    def test_a_job_unlocks_the_ended_test_runs_of_its_own_temporary_folder(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="build-slot-test-", dir="/dev/shm") as temp:
+            run = Path(temp, "pytest-of-tester", "pytest-0")
+            run.mkdir(parents=True)
+            for name in ".lock", "data":
+                (run / name).write_text("999999999")
+            for path in run / ".lock", run / "data", run:
+                os.utime(path, (time.time() - 3700,) * 2)
+            result = self.run_wrapper(["--no-slot", *py("raise SystemExit(3)")], TMPDIR=temp, LOGNAME="tester")
+            self.assertEqual((result.returncode, result.stderr, os.listdir(run)), (3, "", ["data"]))
 
     def test_the_status_counts_what_the_jobs_need_themselves(self) -> None:
         """Not the files that the kernel keeps for them as long as there is room."""
