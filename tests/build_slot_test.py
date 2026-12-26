@@ -1483,6 +1483,48 @@ class SliceTest(BuildSlotTest):
             (first, end), (second, _) = sorted([float(x) for x in (times / name).read_text().split()] for name in "ab")
             self.assertEqual(second < end, at_once, f"{what}: {first} to {end}, then {second}")
 
+    def test_a_logic_check_that_is_stopped_starts_no_other_check(self) -> None:
+        """Whether the others wait for memory or for a turn, or the signal comes while the first one is being started."""
+        early = ("import os, runpy, signal, subprocess, sys, time\nstart, sys.argv = subprocess.Popen, sys.argv[1:]\n"
+                 "def popen(command, *more, **how):\n    child = start(command, *more, **how)\n"
+                 "    if 'sleeps.py' in command: os.kill(os.getpid(), signal.SIGTERM); time.sleep(0.5)\n    return child\n"
+                 "subprocess.Popen = popen\nrunpy.run_path(sys.argv[0], run_name='__main__')")
+        gate = str(DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py")
+        for what, slice_, start, more in (("memory", self.slice, [], {}), ("turn", "", [], {}),
+                                          ("start", "", ["-c", early], {"prepare": [{"command": [sys.executable, "sleeps.py", "0"], "inputs": ["sleeps.py"]}]})):
+            with self.subTest(what):
+                home, began = self.tmp / what, self.tmp / f"{what}-began"
+                home.mkdir()
+                began.mkdir()
+                (home / "sleeps.py").write_text(f"import os, signal, sys, time\nopen(os.path.join({str(began)!r}, sys.argv[1]), 'w').write(str(os.getpid()))\n"
+                                                f"signal.signal(signal.SIGTERM, signal.{'SIG_IGN' if what == 'turn' else 'SIG_DFL'})\ntime.sleep(30)\n")
+                (home / "logic.json").write_text(json.dumps({
+                    "covered": ["sleeps.py"], **more,
+                    "tests": [{"command": [sys.executable, "sleeps.py", str(n)], "results": "pytest", "files": ["sleeps.py"]} for n in range(9)],
+                    "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["time"]}]}))
+                run = subprocess.Popen([sys.executable, *start, gate, "run", "--root", str(home)], cwd=home, text=True, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, env={**self.env, "SWE_JOBS_SLICE": slice_, "LOGIC_TOOLS": str(self.tmp / "tools")})
+                self.procs.append(run)
+                if what != "start":
+                    most = 1 if what == "memory" else max(2, min(6, (os.cpu_count() or 2) // 2))
+                    wait_until(lambda: len(list(began.iterdir())) >= most, what="the checks that may run")
+                    time.sleep(0.5)
+                    self.assertEqual(len(list(began.iterdir())), most)
+                    run.send_signal(signal.SIGTERM)
+                    if what == "turn":  # `timeout` sends two; here the checks ignore them, so the second comes while the gate still ends
+                        time.sleep(0.3)
+                        run.send_signal(signal.SIGTERM)
+                try:
+                    out, said = run.communicate(timeout=15)
+                except subprocess.TimeoutExpired:
+                    run.kill()
+                    self.fail(f"it goes on, and {len(list(began.iterdir()))} checks began")
+                self.assertEqual((run.returncode, out), (143, ""), said)
+                self.assertNotIn("Traceback", said)
+                self.assertLessEqual(len(list(began.iterdir())), 1 if what == "start" else most, "one more started")
+                for pid in began.iterdir():
+                    wait_until(lambda pid=pid: not pid.read_text() or self.gone(int(pid.read_text())), 2, "the end of a check")
+
     SERVER = """
 import os, signal, socket
 port, path = os.environ.get("SCCACHE_SERVER_PORT"), os.environ.get("SCCACHE_SERVER_UDS", "")

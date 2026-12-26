@@ -163,6 +163,7 @@ Builds on a shared machine:
   slice, as many run at once as before.
 - A check of `logic_gate.py run` that is ended because the memory of all jobs was full runs once more, alone, so the whole check need
   not. Ended again, it is "not proved", as before.
+- A `logic_gate.py run` that is stopped starts no other check any more. Those that waited for a turn or for memory began then.
 
 Services, data and frontends:
 
