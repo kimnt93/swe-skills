@@ -32,6 +32,9 @@ swe-cli name                          # print the plugin name
 already moved, and exits 1. A build that fails leaves the working one in place. It touches no harness that does not have
 the plugin, leaves one that is switched off or installed from another folder as it is, and never edits a skill of yours.
 
+Claude Code loads the skills from the source, but agents also look for them in the copy that it keeps in `~/.claude/plugins/cache`.
+So `update` renews that copy, too, also when the plugin is switched off.
+
 ## Configuration
 
 Two files, both the user's own:

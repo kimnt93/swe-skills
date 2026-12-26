@@ -20,6 +20,8 @@ How the `<name>:` name is produced
     plugin skill named like its plugin as `/<name>`), `$<name>:<name>` (Codex), `/skill:<name>` (omp) and `<name>` elsewhere.
 Every installed directory carries a `.<name>-install` marker that names its skill; uninstall and updates touch only
 directories that have it under the name it was installed as, so a skill the person wrote or copied stays.
+Claude Code reads the plugin where the build lies, but keeps a copy of it in its plugins/cache, where agents look for the
+skills. An install and an update bring that copy to this build, too: only what its own list names, and only in that folder.
 Every install and uninstall ends by asking the harness what it has now, and exits 1 when that is not what was asked for.
 
 Commands on PATH (the table COMMANDS): `<name>-build-slot` (a copy of the build-slot skill's script) and `<name>-work` (a
@@ -347,7 +349,7 @@ def owned_folders(base: Path) -> dict[Path, dict]:
 
 
 def remove(path: Path) -> None:
-    path.unlink() if path.is_symlink() else shutil.rmtree(path)
+    shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
 
 
 def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str], prefix: str, mode: str, dry: bool,
@@ -419,6 +421,7 @@ def uninstall_skills(agent: Agent, scope: str, project_dir: Path, dry: bool) -> 
 # plugin install (Claude Code, Codex, omp): the namespace `<name>:<skill>`
 
 KEY = f"{PLUGIN}@{MARKETPLACE}"
+HALF = f".{PLUGIN}-new"  # how the name of a file ends that is being written into a copy
 # per harness: the variable that moves its settings folder, that folder, and the file in it that names what is installed
 CONFIG = {"claude": ("CLAUDE_CONFIG_DIR", ".claude", "plugins/installed_plugins.json"),
           "codex": ("CODEX_HOME", ".codex", "config.toml"),
@@ -558,6 +561,81 @@ def plugin_state(tool: str, scope: str | None, project_dir: Path) -> State:
     return State("ok" if entry.get("enabled", True) else "off", "", source)
 
 
+def differences(copy: Path) -> tuple[list[Path], list[Path], list[Path]]:
+    """By their path inside a copy of this build: the files that it lacks or has otherwise, what of another kind (as a link) stands
+    in the place of one or of its folder, and what this build does not have."""
+    write, blocked, gone = [], [], []
+    for folder, folders, files in os.walk(REPO):
+        skip = IGNORED(folder, folders + files)
+        folders[:] = [name for name in folders if name not in skip]
+        inside = Path(folder).relative_to(REPO)
+        there = {}
+        if (copy / inside).is_dir() and not {inside, *inside.parents} & set(blocked):  # never through a link
+            there = {entry.name: entry for entry in os.scandir(copy / inside)}
+        for name in sorted(set(files) - skip):
+            old, new = there.pop(name, None), REPO / inside / name
+            if old and old.is_dir(follow_symlinks=False):
+                blocked.append(inside / name)
+            if not (old and old.is_file(follow_symlinks=False) and Path(old).read_bytes() == new.read_bytes()
+                    and os.access(old, os.X_OK) == os.access(new, os.X_OK)):
+                write.append(inside / name)
+        for name in folders:
+            if (old := there.pop(name, None)) and not old.is_dir(follow_symlinks=False):
+                blocked.append(inside / name)
+        for name in sorted(set(there) - IGNORED(folder, list(there))):
+            # on top of the copy the harness keeps marks of its own, such as .in_use
+            if inside.parts or not name.startswith(".") or name.endswith(HALF):
+                gone.append(inside / name)
+    return write, blocked, gone
+
+
+def renew_copy(copy: Path, dry: bool) -> bool:
+    """Whether there was something to renew. Somebody may be reading there: each file changes in one step, and what this build
+    does not have goes last."""
+    write, blocked, gone = differences(copy)
+    if not dry:
+        for path in blocked:
+            remove(copy / path)
+        for path in write:
+            target = copy / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            half = target.with_name(f".{target.name}.{os.getpid()}{HALF}")
+            try:
+                shutil.copy2(REPO / path, half)
+                os.replace(half, target)
+            finally:
+                half.unlink(missing_ok=True)
+        for path in gone:
+            remove(copy / path)
+    return bool(write or blocked or gone)
+
+
+def renew_copies(dry: bool) -> None:
+    """Claude Code reads the plugin where the build lies, and an update of ours never reaches the copy that it made when it was
+    installed. But agents look there for the skills, by path. Its settings and its list stay as they are."""
+    cache = config_dir("claude") / "plugins" / "cache"
+    root = Path(os.path.realpath(cache))
+    try:
+        entries = json.loads((config_dir("claude") / CONFIG["claude"][2]).read_text(encoding="utf-8"))["plugins"][KEY]
+        copies = dict.fromkeys(Path(entry["installPath"]) for entry in entries if entry.get("installPath"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+    for copy in copies:
+        real = Path(os.path.realpath(copy))
+        if root not in real.parents or copy not in (cache / real.relative_to(root), root / real.relative_to(root)):
+            continue  # not in the cache, or a link
+        try:
+            if json.loads((copy / "build.json").read_text(encoding="utf-8"))["name"] != PLUGIN:
+                continue
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # not a build of ours
+        try:
+            if renew_copy(copy, dry):
+                print(f"  -> {'would renew' if dry else 'renewed'} the copy that Claude Code keeps in {copy}")
+        except OSError as error:
+            print(f"  note: the copy that Claude Code keeps in {copy} is NOT renewed: {error}")
+
+
 def install_plugin(tool: str, scope: str, project_dir: Path, dry: bool) -> int:
     cwd = project_dir if scope == "project" else home()
     source, before = marketplace_source(tool), plugin_state(tool, scope, project_dir)
@@ -582,6 +660,8 @@ def install_plugin(tool: str, scope: str, project_dir: Path, dry: bool) -> int:
     if not dry and (state := plugin_state(tool, scope, project_dir)).kind != "ok":
         print(f"  -> NOT installed: {tool} says: {state}")
         return 1
+    if tool == "claude":
+        renew_copies(dry)
     entry = f"/{PLUGIN}"
     own = config_dir(tool) / "skills" / PLUGIN
     if tool == "claude" and (own / "SKILL.md").exists() and owned(own) is None:
@@ -608,6 +688,7 @@ def refresh_plugin(tool: str, state: State, dry: bool) -> str:
     if state.kind in ("ok", "off") and tool == "claude" and state.source == REPO:
         print(f"  -> {'would read' if dry else 'reads'} the new build where it lies ({REPO}); "
               + ("start a new session" if state.kind == "ok" else "it is switched off and stays so"))
+        renew_copies(dry)
         return "ok"
     if state.kind == "off":
         print("  -> left as it is: it is switched off")
@@ -826,6 +907,8 @@ def refresh(args: argparse.Namespace, bin_dir: Path) -> int:
         if asked and key not in asked:
             continue
         state = plugin_state(agent.plugin, "user", home()) if agent.plugin else State("absent")
+        if key == "claude" and state.kind == "absent" and (found := plugin_state(key, None, home())).kind in ("ok", "off"):
+            state = found  # only projects have it: they read this build, too
         base = target_dir(agent, "user", home())
         folders = list(owned_folders(base).values())
         if state.kind != "absent":
