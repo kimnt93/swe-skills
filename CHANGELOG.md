@@ -134,6 +134,7 @@ Builds on a shared machine:
   before. `--status` shows both shares of the last minute and whose they are.
 - `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
   free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.
+  What the builds there waited counts, not the other work of that computer, unless that goes before them. `--there --status` shows both.
 - `swe-build-slot` in front of `logic_gate.py` holds no slot for the whole check any more, since the gate takes one for each of its
   builds. `swe-build-slot --there` in front of its `run` is refused, with the right call.
 - A call of `swe-build-slot` that has waited for ten seconds says once when another computer of the list has a free place.
