@@ -31,7 +31,8 @@ they differ, TLC is right.
 
 Up to six checks run at once. Where all jobs of the user share a memory limit (the build-slot skill), one more starts only while
 2 GB of it are free for it, and 2 for each that began in the last minute; 1 for a run of a TLA+ checker. One always runs. A check that
-waits loses nothing of its time limit. One that is ended because that memory was full runs once more, alone.
+waits loses nothing of its time limit. One that is ended because that memory was full, or that fails while another job is ended
+for it, runs once more, alone.
 
 --there needs the build-slot skill, which knows the computers and sends the files. This program goes along, and so does what
 git says: the list of files, the head, what changed since the base. So nothing but the tools has to be there (`setup`, once,
@@ -106,8 +107,9 @@ FAST, FINAL = f"everystate {EVERYSTATE}", f"TLC {TLC}"  # the two TLA+ checkers,
 MEMORY = "1g"  # the most that one run of either may take
 MANY = 100_000  # cases of each property test, in LOGIC_CASES; a project's own test run leaves it unset and stays quick
 SLOT = "@PLUGIN@-build-slot"
-NO_MEMORY = "was ended for memory"  # what that command says when the limit of all jobs ended this one
-ENDED = f"the command {NO_MEMORY} (exit code 137): the jobs in "  # and when that was the limit of all jobs, and none of its own
+NO_MEMORY = "was ended for memory"  # what that command says when memory is why a check gives no answer
+ENDED = f"the command {NO_MEMORY} (exit code 137): the jobs in "  # when that was the limit of all jobs, and none of its own
+DISTURBED = f"{NO_MEMORY} while the command ran, "  # when another process of the slice was ended, as a compiler that it waited for
 SLOT_QUIET = 15  # seconds a build waits for its slot, or a check for memory, before the gate says so
 BUILDERS = {"cargo", "cmake", "go", "make", "maturin"}  # programs that build a whole project; a linter needs no slot
 NATIVE = re.compile(rb"maturin|setuptools[-_]rust|scikit[-_]build|meson-?py")  # what an input of `prepare` names when it builds
@@ -965,8 +967,8 @@ class Runner:
     def run(self, name: str, command, limit: int, *, values: dict | None = None, env: dict | None = None,
             stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None,
             room: int = ROOM, again: bool = False) -> Done:
-        """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file. When the check is ended
-        because all jobs together took too much memory, it runs once `again`, alone."""
+        """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file. When all jobs together
+        took too much memory, and the check was ended for it or failed while another one was, it runs once `again`, alone."""
         parts, where = (command["run"], self.copy.home / command["dir"]) if isinstance(command, dict) \
             else (command, self.copy.home)
         for key, value in (values or {}).items():
@@ -998,8 +1000,9 @@ class Runner:
             code = self.wait(child, limit, began if heavy and self.slot else None, self.way)
             self.running.discard(child)
         text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
-        if code == 137 and ENDED in text[-1000:] and self.turns.shared and not again:
-            say(f"{name} was ended for memory: it runs once more, alone")
+        ended, disturbed = code == 137 and ENDED in text[-1000:], code and DISTURBED in text[-1000:]
+        if (ended or disturbed) and self.turns.shared and not again:
+            say(f"{name} {'' if ended else 'failed while another job '}{NO_MEMORY}: it runs once more, alone")
             return self.run(name, command, limit, values=values, env=env, stdin=stdin, stdout=stdout, heavy=heavy, folder=folder, again=True)
         if code and NO_MEMORY in text[-1000:]:  # it gave no answer, like a check that ran out of time
             code = None
@@ -3352,7 +3355,8 @@ def shares_memory(folder: Path) -> list[str]:
 
 
 def runs_again_alone(folder: Path) -> list[str]:
-    """What is wrong with a check that is ended for memory: it runs once more, with no other beside it, and one that failed does not."""
+    """What is wrong with a check that is ended for memory, or fails while another job is: it runs once more, with no other beside it.
+    One that failed by itself, or by a limit of its own, does not."""
     wrong, checks = [], Checks(Turns(2, Memory(64)), 3)
     checks.add(alone=True)
     for running in (0, 1), (1,), (3,), (2,):
@@ -3370,8 +3374,14 @@ def runs_again_alone(folder: Path) -> list[str]:
             ("ended twice", Memory(64), (137, ended + shared), (137, ended + shared), None, 2),
             ("ended by its own limit", Memory(64), (137, ended + own), (0, "fine"), None, 1),
             ("failed", Memory(64), (1, "bad"), (0, "fine"), 1, 1), ("killed", Memory(64), (137, "bad"), (0, "fine"), 137, 1),
-            ("failed while another one was ended", Memory(64), (3, other), (0, "fine"), None, 1),
-            ("ended without a slice", None, (137, ended + shared), (0, "fine"), None, 1)):
+            ("failed while another one was ended", Memory(64), (101, other), (0, "fine"), 0, 2),
+            ("failed while another one was ended, then by itself", Memory(64), (101, other), (1, "bad"), 1, 2),
+            ("failed twice while another one was ended", Memory(64), (101, other), (1, other), None, 2),
+            ("failed while another one was ended, then ended", Memory(64), (101, other), (137, ended + shared), None, 2),
+            ("ended, then failed while another one was ended", Memory(64), (137, ended + shared), (1, other), None, 2),
+            ("fine while another one was ended", Memory(64), (0, other), (1, "bad"), 0, 1),
+            ("ended without a slice", None, (137, ended + shared), (0, "fine"), None, 1),
+            ("failed without a slice while another one was ended", None, (1, other), (0, "fine"), None, 1)):
         runner, log = Runner(argparse.Namespace(base=folder, logs=folder, home=folder)), folder / "times"
         runner.limited, runner.turns = [], Turns(6, memory)
         log.write_text("", encoding="utf-8")

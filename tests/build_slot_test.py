@@ -1496,6 +1496,32 @@ class SliceTest(BuildSlotTest):
         self.assertIn("**Holds:** `A-R1`", run.stdout, run.stderr)
         self.assertIn("tests-1 was ended for memory: it runs once more, alone\n", run.stderr)
 
+    def test_the_gate_of_logic_proof_tries_a_fault_again_when_another_job_was_ended_meanwhile(self) -> None:
+        """A planted fault has to fail, so without that each job that is ended for memory would leave one that is not judged."""
+        home, runs = self.tmp / "project", self.tmp / "runs"
+        home.mkdir()
+        other = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--slice={self.slice}", *py("x = bytearray(400 << 20)")]
+        (home / "pay.py").write_text("LIMIT = 1\n")
+        (home / "check.py").write_text(
+            "import subprocess, sys\nfrom pay import LIMIT\nif LIMIT == 1:\n    sys.exit(print('PASSED t::test_a'))\n"
+            f"with open({str(runs)!r}, 'a+') as file:\n    print('x', file=file)\n    file.seek(0)\n    count = len(file.readlines())\n"
+            f"if count <= int(sys.argv[1]):\n    assert subprocess.run({other!r}).returncode, 'the other job was not ended'\n"
+            "    sys.exit(101)  # as cargo does when its compiler is gone: no test ran\n"
+            "sys.exit(print('FAILED t::test_a - x') or 1)\n")
+        gate = DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py"
+        for disturbed, says in ((1, "1 of 1 noticed"), (2, f"0 of 1 noticed; `A-F1` not a test: {COMMAND}: a process in {self.slice} was ended for memory")):
+            runs.unlink(missing_ok=True)
+            (home / "logic.json").write_text(json.dumps({
+                "covered": ["pay.py"], "compile": [["true"]],
+                "tests": [{"command": [sys.executable, "check.py", str(disturbed)], "results": "pytest", "files": ["check.py"]}],
+                "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["test_a"]}],
+                "faults": [{"id": "A-F1", "file": "pay.py", "find": "1", "replace": "2", "noticed_by": ["A-R1"]}]}))
+            run = subprocess.run([sys.executable, str(gate), "run", "--full", "--root", str(home)], cwd=home, capture_output=True, text=True,
+                                 env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools")}, timeout=WAIT)
+            self.assertIn(says, run.stdout, run.stderr)
+            self.assertIn("A-F1-tests-1 failed while another job was ended for memory: it runs once more, alone\n", run.stderr)
+            self.assertEqual(runs.read_text().count("x"), 2, run.stdout)
+
     def test_the_gate_of_logic_proof_starts_one_more_check_only_while_the_slice_has_room(self) -> None:
         home, times = self.tmp / "project", self.tmp / "times"
         home.mkdir()
