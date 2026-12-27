@@ -1388,10 +1388,11 @@ for doc in sorted([*(root / "src").rglob("*"), *(root / "docs").rglob("*.md"), *
     if doc.is_file() and doc.suffix in ("", ".md", ".py", ".sh", ".json"):
         hits = sorted({x.group(0) for x in named.finditer(doc.read_text(encoding="utf-8", errors="ignore"))})
         bad += [f"{doc.relative_to(root)}: names {x}, a skill or page that is gone" for x in hits]
+for page in sorted(skills.glob("*/SKILL.md")):  # every skill: one that shows a command and stands in no list is not missed
+    if lacks_fallback(page.read_text(encoding="utf-8"), "\n".join(p.read_text(encoding="utf-8") for p in sorted(page.parent.rglob("*.md")))):
+        bad.append(f"{page.parent.name}: shows a command of the plugin, but SKILL.md does not say what to run where it is not found")
 for name in names:
     pages = {p: p.read_text(encoding="utf-8") for p in sorted((skills / name).rglob("*.md"))}
-    if lacks_fallback(pages[skills / name / "SKILL.md"], "\n".join(pages.values())):
-        bad.append(f"{name}: shows the work command but SKILL.md does not say what to run where it is not found")
     for page, text in pages.items():
         for number, line in enumerate(text.splitlines(), 1):
             bad += [f"{page.relative_to(skills)}:{number}: {why}" for why in problems(line, name)]
