@@ -945,6 +945,8 @@ def run_cases(folder: Path) -> int:
         expect(f"{where}: two logic sections", lint(LOGIC + LOGIC), "one '## Logic proof'")
         expect(f"{where}: with neighbours", lint(LOGIC.replace("- **Run:**", f"- **Neighbours:** `library` at {SHA} plus "
                                                                "uncommitted changes\n- **Run:**")))
+        expect(f"{where}: a run that has passed before", lint(LOGIC.replace("Lean 4.37.1", "Lean 4.37.1; seed 7; it ran at 2026-12-27 05:10 UTC "
+                                                                           "on the same files, and nothing ran again")))
         for command in ("make test", "logic-gate run", "my_logic_gate.py run", "@PLUGIN@-logic-gate save"):
             expect(f"{where}: {command}", lint(LOGIC.replace("@PLUGIN@-logic-gate run", command)), "names `@PLUGIN@-logic-gate run")
         expect(f"{where}: the gate's name in older ones", lint(LOGIC.replace("@PLUGIN@-logic-gate", "logic_gate.py")))
