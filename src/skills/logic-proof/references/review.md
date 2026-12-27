@@ -7,8 +7,8 @@ proved" and "rules changed" are notes.
 ## First: is it safe to run?
 
 The manifest runs commands, and they come from the pull request. Your rule for running code from a pull request applies: read
-`logic.json`, the adapters, the recorder and the test files before the first run. Run **your installed skill's**
-`logic_gate.py`, never one from the pull request.
+`logic.json`, the adapters, the recorder and the test files before the first run. Run **the installed**
+`@PLUGIN@-logic-gate`, never a gate from the pull request.
 
 ## Read in this order
 
@@ -28,9 +28,8 @@ The manifest runs commands, and they come from the pull request. Your rule for r
    with other ones the answer may differ.
 
    ```bash
-   G=<this skill>/scripts/logic_gate.py
-   python3 $G changed --base origin/main     # nothing covered: say so, stop
-   python3 $G run --full --there --base origin/main  # in the folder of logic.json, on the head you judge; on another computer, else here
+   @PLUGIN@-logic-gate changed --base origin/main     # nothing covered: say so, stop
+   @PLUGIN@-logic-gate run --full --there --base origin/main  # in the folder of logic.json, on the head you judge; on another computer, else here
    ```
 
    Compare it with the one in the PR body. Put **your** section into the verdict, unchanged; `Run` must name the head.
