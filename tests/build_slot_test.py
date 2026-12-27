@@ -851,6 +851,9 @@ class BuildSlotTest(WrapperTest):
         for name in (COMMAND, f"{COMMAND}.cmd"):
             (folder / name).write_text("")
             (folder / name).chmod(0o755)
+        command = folder / f"{NAME}-logic-gate"
+        command.write_text(f"#!/bin/sh\nexec {shlex.join([sys.executable, str(path)])} \"$@\"\n")
+        command.chmod(0o755)
         return [sys.executable, str(path), "run", "--full"], {"PATH": f"{folder}{os.pathsep}{self.env['PATH']}"}
 
     def test_a_whole_logic_check_holds_no_slot(self) -> None:
@@ -858,14 +861,22 @@ class BuildSlotTest(WrapperTest):
         wait_until(started.exists, what="the holder")
         gate, env = self.gate()
         env["SWE_BUILD_SLOT_TIMEOUT"] = "1"
-        said = f"{COMMAND}: logic_gate.py takes a slot for each of its builds by itself, so this call holds none: it runs as with --no-slot\n"
+        said = f"{COMMAND}: the logic gate takes a slot for each of its builds by itself, so this call holds none: it runs as with --no-slot\n"
         launcher = [*py("import subprocess, sys; sys.exit(subprocess.call(sys.argv[2:]))"), "3600"]  # as `timeout 3600`
-        for words in (gate, [gate[0], "-I", *gate[1:]], [*launcher, *gate]):
+        name = f"{NAME}-logic-gate"
+        command = [str(self.tmp / "programs" / name), *gate[2:]]
+        commands = [] if WINDOWS else [command, [name, *gate[2:]], ["env", "A=b c", *command]]
+        if shutil.which("timeout") and not WINDOWS:
+            commands += [["timeout", "-k", "5", "1m", *command], ["nice", "timeout", "3600", name, *gate[2:]]]
+        for words in (gate, [gate[0], "-I", *gate[1:]], [*launcher, *gate], *commands):
             with self.subTest(words=words):
                 result = self.run_wrapper(words, **env)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (6, "False run --full\n", said))
         for words in ([*py("pass"), gate[1]], [gate[0], "-m", "py_compile", gate[1]], [gate[0], f"{gate[1]}.txt"]):
             with self.subTest(words=words):  # it only reads the file
+                self.assertEqual(self.run_wrapper(words, **env).returncode, 75)
+        for words in ([] if WINDOWS else [["cat", command[0]], ["sh", "-c", "exit 0", name], ["timeout", "9", "cat", command[0]], [f"{name}s"]]):
+            with self.subTest(words=words):  # another program that is told this name
                 self.assertEqual(self.run_wrapper(words, **env).returncode, 75)
         self.assertEqual(self.run_wrapper(gate, SWE_BUILD_SLOT_TIMEOUT="1", PATH=str(self.tmp)).returncode, 75,
                          "without the installed command the gate takes no slot")
@@ -875,8 +886,11 @@ class BuildSlotTest(WrapperTest):
         self.assertEqual((inside.returncode, inside.stdout, inside.stderr), (6, "True run --full\n", ""), "it is in a slot already")
 
     def test_there_with_a_whole_logic_check_is_refused_and_shows_the_right_call(self) -> None:
-        why = f"{COMMAND}: logic_gate.py would have no git history over there; it goes there by itself. Instead: "
+        why = f"{COMMAND}: the logic gate would have no git history over there; it goes there by itself. Instead: "
         for words, right in ((["python3", "a b/logic_gate.py", "run", "--full"], "python3 'a b/logic_gate.py' run --full --there"),
+                             ([f"{NAME}-logic-gate", "run", "--full"], f"{NAME}-logic-gate run --full --there"),
+                             (["python3", f"/a/{NAME}-logic-gate", "run"], f"python3 /a/{NAME}-logic-gate run --there"),
+                             (["--wait", "9", "timeout", "1h", f"/a b/{NAME}-logic-gate", "run"], f"timeout 1h '/a b/{NAME}-logic-gate' run --there"),
                              (["-o", "r.txt", "timeout", "3600", "python3.13", "x/logic_gate.py", "run", "--there", "--full"],
                               "timeout 3600 python3.13 x/logic_gate.py run --there --full")):
             result = self.run_wrapper(["--there", *words])
@@ -1836,6 +1850,7 @@ class InstallTest(unittest.TestCase):
         self.files = [f"{COMMAND}.cmd", f"{COMMAND}.py"] if WINDOWS else [COMMAND]
         if (DIST / "skills" / "github" / "scripts" / "work.py").exists():  # the installer's second command
             self.files += [f"{NAME}-work.cmd", f"{NAME}-work.py"] if WINDOWS else [f"{NAME}-work"]
+        self.files += [] if WINDOWS else [f"{NAME}-logic-gate"]  # it runs on Linux and macOS
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)

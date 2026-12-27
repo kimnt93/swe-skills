@@ -1121,6 +1121,23 @@ for page, planted in (("playbook-build", "gh pr merge 5 --rebase"), ("playbook-b
                       ("developer", "@PLUGIN@-work land <pr>"), ("developer", "@PLUGIN@-work submit <issue> --force")):
     if not work_problems(page, planted):
         bad.append(f"the check of the work command accepts {planted!r} in {page}")
+# the logic gate is a command, so nobody has to search for its file: only what must know the file names it, and every call that a text shows exists
+GATE = {"setup": {"--check"}, "check": set(), "save": set(), "changed": {"--base"},
+        "run": {"--full", "--there", "--base", "--rule", "--kind", "--seed"}}
+FILE = {"logic-proof/scripts/logic_gate.py", "logic-proof/README.md", "logic-proof/SKILL.md", "developer/SKILL.md",
+        "work-package/scripts/package_lint.py", "build-slot/scripts/@PLUGIN@-build-slot.py"}
+def gate_problems(file, text):
+    found = ["names logic_gate.py: say `@PLUGIN@-logic-gate`"] if "logic_gate.py" in text and file not in FILE else []
+    for command, rest in re.findall(r"(?m)(?:^ *|`)@PLUGIN@-logic-gate ([a-z][a-z-]*)([^`#\n]*)", text):
+        if command not in GATE or set(re.findall(r"(?<!\S)--[a-z-]+", rest)) - GATE[command]:
+            found.append(f"`@PLUGIN@-logic-gate {command}{rest.rstrip()}` does not exist")
+    return found
+for planted in ("python3 $G/logic_gate.py run", "`@PLUGIN@-logic-gate prove`", "  @PLUGIN@-logic-gate save --full  # x", "`@PLUGIN@-logic-gate run --all`"):
+    if not gate_problems("developer/references/x.md", planted):
+        bad.append(f"the check of the logic gate accepts {planted!r}")
+for file in sorted(x for x in skills.rglob("*") if x.is_file() and "__pycache__" not in x.parts):
+    name = str(file.relative_to(skills))
+    bad += [f"{name}: {x}" for x in gate_problems(name, file.read_text(encoding="utf-8", errors="ignore"))]
 merges = {}
 for doc in sorted(skills.rglob("*.md")):
     page, text_of = doc.relative_to(skills).parts[0], doc.read_text(encoding="utf-8")
@@ -1189,7 +1206,7 @@ BUILDS = [f"every build or test run of more than a minute with {SLOT} --there <c
           f"shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with {SLOT} <command>`, "
           f"heavy tests with {SLOT} --no-slot <command>`",
           "run that may take a lot of memory gets a limit of its own: `--memory 3G` before the command in any of these calls, no `systemd-run`",
-          "the project has a `logic.json`: `logic_gate.py run --full --there` takes the full logic check there by itself, and needs no git history there"]
+          "the project has a `logic.json`: `@PLUGIN@-logic-gate run --full --there` takes the full logic check there by itself, and needs no git history there"]
 SKILLS = ["; open each by its name in your harness, or read `SKILL.md` in the folder of that name beside any skill you have; "
           "never search below `/` or the home folder"]
 says = {"bot-orchestration/references/routing.md": ["| changes files (every brief that does not say `Deliver: report only`), in a table that has the row `coding` | `coding`, whatever the rating |",
@@ -1352,10 +1369,11 @@ def lacks_folder(skill_md, pages):
     shown = set(re.findall(r"<([a-z-]+) skill>/", pages)) - {"this"}
     return bool(shown) and not folder.search(" ".join(skill_md.split()))
 def lacks_fallback(skill_md, pages):
-    return bool(re.search(r"^@PLUGIN@-work ", pages, re.M)) and "`@PLUGIN@-work` not found?" not in skill_md
+    return any(re.search(rf"^ *@PLUGIN@-{x} ", pages, re.M) and f"`@PLUGIN@-{x}` not found?" not in skill_md for x in ("work", "logic-gate"))
 said = "`<github skill>` is the folder `github` beside this one, or `<prefix>-github` in an install whose folders carry a prefix."
 if not lacks_folder("# Skill", "python3 <github skill>/scripts/pr_lint.py") or lacks_folder(said, "<github skill>/x") \
-        or not lacks_fallback("# Skill", "@PLUGIN@-work merge <pr>") or lacks_fallback("`@PLUGIN@-work` not found?", "@PLUGIN@-work merge <pr>"):
+        or not lacks_fallback("# Skill", "@PLUGIN@-work merge <pr>") or lacks_fallback("`@PLUGIN@-work` not found?", "@PLUGIN@-work merge <pr>") \
+        or not lacks_fallback("`@PLUGIN@-work` not found?", "   @PLUGIN@-logic-gate run"):
     bad.append("the check of the sentences about <name skill> folders and the work command does not work")
 # a skill that was merged into another, or a page of the router that went, is named nowhere any more, and its folder is gone (`ORCA skills get orca-cli` is Orca's)
 gone = "manager planner intake integrator ci-fixer documenter orca-cli".split()

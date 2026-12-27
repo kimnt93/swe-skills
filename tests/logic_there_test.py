@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of `logic_gate.py run --there` with the real build-slot command. Linux only, standard library only.
+"""Tests of the logic gate as its installed command, `run` and `run --there`, with the real build-slot command. Linux only, standard library only.
 
     python3 tests/logic_there_test.py [-j JOBS] [part of a test's name]...
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import secrets
 import shlex
@@ -19,6 +20,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import build_there_test as there
@@ -26,6 +28,7 @@ import build_there_test as there
 
 class LogicThereTest(there.ThereTest):
     gate: object  # the module
+    installed: Path  # the command
 
     def setUp(self) -> None:
         super().setUp()
@@ -41,12 +44,12 @@ class LogicThereTest(there.ThereTest):
         slot.write_text(f"#!/bin/sh\nexec {shlex.join([sys.executable, '-c', there.LAUNCH, str(self.script), other])} \"$@\"\n")
         slot.chmod(0o755)
         self.env.update(LOGIC_TOOLS=tools, PATH=f"{programs}:{self.env['PATH']}")
-        self.words = [sys.executable, str(self.gate.__file__), "run", "--base", "HEAD", "--seed", "7"]
+        self.words = [str(self.installed), "run", "--base", "HEAD", "--seed", "7"]
         self.save()
 
     def save(self) -> None:
         """Commits the project with its saved answers."""
-        done = subprocess.run([*self.words[:2], "save"], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=there.WAIT)
+        done = subprocess.run([self.words[0], "save"], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=there.WAIT)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.commit(self.root)
 
@@ -218,7 +221,11 @@ def main() -> int:
     spec = importlib.util.spec_from_file_location("logic_gate", path)
     LogicThereTest.gate = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(LogicThereTest.gate)
-    return there.run_all(LogicThereTest, given.names, given.jobs)
+    with tempfile.TemporaryDirectory(prefix="logic-there-") as home:
+        subprocess.run([sys.executable, str(path.parents[3] / "scripts" / "install.py"), "install", "--bin-only", "--bin-dir", f"{home}/bin"],
+                       env={**os.environ, "PLUGIN_HOME": home}, check=True, stdout=subprocess.DEVNULL)
+        LogicThereTest.installed = Path(home, "bin", LogicThereTest.gate.SLOT.replace("build-slot", "logic-gate"))
+        return there.run_all(LogicThereTest, given.names, given.jobs)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 # logic_proof_test: the logic-proof skill. Always: the gate's own self-test, every manifest, the text of its report in a
 # pull request and a verdict, the pages that lead to the skill, the merge rules left alone, and per language that has its tool
 # chain (logic_proof_examples.py) the linters of its template, the saved answers and a known broken rule. With Lean, everystate and TLC in the
-# cache (logic_gate.py setup) also the real thing: the example holds with every planted fault noticed, broken copies are refused, only
+# cache (`setup` of the gate) also the real thing: the example holds with every planted fault noticed, broken copies are refused, only
 # the full run starts Java, and the two TLA+ checkers agree on planted mistakes (tla_checkers.py).
 #
 #   tests/logic_proof_test.sh                            part of make test; one SKIP line when the tools are missing

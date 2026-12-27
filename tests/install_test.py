@@ -265,16 +265,16 @@ class FolderTest(Case):
 
 
 class CommandTest(Case):
-    def test_both_commands_stay_until_no_harness_has_the_skills(self) -> None:
+    def test_the_commands_stay_until_no_harness_has_the_skills(self) -> None:
         self.fake("claude")
         self.clone()
         self.installer("install", "--agent", "claude,opencode,hermes")
-        self.assertEqual(self.commands(), ["swe-build-slot", "swe-work"])
+        self.assertEqual(self.commands(), ["swe-build-slot", "swe-logic-gate", "swe-work"])
         self.assertIn("kept: opencode, hermes still have", self.installer("uninstall", "--agent", "claude"))
         self.assertIn("kept: hermes still has", self.installer("uninstall", "--agent", "opencode", "--dry-run"))
         self.installer("uninstall", "--agent", "opencode")
         self.assertIn("would remove the command swe-work", self.installer("uninstall", "--agent", "hermes", "--dry-run"))
-        self.assertEqual(self.commands(), ["swe-build-slot", "swe-work"])
+        self.assertEqual(self.commands(), ["swe-build-slot", "swe-logic-gate", "swe-work"])
         self.installer("uninstall", "--agent", "hermes")
         self.assertEqual(self.commands(), [])
 
@@ -292,11 +292,21 @@ class CommandTest(Case):
         self.installer("install", "--bin-only", source=moved)
         self.ok(work, code=3)
 
+    def test_the_logic_gate_is_a_command(self) -> None:
+        """What it does behind this name, here and on another computer: tests/logic_there_test.py."""
+        self.clone()
+        self.installer("install", "--bin-only")
+        gate, project = str(self.bin / "swe-logic-gate"), self.source / "src/skills/logic-proof/assets/example"
+        self.assertEqual(self.ok([gate, "check"], cwd=project), "logic.json: usable\n")
+        self.assertIn("swe-logic-gate run --full --there ", " ".join(self.ok([gate, "--help"], cwd=self.tmp).split(" " * 2)))
+        self.source.rename(self.tmp / "moved")
+        self.assertRegex(self.ok([gate, "check"], code=2), r"^swe-logic-gate: .*logic_gate\.py is gone: the source folder was moved")
+
     def test_a_build_without_the_script_gets_no_command(self) -> None:
         self.clone()
         (self.source / "dist/swe/skills/github/scripts/work.py").unlink()
         self.assertNotIn("swe-work", self.installer("install", "--bin-only"))
-        self.assertEqual(self.commands(), ["swe-build-slot"])
+        self.assertEqual(self.commands(), ["swe-build-slot", "swe-logic-gate"])
         self.assertNotIn("swe-work", self.installer("status", "--bin-only"))
 
     def test_a_file_of_the_person_stays_and_the_other_command_comes(self) -> None:
@@ -304,7 +314,7 @@ class CommandTest(Case):
         self.bin.mkdir(parents=True)
         (self.bin / "swe-work").write_text("mine\n")
         self.assertIn("swe-work: NOT installed", self.installer("install", "--bin-only", code=1))
-        self.assertEqual(self.commands(), ["swe-build-slot", "swe-work"])
+        self.assertEqual(self.commands(), ["swe-build-slot", "swe-logic-gate", "swe-work"])
         self.assertIn("kept", self.installer("uninstall", "--bin-only"))
         self.assertEqual((self.bin / "swe-work").read_text(), "mine\n")
 
@@ -399,7 +409,7 @@ class PluginTest(Case):
         for tool in TOOLS:
             (self.home / PLUGIN_DIR[tool] / "refuse").write_text("uninstall remove\n")
         self.assertIn("NOT removed", self.installer("uninstall", "--agent", ",".join(TOOLS), code=1))
-        self.assertEqual(self.commands(), ["swe-build-slot", "swe-work"])
+        self.assertEqual(self.commands(), ["swe-build-slot", "swe-logic-gate", "swe-work"])
 
 
 class UpdateTest(Case):
@@ -479,8 +489,8 @@ class UpdateTest(Case):
         self.assertEqual(out.count("left as it is: it is switched off"), 1)
         self.assertEqual(out.count("it is switched off and stays so"), 1)
         self.assertEqual(out.count(f"left as it is: it is installed from {other / 'dist/swe'}"), 2)
-        self.assertEqual({k: v for k, v in tree(self.home, (".local/share",)).items() if "bin/swe-work" not in k},
-                         {k: v for k, v in before.items() if "bin/swe-work" not in k})
+        self.assertEqual({k: v for k, v in tree(self.home, (".local/share",)).items() if not re.search("bin/swe-(work|logic-gate)", k)},
+                         {k: v for k, v in before.items() if not re.search("bin/swe-(work|logic-gate)", k)})
         for name in ("codex", "omp", "opencode"):
             self.assertIn(f"NOT updated, see above: {name}", self.update(name, "--no-pull", code=1))
         self.installer("install", "--agent", "codex")
@@ -719,7 +729,7 @@ class InstallMdTest(Case):
         out = self.follow(install, name)
         count = len(list((source / "dist/swe/skills").iterdir()))
         self.assertIn("plugin: installed\n" if plugin else f"{count - 1} skill dir(s)", out)
-        self.assertEqual(self.commands(), ["swe-build-slot", "swe-work"])
+        self.assertEqual(self.commands(), ["swe-build-slot", "swe-logic-gate", "swe-work"])
 
         new = self.publish()
         [update] = self.blocks("Update")
