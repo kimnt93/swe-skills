@@ -191,6 +191,34 @@ class LogicThereTest(there.ThereTest):
                 self.assertEqual(proc.wait(GATE_WAIT), code, (self.tmp / "log").read_text())
                 self.assertEqual(self.alive(nap), 0)
 
+    def test_a_planted_fault_that_is_noticed_ends_its_other_test(self) -> None:
+        """Here and there, with what that test started, and the report is the same."""
+        nap = self.nap()
+        self.only_tests(1, "")
+        (self.root / "code_.py").write_text("LIMIT = 1\n")
+        (self.root / "t0.py").write_text(
+            f"import subprocess, sys, time\nfrom code_ import LIMIT\nname, until = sys.argv[-1], time.time() + 30\n"
+            f"if LIMIT == 2 and name == 'test_a':\n    subprocess.run(['sleep', '{nap}'], start_new_session=True)\n"
+            f"while LIMIT == 2 and subprocess.run(['pgrep', '-f', '^sleep {nap}$'], stdout=-3).returncode and time.time() < until:\n    time.sleep(0.1)\n"
+            "for test in ('test_a', 'test_b') if name[:5] != 'test_' else (name,):\n"
+            "    print('FAILED' if LIMIT == 2 and test == 'test_b' else 'PASSED', f't0.py::{test}')\nsys.exit(LIMIT == 2 and name == 'test_b')\n")
+        manifest = json.loads((self.root / "logic.json").read_text())
+        manifest["compile"], manifest["tests"][0]["only"] = [["true"]], ["{test}"]
+        manifest["rules"][0]["tests"] = ["test_a", "test_b"]
+        manifest["faults"] = [{"id": "A-F1", "file": "code_.py", "find": "1", "replace": "2", "noticed_by": ["A-R1"]}]
+        (self.root / "logic.json").write_text(json.dumps(manifest))
+        self.commit(self.root)
+        self.know({**self.a, "jobs": 3, "limit": []})
+        runs = []
+        for words in ((), ("--there",)):
+            with self.subTest(words=words):
+                for memory in self.tmp.rglob("noticed.json"):
+                    memory.unlink()
+                runs.append(self.check("--full", "--again", *words))
+                self.assertIn("1 of 1 noticed\n", runs[-1].stdout, runs[-1].stderr)
+                self.assertEqual(self.alive(nap), 0)
+        self.assertEqual(self.gate.same_there(*runs), [])
+
     def rewrite(self, nap: str) -> None:
         path = self.root / "t0.py"
         path.write_text(re.sub(r"'300\.\d+'", f"'{nap}'", path.read_text()))
