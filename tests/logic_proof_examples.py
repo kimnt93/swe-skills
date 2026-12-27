@@ -126,7 +126,7 @@ def ordinary(name: str, lang: dict, folder: Path, env: dict[str, str]) -> None:
     path.write_text(before, encoding="utf-8")
     passed = len(re.findall(lang["ok"], text, re.M))
     must(code != 0 and passed == lang["rules"], f"{name}: {passed} property tests pass on the fault, exit {code}", text)
-    said = re.search(r"\{[\"']asked.*?expected .*?got .*?A bug: fix the code\..*?logic_gate\.py save`", text, re.S)
+    said = re.search(r"\{[\"']asked.*?expected .*?got .*?A bug: fix the code\..*?-logic-gate save`", text, re.S)
     must(said, f"{name}: the saved answers do not say what is wrong and what to do", text)
     SAID.append(f"{name}: {passed} property tests pass; {said[0]}")
 
