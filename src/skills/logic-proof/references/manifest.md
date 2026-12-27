@@ -113,7 +113,9 @@ planted faults leave no trace. The first line on stderr names the folder with th
 waits for a slot of the `build-slot` skill, when that is installed, only if it builds: it calls `cargo`, `cmake`, `go`, `make` or `maturin`, or an
 input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Where the user's
 systemd has a memory limit for all jobs (that skill's page), each check runs under it by itself, beside its own limit: do not wrap the gate.
-While the jobs leave little room there, fewer checks run at once: the wait does not count for a `timeout`, and a long one is said on stderr.
+While the jobs leave little room there, fewer checks run at once. While work on the computer waits for a processor (Linux), a suite, build or
+planted fault starts beside another only by the rule that `build-slot` has for one more build; the short runs of the TLA+ checkers go on. One
+always runs, the wait does not count for a `timeout`, and a long one is said on stderr.
 A check that is ended because the memory of all jobs was full, or that fails while another job is ended for it, runs once more, alone, and
 that answer counts. When it happens again, the check is "not proved", and the others go on.
 Only one TLC runs at a time, with a small heap. It starts for a model only when no rule of it is broken, but for those marked
@@ -142,8 +144,9 @@ when something would not be the same there: a file that is never sent, a file th
 crates that cargo cannot load there for a command with `--offline`.
 
 - **The tools** have to be there once: `setup`, as the user of the builds, and Java. A missing one ends as it does here, with exit 2.
-- **Fewer checks run at once** there, as many as the job has processors and memory for, so it may take longer. When its memory is full
-  the whole run ends without a report, exit 2: then run it without `--there`. A `timeout` counts there as here.
+- **Fewer checks run at once** there, as many as the job has processors and memory for, and as the other builds there leave
+  room for, so it may take longer. When its memory is full the whole run ends without a report, exit 2: then run it without `--there`.
+  A `timeout` counts there as here.
 - **The logs stay there.** The last lines of each failed check come back on stderr, before the report.
 - **Every worktree starts clean:** what another one had built there is gone, so its first run builds all again. Variables that you
   set here do not go along.

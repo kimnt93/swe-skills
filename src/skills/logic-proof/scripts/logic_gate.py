@@ -32,7 +32,11 @@ TLA+ has two checkers. everystate, a native program, does every check of every r
 runs only in `run --full`, and only on what everystate passed: the small world, the large world and each recorded run. Where
 they differ, TLC is right.
 
-Up to six checks run at once. Where all jobs of the user share a memory limit (the build-slot skill), one more starts only while
+Up to six checks run at once. A further suite, build or planted fault starts beside another only while all work waited less than 25% of the
+last minute for a processor, and 30 seconds after the last such start, as `@PLUGIN@-build-slot` has it for one more build. With --there the
+cgroup counts in which the builds run there. The runs of the TLA+ checkers are short and do not wait for that, and macOS does not say it.
+
+Where all jobs of the user share a memory limit (the build-slot skill), one more starts only while
 2 GB of it are free for it, and 2 for each that began in the last minute; 1 for a run of a TLA+ checker. One always runs. A check that
 waits loses nothing of its time limit. One that is ended because that memory was full, or that fails while another job is ended
 for it, runs once more, alone.
@@ -139,7 +143,11 @@ ROOM = 2 * 2**30  # memory for one of the checks that run at once: a test suite 
 ROOM_CHECKER = 2**30  # and for one run of a TLA+ checker, which gets no more than MEMORY: a full check has hundreds of them
 FRESH = 60  # seconds after which a check has taken its memory, so that it shows in what the jobs use
 LOOK = 0.5  # seconds between two looks at that while a check waits for it
+# A further check starts beside another only while work waited less than this share of the last minute (in percent) for a processor, and so
+# many seconds after the last one that did, which that share has to show first: ROOM_CPU and MORE_APART of build-slot, which is not over there.
+ROOM_CPU, APART = 25.0, 30.0
 CGROUPS = Path("/sys/fs/cgroup")
+PRESSURE = Path("/proc/pressure/cpu")  # of the whole computer
 NOT_THERE = 65  # what the program over there exits with when the check cannot be there what it is here
 STAYS = (64, NOT_THERE, 75, 126, 127)  # and what the command says for: too much to send, nobody took it, it did not start
 UNRUN = b"; the command did not run"  # the end of its line for that
@@ -960,6 +968,26 @@ def memory_limit(place: str, groups: Path) -> int:
     return min((int(x) for x in limits if x.isdigit()), default=0)
 
 
+def builds_in(place: str, groups: Path) -> Path | None:
+    """The cgroup in which the builds of this computer run, for a job in `place` of it, as jobs_waited() of build-slot finds it. None: the
+    whole computer counts, since the job has no cgroup of its own, or since the others go before it."""
+    group = (groups / place.lstrip("/")).parent
+    weights = [one / "cpu.weight" for one in (group, *group.parents) if groups in one.parents]
+    fine = place.endswith(".scope") and weights and all(x.is_file() and int(x.read_text(encoding="ascii")) >= 100 for x in weights)
+    return group if fine else None
+
+
+def waited(group: Path | None) -> float | None:
+    """The share of the last minute, in percent, in which work waited for a processor: in this cgroup, else on the whole computer.
+    None when the kernel does not say, as on macOS."""
+    for path in ([group / "cpu.pressure"] if group else []) + [PRESSURE]:
+        with contextlib.suppress(OSError):
+            found = re.search(r"^some .*\bavg60=([\d.]+)", path.read_text(encoding="ascii"), re.M)
+            if found:
+                return float(found[1])
+    return None
+
+
 def way_out(args: argparse.Namespace) -> str:
     """What a run that waits here can do instead. One that came back from another computer knows it, and `save` stays here."""
     return "" if getattr(args, "there", True) else \
@@ -974,37 +1002,59 @@ def turns_there(jobs: str, memory: int) -> int:
 
 class Turns:
     """Which checks run now, in the order they came: up to `most` at once. Where all jobs share a memory, a further one starts only
-    while there is room for it, and for each that began a moment ago: that one has not taken its memory yet. One that runs alone
-    waits until no other runs, and none starts beside it."""
+    while there is room for it, and for each that began a moment ago: that one has not taken its memory yet. Nor does one
+    start beside another while work waits for a processor; `waited` says how much, None: nobody knows. The `short` ones do not count in
+    that, and pass those that wait for it. One that runs alone waits until no other runs, and none starts beside it."""
 
-    def __init__(self, most: int, shared: Shared | None = None, way: str = "") -> None:
-        self.most, self.shared, self.way = most, shared, way
+    def __init__(self, most: int, shared: Shared | None = None, way: str = "", waited=lambda: None) -> None:
+        self.most, self.shared, self.way, self.waited = most, shared, way, waited
         self.changed = threading.Condition()
-        self.line: list[object] = []
+        self.line: list[tuple[object, bool]] = []  # and whether it is short
+        self.held = None  # the first in the line, when it waits for a processor
         self.began: dict[object, tuple[float, int]] = {}  # of each that runs: when, and the memory it may need
-        self.said = self.alone = False
+        self.long: dict[object, float] = {}  # and of those that are not short: when it began beside another; 0: alone
+        self.said: set[str] = set()
+        self.alone = False
 
     def needed(self, room: int) -> int:
         """The memory that has to be free for one more; 0: it starts whatever is free."""
         fresh = (its for began, its in self.began.values() if time.monotonic() - began < FRESH)
         return room + sum(fresh) if self.shared and self.began else 0
 
+    def lacks(self, room: int, short: bool) -> tuple[str, str]:
+        """What the next one has to wait for, and what to say about it when that takes long."""
+        share = self.waited() if self.long and not short else None
+        if share is not None and (share >= ROOM_CPU or max(self.long.values()) > time.monotonic() - APART):
+            return "a processor", "" if share < ROOM_CPU else \
+                f"work waited for one {share:.0f}% of the last minute, and less than {ROOM_CPU:.0f}% is room"
+        needed = self.needed(room)
+        return ("memory", self.shared.says(needed)) if needed and self.shared.free() < needed else ("", "")
+
     @contextlib.contextmanager
-    def one(self, room: int, alone: bool = False):
-        me, short = object(), 0.0  # since when only memory is missing
+    def one(self, room: int, alone: bool = False, short: bool = False):
+        me, since, before = (object(), short), 0.0, ""  # since when it lacks only that
         with self.changed:
             self.line.insert(0 if alone else len(self.line), me)
             try:
                 while True:
-                    first = self.line[0] is me and not self.alone and len(self.began) < (1 if alone else self.most)
-                    if first and (not (needed := self.needed(room)) or self.shared.free() >= needed):
+                    ahead = self.line[:self.line.index(me)]
+                    passes = short and ahead and ahead[0] is self.held and not any(brief for _, brief in ahead)
+                    first = (not ahead or passes) and not self.alone and len(self.began) < (1 if alone else self.most)
+                    what, why = self.lacks(room, short) if first else ("", "")
+                    if first and not what:
                         break
-                    short = first and (short or time.monotonic())
-                    if first and not self.said and time.monotonic() - short > SLOT_QUIET:
-                        self.said = True
-                        say(f"the next check waits for memory: {self.shared.says(needed)}. `{SLOT} --status` shows who uses it{self.way}")
+                    if first and what != before:
+                        since, before = time.monotonic(), what
+                        if not ahead:
+                            self.held = me if what == "a processor" else None
+                            self.changed.notify_all()  # the short ones behind it
+                    if why and what not in self.said and time.monotonic() - since > SLOT_QUIET:
+                        self.said.add(what)
+                        say(f"the next check waits for {what}: {why}. `{SLOT} --status` shows who uses it{self.way}")
                     self.changed.wait(LOOK if first else None)
                 self.began[me], self.alone = (time.monotonic(), room), alone
+                if not short:
+                    self.long[me] = time.monotonic() if self.long else 0
             finally:
                 self.line.remove(me)
                 self.changed.notify_all()
@@ -1013,6 +1063,7 @@ class Turns:
         finally:
             with self.changed:
                 del self.began[me]
+                self.long.pop(me, None)
                 self.alone = False  # beside one that runs alone no other ends
                 self.changed.notify_all()
 
@@ -1022,15 +1073,16 @@ class Runner:
 
     def __init__(self, copy: Copy, there: bool = False, way: str = "") -> None:
         self.copy, self.way = copy, way
-        turns, more = max(2, min(6, (os.cpu_count() or 2) // 2)), {}
+        turns, more, group = max(2, min(6, (os.cpu_count() or 2) // 2)), {}, None
         if there:
             jobs, own = os.environ.get("CARGO_BUILD_JOBS", ""), Path("/proc/self/cgroup")
             place = re.search(r"^0::(.*)", own.read_text(encoding="utf-8") if own.is_file() else "", re.M)
             turns = turns_there(jobs, memory_limit(place[1], CGROUPS) if place else 0)
+            group = builds_in(place[1], CGROUPS) if place else None
             if jobs.isdigit():  # these take a process or a thread for each processor of the computer, unless they are told
                 more = {name: os.environ.get(name, jobs) for name in ("LEAN_NUM_THREADS", "RUST_TEST_THREADS", "PYTEST_XDIST_AUTO_NUM_WORKERS")}
         self.limited, shared = ([], None) if there else limited()
-        self.turns = Turns(turns, shared, way)
+        self.turns = Turns(turns, shared, way, lambda: waited(group))
         self.one_tlc = threading.Lock()  # each takes a core or two and up to a gigabyte, and other work runs on this machine
         self.running: set[subprocess.Popen] = set()
         self.failed: dict[Path, int | None] = {}  # the log and the exit code of each check that failed and should not
@@ -1047,7 +1099,7 @@ class Runner:
 
     def run(self, name: str, command, limit: int, *, values: dict | None = None, env: dict | None = None,
             stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None,
-            room: int = ROOM, again: bool = False) -> Done:
+            room: int = ROOM, again: bool = False, short: bool = False) -> Done:
         """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file. When all jobs together
         took too much memory, and the check was ended for it or failed while another one was, it runs once `again`, alone."""
         parts, where = (command["run"], self.copy.home / command["dir"]) if isinstance(command, dict) \
@@ -1063,7 +1115,7 @@ class Runner:
             parts = [self.slot, "sh", "-c", 'touch "$0" && exec "$@"', str(began), *parts]
         else:
             parts = [*self.limited, *parts]
-        with self.turns.one(room, alone=again), open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
+        with self.turns.one(room, alone=again, short=short), open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
                 (open(stdout, "wb") if stdout else contextlib.nullcontext(err)) as out:
             err.write(f"$ {' '.join(parts)}\n".encode())
             err.flush()
@@ -1960,11 +2012,11 @@ class Gate:
             states = own / "states"
             command = final_command(config, module, states, self.copy.base / "tmp", workers=workers, more=more)
             with self.runner.one_tlc:  # outside `run`, so the time limit starts with this TLC and not while it waits
-                done = self.runner.run(name, command, limit, env=env, folder=folder, room=ROOM_CHECKER)
+                done = self.runner.run(name, command, limit, env=env, folder=folder, room=ROOM_CHECKER, short=True)
             shutil.rmtree(states, ignore_errors=True)
         else:
             done = self.runner.run(name, fast_command(config, module, workers=workers, more=more), limit, env=env, folder=folder,
-                                   room=ROOM_CHECKER)
+                                   room=ROOM_CHECKER, short=True)
         for warning in warnings_in(done.out):
             self.once(warning, f"{who} warns ({name}): {warning}")
         return done
@@ -3871,7 +3923,7 @@ def shares_memory(folder: Path) -> list[str]:
         f"waits for memory: 0 GB free, 4 GB needed. `{SLOT} --status` shows who uses it. Elsewhere\n") == 1 == said.getvalue().count("\n"))
     write(folder, {"tmp/x": ""})
     runner = Runner(argparse.Namespace(base=folder, logs=folder, home=folder))
-    runner.limited, runner.turns.shared, SLOT_QUIET = [], Memory(0), 60
+    runner.limited, runner.turns.shared, runner.turns.waited, SLOT_QUIET = [], Memory(0), lambda: None, 60
     checks = Checks(runner.turns, 1)
     timer = threading.Timer(3, checks.end)
     timer.start()
@@ -3884,6 +3936,92 @@ def shares_memory(folder: Path) -> list[str]:
     group.mkdir()
     expect("before the first job", found.free() == 2)
     FRESH, LOOK, SLOT_QUIET = before
+    return wrong
+
+
+def spares_the_processor(folder: Path) -> list[str]:
+    """What is wrong with how many checks run at once while the work on the computer waits for a processor."""
+    global APART, LOOK, SLOT_QUIET, PRESSURE
+    before, wrong, LOOK = (APART, LOOK, SLOT_QUIET, PRESSURE), [], 0.02
+
+    def expect(what: str, fine: bool) -> None:
+        if not fine:
+            wrong.append(f"checks while work waits for a processor: {what}")
+
+    for what, share, apart, running in (("busy", 25.0, 0, [0]), ("room", 24.9, 0, range(6)), ("room, and one more has just begun", 0.0, 60, [0, 1]),
+                                        ("nobody knows", None, 60, range(6))):
+        APART = apart
+        checks = Checks(Turns(6, waited=lambda share=share: share), 8)
+        expect(f"{what}: {checks.running} run, not {[*running]}", checks.run(*running))
+        checks.end()
+        expect(f"{what}: not each one ran, or not in turn", sorted(checks.order) == [*range(8)])
+    checks = Checks(Turns(6, waited=lambda: 0.0), 4)
+    expect(f"two of four begin: {checks.running}", checks.run(0, 1))
+    checks.ends[1].set()
+    expect(f"the one that began beside another has ended: {checks.running}", checks.run(0, 2))
+    checks.end()
+
+    APART, SLOT_QUIET, share = 0, 0.2, [25.0]
+    with contextlib.redirect_stderr(io.StringIO()) as said:
+        checks = Checks(Turns(4, way=". Elsewhere", waited=lambda: share[0]), 3)
+        for _ in range(4):
+            checks.add(short=True)
+        expect(f"the short ones do not pass, or more than four run: {checks.running}", checks.run(0, 3, 4, 5))
+        checks.ends[3].set()
+        expect(f"the next short one does not pass: {checks.running}", checks.run(0, 4, 5, 6))
+        checks.ends[0].set()
+        expect(f"no long one runs, and the next waits: {checks.running}", checks.run(1, 4, 5, 6))
+        checks.ends[4].set()
+        time.sleep(0.4)
+        share[0] = 0.0
+        expect(f"there is room again: {checks.running}", checks.run(1, 2, 5, 6))
+        checks.end()
+    expect(f"a long wait is not said once: {said.getvalue()!r}", said.getvalue().count(
+        "the next check waits for a processor: work waited for one 25% of the last minute, and less than 25% is room. "
+        f"`{SLOT} --status` shows who uses it. Elsewhere\n") == 1 == said.getvalue().count("\n"))
+    APART = 60
+    with contextlib.redirect_stderr(io.StringIO()) as said:
+        checks = Checks(Turns(6, waited=lambda: 0.0), 3)
+        time.sleep(0.4)
+        checks.end()
+    expect(f"it says that work waits while there is room: {said.getvalue()!r}", not said.getvalue())
+
+    write(folder, {"tmp/x": "", "full": "some avg10=0.00 avg60=31.50 avg300=9.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+                   "groups/a/cpu.weight": "100", "groups/a/b/cpu.weight": "100", "groups/a/b/cpu.pressure": "some avg10=9.00 avg60=7.00 avg300=9.00 total=1\n",
+                   "groups/a/b/x.scope/cpu.weight": "20", "groups/low/cpu.weight": "20", "groups/low/b/cpu.weight": "100",
+                   "groups/low/b/cpu.pressure": "some avg10=9.00 avg60=7.00 avg300=9.00 total=1\n"})
+    PRESSURE, groups = folder / "full", folder / "groups"
+    runner = Runner(argparse.Namespace(base=folder, logs=folder, home=folder))
+    expect("a run here does not ask the kernel", runner.turns.waited() == 31.5)
+    runner.limited, SLOT_QUIET = [], 60
+    checks = Checks(runner.turns, 1)
+    timer = threading.Timer(3, checks.end)
+    timer.start()
+    done = runner.run("x", ["true"], 2)
+    timer.join()
+    expect(f"the wait counts for the time limit: {done}", done.code == 0)
+    checks = Checks(runner.turns, 1)
+    timer = threading.Timer(3, checks.end)
+    timer.start()
+    runner.run("x", ["true"], 2, short=True)
+    expect("a short run waits for the others", checks.running == {0})
+    checks.end()
+    timer.cancel()
+    found = [waited(builds_in(place, groups)) for place in ("/a/b/x.scope", "/a/b/x.service", "/low/b/x.scope", "/x.scope", "/gone/x.scope")]
+    expect(f"the cgroup of the builds there: {found}", found == [7.0, 31.5, 31.5, 31.5, 31.5])
+    PRESSURE = folder / "none"
+    expect("a kernel that does not say it", waited(None) is None)
+
+    calls = []
+    run = argparse.Namespace(one_tlc=threading.Lock(), run=lambda *_, **how: calls.append(how.get("short")) or Done(0, "", 1))
+    gate = argparse.Namespace(copy=argparse.Namespace(home=folder, checks=folder / "checks", base=folder), turn=itertools.count(), used=set(), runner=run)
+    for final in False, True:
+        Gate.checker(gate, "x", {"dir": "."}, "M", "M.cfg", 1, final=final)
+    expect("the runs of the TLA+ checkers wait for it", calls == [True, True])
+    APART, LOOK, SLOT_QUIET, PRESSURE = before
+    if slot_script().is_file():
+        rule = runpy.run_path(str(slot_script()))
+        expect("build-slot has another rule for one more build", (rule["ROOM_CPU"], rule["MORE_APART"]) == (ROOM_CPU, APART))
     return wrong
 
 
@@ -3961,6 +4099,7 @@ def stops(folder: Path) -> list[str]:
 
     tried("checks wait for a turn", Turns(2), 2, [{}] * 3)
     tried("checks wait for memory", Turns(6, Memory(0)), 1, [{}] * 3)
+    tried("checks wait for a processor", Turns(6, waited=lambda: 90.0), 1, [{}] * 3)
     tried("one waits to run alone", Turns(6, Memory(64)), 2, [{"again": True}, {}])
     has_turn, is_there, turns = threading.Event(), threading.Event(), Turns(6)
     turn = turns.one
@@ -4094,7 +4233,7 @@ def self_test() -> int:
                 if target.exists() != fine or list(Path(folder).glob("*.part")):
                     failures.append("download: only the pinned bytes may be kept")
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
-            + shares_memory(Path(folder, "memory")) + runs_again_alone(Path(folder, "again")) \
+            + shares_memory(Path(folder, "memory")) + spares_the_processor(Path(folder, "processor")) + runs_again_alone(Path(folder, "again")) \
             + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) \
             + same_run(Path(folder, "same")) + runs_small()
     for style, good, bad, other in (
