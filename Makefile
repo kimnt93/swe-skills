@@ -11,7 +11,7 @@
 #   make validate | docs | test | package | publish | status | clean
 #
 # Options: SCOPE=user|project  PROJECT_DIR=.  PREFIX=swe  SKILLS="go-code py-code"  PLUGIN=auto|yes|no  DRY_RUN=1
-#          BIN_DIR=~/.local/bin (where install puts the commands swe-build-slot and swe-work)
+#          BIN_DIR=~/.local/bin (where install puts the commands swe-build-slot, swe-work and swe-logic-gate)
 -include plugin.local.env
 include plugin.env
 export PLUGIN_TITLE PLUGIN_OWNER PLUGIN_VERSION PLUGIN_HOMEPAGE PLUGIN_DESCRIPTION PLUGIN_DOMAIN

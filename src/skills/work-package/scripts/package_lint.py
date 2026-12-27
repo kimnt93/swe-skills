@@ -441,7 +441,8 @@ def security_problems(body: str) -> list[str]:
 
 
 LOGIC_LABELS = ("Holds", "Broken", "Not proved", "Assumed", "Planted faults", "Rules changed", "Run")
-LOGIC_RUN_RE = re.compile(r"`logic_gate\.py run\b[^`]*` at ([0-9a-f]{40})\b(.*)")
+# the gate names itself by its command; until 1.1.0 it was the name of its file, and open pull requests still have that
+LOGIC_RUN_RE = re.compile(r"`(?:logic_gate\.py|[\w@-]+-logic-gate) run\b[^`]*` at ([0-9a-f]{40})\b(.*)")
 
 
 def logic_problems(body: str) -> list[str]:
@@ -455,14 +456,14 @@ def logic_problems(body: str) -> list[str]:
     problems = []
     for label in LOGIC_LABELS:
         if len(lines[label]) != 1:
-            problems.append(f"'Logic proof' needs the line '- **{label}:** ...' exactly once: paste what logic_gate.py printed")
+            problems.append(f"'Logic proof' needs the line '- **{label}:** ...' exactly once: paste what @PLUGIN@-logic-gate printed")
         elif lines[label][0].startswith("<"):
             problems.append(f"'Logic proof' still has the template's placeholder on the '{label}' line")
     if problems:
         return problems
     run = LOGIC_RUN_RE.match(lines["Run"][0])
     if not run:
-        return ["the 'Run' line of 'Logic proof' names `logic_gate.py run ...` and the 40-character SHA it ran on"]
+        return ["the 'Run' line of 'Logic proof' names `@PLUGIN@-logic-gate run ...` and the 40-character SHA it ran on"]
     if "uncommitted changes" in run[2]:
         problems.append("'Logic proof' comes from a checkout with uncommitted changes: commit, then run the gate again")
     verdict = VERDICT_RE.match(body.lstrip())
@@ -612,7 +613,7 @@ SECURITY = (f"\n\n## Security\n- **Scan:** `security_scan.py --base origin/main 
             "- **Outbound data:** none added or widened\n- **Risk:** no proven finding\n- **Not checked:** none")
 LOGIC = ("\n\n## Logic proof\n- **Holds:** `PAY-R1` (property, Lean)\n- **Broken:** `PAY-R2`: asked 1 <= 2, expected 0, got 1\n"
          "- **Not proved:** none\n- **Assumed:** none\n- **Planted faults:** 4 of 4 noticed\n- **Rules changed:** none\n"
-         f"- **Run:** `logic_gate.py run --full` at {SHA}: exit 1, 2 min 41 s; Lean 4.37.1")
+         f"- **Run:** `@PLUGIN@-logic-gate run --full` at {SHA}: exit 1, 2 min 41 s; Lean 4.37.1")
 SIGN = "\nCreated: Builder (Developer)\n"
 GOOD_ISSUE = """Lane: backend
 Wave: 1
@@ -944,7 +945,9 @@ def run_cases(folder: Path) -> int:
         expect(f"{where}: two logic sections", lint(LOGIC + LOGIC), "one '## Logic proof'")
         expect(f"{where}: with neighbours", lint(LOGIC.replace("- **Run:**", f"- **Neighbours:** `library` at {SHA} plus "
                                                                "uncommitted changes\n- **Run:**")))
-        expect(f"{where}: another command", lint(LOGIC.replace("logic_gate.py run", "make test")), "names `logic_gate.py run")
+        for command in ("make test", "logic-gate run", "my_logic_gate.py run", "@PLUGIN@-logic-gate save"):
+            expect(f"{where}: {command}", lint(LOGIC.replace("@PLUGIN@-logic-gate run", command)), "names `@PLUGIN@-logic-gate run")
+        expect(f"{where}: the gate's name in older ones", lint(LOGIC.replace("@PLUGIN@-logic-gate", "logic_gate.py")))
         expect(f"{where}: a short sha", lint(LOGIC.replace(SHA, SHA[:12])), "40-character SHA")
         expect(f"{where}: not committed", lint(LOGIC.replace(f"{SHA}:", f"{SHA} plus uncommitted changes:")), "uncommitted")
     expect("a verdict's logic section is of its head", verdict("PASS", VERIFIED, SECURITY, LOGIC.replace(SHA, "b" * 40), GATE),

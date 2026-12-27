@@ -24,9 +24,10 @@ Claude Code reads the plugin where the build lies, but keeps a copy of it in its
 skills. An install and an update bring that copy to this build, too: only what its own list names, and only in that folder.
 Every install and uninstall ends by asking the harness what it has now, and exits 1 when that is not what was asked for.
 
-Commands on PATH (the table COMMANDS): `<name>-build-slot` (a copy of the build-slot skill's script) and `<name>-work` (a
-launcher that starts the github skill's work.py in this build, which needs the files beside it; left out when the build
-has no such script). A user-scope install writes them into a bin directory: --bin-dir, default ~/.local/bin (on Windows the
+Commands on PATH (the table COMMANDS): `<name>-build-slot` (a copy of the build-slot skill's script), and two
+launchers that start a script in this build, which needs the files beside it: `<name>-work` (work.py of the github skill) and
+`<name>-logic-gate` (logic_gate.py of the logic-proof skill; not on Windows, where it does not run). One whose script the
+build does not have is left out. A user-scope install writes them into a bin directory: --bin-dir, default ~/.local/bin (on Windows the
 same path under %USERPROFILE%, with a `.cmd` launcher each). Uninstall removes them when no harness has the skills any
 more. The installer never overwrites a file it did not write, warns when the directory is not on PATH and edits no shell
 profile. --no-bin skips them; --bin-only does only that (the native way on Windows, where make may be missing):
@@ -148,6 +149,7 @@ class Command:
 COMMANDS = (
     Command(f"{PLUGIN}-build-slot", SKILLS / "build-slot" / "scripts" / f"{PLUGIN}-build-slot.py", copied=True),
     Command(f"{PLUGIN}-work", SKILLS / "github" / "scripts" / "work.py", copied=False),
+    *([] if os.name == "nt" else [Command(f"{PLUGIN}-logic-gate", SKILLS / "logic-proof" / "scripts" / "logic_gate.py", copied=False)]),
 )
 LAUNCHER = '''#!/usr/bin/env python3
 # {mark}
