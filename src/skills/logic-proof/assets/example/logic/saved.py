@@ -1,6 +1,6 @@
-"""What `@PLUGIN@-logic-gate save` wrote: the answers of the proved model, and the
-runs that the TLA+ model accepted. The tests compare the real code with them,
-without Lean or Java."""
+"""What `@PLUGIN@-logic-gate save` wrote: the answers of the proved model, and
+the runs that the TLA+ model accepted. The tests compare the real code with
+them, without Lean or Java."""
 
 from __future__ import annotations
 
