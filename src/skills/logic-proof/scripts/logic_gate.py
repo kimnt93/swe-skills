@@ -10,6 +10,7 @@
     @PLUGIN@-logic-gate run --base <ref>              compare the rules with <ref> (default: the merge base with origin/main)
     @PLUGIN@-logic-gate run --seed 7                  repeat the shared cases of an earlier run (default: a fresh seed)
     @PLUGIN@-logic-gate run --full --there            the same run on another computer of the team's list, else here
+    @PLUGIN@-logic-gate run --full --again            run it, although it has passed for the same files
     @PLUGIN@-logic-gate save                          write the answers of the proved model and the accepted runs into the project
     @PLUGIN@-logic-gate changed [--base <ref>]        which covered files a diff touches; none: it needs no gate
     @PLUGIN@-logic-gate check                         read the manifest only
@@ -45,6 +46,11 @@ git says: the list of files, the head, what changed since the base. So nothing b
 as the user of the builds). Its copy of the project lies in the copy that `@PLUGIN@-build-slot --there` clears when another
 worktree comes. It runs as many checks at once as the job has room for, and shows the end of the log of each failed one. What
 cannot go there, or cannot be there as it is here, runs here, and one line says why.
+
+A `run --full` that a repetition cannot make better (exit 0, or exit 2 only for assumptions without a guard) is remembered for 24 hours on
+the computer where it was called (<cache>/passed), also when it ran on another one. For the same files, neighbours, --rule, --kind, --seed,
+gate, tools and platform the next one prints the same section at once, in any worktree. The head, uncommitted changes, `Rules changed` and
+`Neighbours` are made new, so --base may differ, and where it runs makes no other report, so --there may, too. The line `Run` says when it ran.
 
 Exit: 0 every rule holds and every safeguard passed; 1 a rule is broken or a safeguard failed; 2 not finished (a time
 limit, a missing tool, a bad manifest, another computer that was lost). LOGIC_TOOLS=<dir> moves the cache (default ~/.cache/@PLUGIN@-logic).
@@ -137,6 +143,9 @@ CGROUPS = Path("/sys/fs/cgroup")
 NOT_THERE = 65  # what the program over there exits with when the check cannot be there what it is here
 STAYS = (64, NOT_THERE, 75, 126, 127)  # and what the command says for: too much to send, nobody took it, it did not start
 UNRUN = b"; the command did not run"  # the end of its line for that
+KEEP = 24 * 3600  # seconds that a full run which passed counts for the same files
+LASTS = "logic_gate: a repetition cannot make this better"  # the program over there says so to the one here; nobody else sees it
+STEERS = re.compile(r"PYTEST_|HYPOTHESIS_|PYTHON|PROPTEST_|RAPID_|RUST|CARGO_|GO[A-Z0-9]*$|NODE_|VITEST_|JEST_|UV_|JAVA_|JDK_JAVA_|_JAVA_|TZ$|LANG$|LC_")
 SAVE = "A bug: fix the code. Changed on purpose: change the rule and the model, then run `@PLUGIN@-logic-gate save`"
 
 
@@ -699,6 +708,9 @@ class Facts:
     beside: list[str]  # what the report says about each neighbour
     place: str  # where the root lies in the copy, so that `../library` is found from it; "": it has no neighbour
 
+    def at(self) -> str:
+        return self.head + " plus uncommitted changes" * self.dirty
+
 
 def files_of(root: Path) -> list[str]:
     listed = git(root, "ls-files", "-z", "-co", "--exclude-standard")
@@ -1139,6 +1151,9 @@ class Result:
     text: str = ""
 
 
+UNGUARDED = Result(UNFINISHED)  # an assumption that nothing can guard: the report says it with the assumption, and a repetition too
+
+
 def out_of_time(done: Done) -> Result:
     return Result(UNFINISHED, done.tail() if NO_MEMORY in done.tail() else f"time limit after {done.limit} s")
 
@@ -1565,6 +1580,7 @@ class Gate:
         self.pool = ThreadPoolExecutor(64)
         self.used: set[str] = set()  # the tools that ran
         self.warned: set[str] = set()
+        self.lasts = False  # whether a repetition could not make the report better
 
     def put(self, rules: list[dict], check: str, result: Result, place: int = 0) -> None:
         """Keep the worst: a check that failed once is not made good by a later step. Of two that are equally bad the lower
@@ -1816,7 +1832,7 @@ class Gate:
             if not path.is_file() or guard["alert"] not in path.read_text(encoding="utf-8", errors="replace"):
                 self.problems.append(Result(FAILED, f"{where} that guards an assumption is not in {guard['file']}"))
         elif "none" in guard:
-            self.problems.append(Result(UNFINISHED, ""))  # said once, with the assumption
+            self.problems.append(UNGUARDED)
             where = f"none, {guard['none']}"
         else:
             self.problems.append(Result(FAILED, f"an assumption has no guard (a test, or an alert and its file): {text}"))
@@ -2305,6 +2321,7 @@ class Gate:
                         codes.add(1 if result.state == FAILED else 2)
             elif states:
                 holds.append(f"{name} ({', '.join(c for c in ('property', 'Lean', 'TLA+') if c in checks)})")
+        self.lasts = not codes - {0} and all(problem is UNGUARDED for problem in self.problems)
         for problem in self.problems:
             codes.add(1 if problem.state == FAILED else 2)
             if problem.text and not problem.text.startswith("a planted fault cannot"):
@@ -2317,8 +2334,7 @@ class Gate:
         skipped = [k for k in KINDS if k not in self.kinds and k != "faults"]
         rest += [f"not picked: {', '.join(skipped)}"] if skipped else []
         code = 1 if 1 in codes else 2 if 2 in codes else 0
-        dirty, there = " plus uncommitted changes" * self.facts.dirty, " on another computer" * self.there
-        changed = self.facts.changed or f"not compared: no commit {self.args.base or 'origin/main'} here; name one with --base <ref>"
+        there = " on another computer" * self.there
         used = "; " + ", ".join(sorted(self.used)) if self.used else ""
         seed = f"; seed {self.seed}" if any(k.startswith("cases:") for k in self.links) else ""
         words = " ".join(["run", *(["--full"] if self.args.full else []), *(f"--rule {r}" for r in self.args.rule or []),
@@ -2330,11 +2346,16 @@ class Gate:
             f"- **Not proved:** {' | '.join(rest) or 'none'}",
             f"- **Assumed:** {' | '.join(self.assumed) or 'none'}",
             f"- **Planted faults:** {self.faults}",
-            f"- **Rules changed:** {changed}",
-            *([f"- **Neighbours:** {', '.join(self.facts.beside)}"] if self.facts.beside else []),
-            f"- **Run:** `@PLUGIN@-logic-gate {words}` at {self.facts.head}{dirty}: exit {code}, {clock(time.monotonic() - started)}{there}"
+            *today(self.facts, self.args.base),
+            f"- **Run:** `@PLUGIN@-logic-gate {words}` at {self.facts.at()}: exit {code}, {clock(time.monotonic() - started)}{there}"
             f"{used}{seed}",
         ]), code
+
+
+def today(facts: Facts, base: str | None = None) -> list[str]:
+    """The lines of the report that say something of the commits, and nothing of what was checked."""
+    changed = facts.changed or f"not compared: no commit {base or 'origin/main'} here; name one with --base <ref>"
+    return [f"- **Rules changed:** {changed}", *([f"- **Neighbours:** {', '.join(facts.beside)}"] if facts.beside else [])]
 
 
 def lines_of(path: Path) -> list[str]:
@@ -2394,11 +2415,11 @@ def project(args: argparse.Namespace) -> tuple[Manifest, Path]:
 
 
 @contextlib.contextmanager
-def gate_of(args: argparse.Namespace, sent: Facts | None = None, work: Path | None = None):
+def gate_of(args: argparse.Namespace, sent: Facts | None = None, work: Path | None = None, asked: Facts | None = None):
     """The gate on a fresh copy of the project; nobody else uses that copy meanwhile. `sent` and `work`, the folder for the
-    copy, are there on another computer only."""
+    copy, are there on another computer only; `asked` is what git has just said."""
     manifest, root = project(args)
-    facts = sent or facts_of(manifest, root, args.base)
+    facts = sent or asked or facts_of(manifest, root, args.base)
     copy = Copy(root, manifest.home, facts.place, work)
     if not sent:
         Copy.forget_gone()
@@ -2418,15 +2439,91 @@ def gate_of(args: argparse.Namespace, sent: Facts | None = None, work: Path | No
             signal.signal(signal.SIGTERM, before)
 
 
-def run(args: argparse.Namespace, sent: Facts | None = None, work: Path | None = None) -> int:
-    with gate_of(args, sent, work) as gate:
+def run(args: argparse.Namespace, sent: Facts | None = None, work: Path | None = None, asked: Facts | None = None) -> int:
+    with gate_of(args, sent, work, asked) as gate:
+        passed = None if sent or not args.full else Passed(gate.m, gate.copy.root, gate.copy.tree, gate.facts, args)
         started = time.monotonic()
         gate.work(gate.run)
         text, code = gate.report(started)
         if sent and code and gate.runner.failed:
             say(gate.runner.ends())
+    if gate.lasts and passed:
+        passed.keep(text, code)
+    elif gate.lasts and sent:
+        say(LASTS)
     print(text)
     return code
+
+
+# ---------------------------------------------------------------- a full run that passed for the same files
+
+
+class Passed:
+    """A full run that passed, for the next one with the same words on the same files. `tree` holds the files: the checkout, or the copy
+    in which they were checked."""
+
+    def __init__(self, manifest: Manifest, root: Path, tree: Path, facts: Facts, args: argparse.Namespace) -> None:
+        self.facts, tla, names = facts, bool(manifest.tla), sorted(facts.names)  # git tells new files before they are committed in another order
+        tools = [LEAN, lean_problem(), FAST, everystate_problem()] + ([FINAL, java_version(), *(
+            digest(cache() / name) if (cache() / name).exists() else "" for name in JARS)] if tla else [])
+        programs = {word for command in manifest.commands() for word in (command["run"] if isinstance(command, dict) else command)}
+        key = [content(tree, names), [name for name in names if os.access(tree / name, os.X_OK)], facts.place,
+               os.path.relpath(manifest.path, root), args.rule, args.kind, args.seed, digest(Path(__file__)), tools, platform.platform(),
+               platform.python_version(), sorted(filter(None, map(program, programs))),
+               sorted(x for x in os.environ.items() if STEERS.match(x[0]))]
+        self.path = cache() / "passed" / f"{hashlib.sha256(json.dumps(key).encode('utf-8', 'surrogatepass')).hexdigest()[:32]}.json"
+
+    def keep(self, text: str, code: int) -> None:
+        """What is older goes. Without a place for it the next run does it all again."""
+        with contextlib.suppress(OSError):
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            for old in self.path.parent.iterdir():
+                if not 0 <= time.time() - old.stat().st_mtime < KEEP:
+                    old.unlink(missing_ok=True)
+            part = self.path.with_name(f"{self.path.name}.{os.getpid()}")
+            part.write_text(json.dumps({"at": time.time(), "code": code, "text": text}), encoding="utf-8")
+            part.replace(self.path)
+
+    def again(self) -> tuple[str, int] | None:
+        """The section and its exit code, with what is new today; None when it has to run."""
+        try:
+            found = json.loads(self.path.read_text(encoding="utf-8"))
+            at, code, lines = found["at"], found["code"], found["text"].split("\n")
+            ran = re.fullmatch(r"(- \*\*Run:\*\* `[^`]+` at ).*?(: exit \d, .*)", lines[-1])
+            fine = 0 <= time.time() - at < KEEP and code in (0, 2)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+        if not fine or not ran or self.facts.changed is None:  # nothing to compare the rules with: that is an answer of its own
+            return None
+        when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at))
+        lines = [line for line in lines[:-1] if not line.startswith(("- **Rules changed:** ", "- **Neighbours:** "))]
+        return "\n".join([*lines, *today(self.facts), f"{ran[1]}{self.facts.at()}{ran[2]}; it ran at {when} on the same files, "
+                          "and nothing ran again"]), code
+
+
+def java_version() -> str:
+    try:
+        return subprocess.run(["java", "-version"], capture_output=True, text=True, timeout=60).stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def program(word: str) -> str:
+    """Which file a word of a command runs, and whether it is still the same one; "" when it is no program."""
+    path = Path(shutil.which(word) or "").resolve() if "/" not in word else Path()
+    return f"{path} {path.stat().st_size} {path.stat().st_mtime_ns}" if path.is_file() else ""
+
+
+def full(args: argparse.Namespace) -> int:
+    """A full run, or the section of the one that has passed for the same files."""
+    manifest, root = project(args)
+    facts = facts_of(manifest, root, args.base)
+    found = Passed(manifest, root, root, facts, args).again()
+    if found:
+        say("the same files have passed: nothing runs. `--again` runs it")
+        print(found[0])
+        return found[1]
+    return there(args, facts) if args.there else run(args, asked=facts)
 
 
 # ---------------------------------------------------------------- the same run on another computer
@@ -2454,48 +2551,59 @@ def slot_command() -> list[str]:
     return [installed] if installed else [sys.executable, str(slot_script())] if slot_script().is_file() else []
 
 
-def there(args: argparse.Namespace) -> int:
+def there(args: argparse.Namespace, asked: Facts | None = None) -> int:
     """The same run on another computer. It runs here when none takes it, or when it would not be the same there."""
     manifest, root = project(args)
     top, command = git(root, "rev-parse", "--show-toplevel"), slot_command()
     if not command or not top:
         say(f"{'this folder is in no git worktree' if command else f'there is no {SLOT} here'}: the check runs here")
-        return run(args)
-    facts = facts_of(manifest, root, args.base)
+        return run(args, asked=asked)
+    facts = asked or facts_of(manifest, root, args.base)
     sent = {"args": {**vars(args), "manifest": os.path.relpath(manifest.path, root), "root": "."},
             "top": os.path.relpath(top.strip(), root), "content": content(root, facts.names), "facts": asdict(facts),
             "program": Path(__file__).read_text(encoding="utf-8")}
     packed = base64.b64encode(zlib.compress(json.dumps(sent).encode(), 9)).decode()
     pieces = [packed[n:n + PIECE] for n in range(0, len(packed), PIECE)]
-    code = send([*command, "--there", "--only-there", "python3", "-I", "-c", START, *pieces], root)
+    passed = Passed(manifest, root, root, facts, args) if args.full else None
+    code, text, lasts = send([*command, "--there", "--only-there", "python3", "-I", "-c", START, *pieces], root)
     if code in STAYS:
         return run(args)
     if code not in (0, 1, 2):
         why = {69: "the other computer was lost: run it once more", 137: "it was ended for memory there, or killed: run it without --there"}
         raise Stop(f"not finished: {why.get(code, f'it ended there with exit code {code}')}")
+    if passed and lasts:
+        passed.keep(text.rstrip("\n"), code)
     return code
 
 
-def send(command: list[str], root: Path) -> int:
-    """The exit code. What the command says goes on as it comes; only the line that nobody took it says what happens now. Whoever
-    ends this program ends the run over there."""
+def send(command: list[str], root: Path) -> tuple[int, str, bool]:
+    """The exit code, the report, and whether a repetition could not make it better. What the command says goes on as it comes; only the
+    line that nobody took it says what happens now. Whoever ends this program ends the run over there."""
     before = signal.getsignal(signal.SIGHUP)
     if before != signal.SIG_IGN:  # as under nohup
         signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     try:
-        child = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        child = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as error:  # as when the names of the files do not fit into the arguments
         say(f"{command[0]}: {error.strerror}: the check runs here")
-        return NOT_THERE
-    unrun = b""
+        return NOT_THERE, "", False
+    unrun, lasts, told = b"", False, []
+    reader = threading.Thread(target=lambda: told.append(child.stdout.read()), daemon=True)
+    reader.start()  # the report may be longer than a pipe holds
     try:
         for line in child.stderr:
+            if line.rstrip() == LASTS.encode():
+                lasts = True
+                continue
             if line.rstrip().endswith(UNRUN):
                 unrun = line.rstrip()[:-len(UNRUN)]
                 continue
             sys.stderr.buffer.write(line)
             sys.stderr.buffer.flush()
         code = child.wait()
+        reader.join()
+        text = b"".join(told).decode("utf-8", "replace")
+        print(text, end="", flush=True)
     finally:
         if child.poll() is None:
             child.terminate()
@@ -2503,7 +2611,7 @@ def send(command: list[str], root: Path) -> int:
         signal.signal(signal.SIGHUP, before)
     if code in STAYS:
         say(f"{unrun.decode('utf-8', 'replace')}: the check runs here" if unrun else "the check runs here")
-    return code
+    return code, text, lasts
 
 
 def over_there(sent: dict) -> int:
@@ -2586,13 +2694,14 @@ def main(argv: list[str]) -> int:
             command.add_argument("--kind", action="append", choices=KINDS)
             command.add_argument("--seed", type=int)
             command.add_argument("--there", action="store_true")
+            command.add_argument("--again", action="store_true")
     args = parser.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         if args.cmd == "setup":
             return setup(args.check)
         if args.cmd == "run":
-            return there(args) if args.there else run(args)
+            return full(args) if args.full and not args.again else there(args) if args.there else run(args)
         if args.cmd == "save":
             return save(args)
         if args.cmd == "changed":
@@ -2885,7 +2994,7 @@ class Case:
         wrong += [f"TLC ran on {started}, not {self.tlc}"] if self.tlc not in (None, started) else []
         wrong += ["it asked for Java"] if "--full" not in words and (programs / "java-called").exists() else []
         if self.twice and words[0] == "run":
-            wrong += same_there(done, gate(*words, "--there"))
+            wrong += same_there(done, gate(*words, "--there", "--again"))
         after = {x: (home / x).read_bytes() for x in walk(home)}
         changed = {x for x in {*before, *after} if before.get(x) != after.get(x)}
         if changed != set(self.writes):
@@ -3414,7 +3523,7 @@ def plants_cheaply(folder: Path) -> list[str]:
     def tried(what: str, *runs: list[str], where: Path = home, noticed: str = held) -> None:
         """One full run: `runs` are what the test runs of the fault were told, those side by side in any order."""
         log.write_text("", encoding="utf-8")
-        done = gate_in(where, env, "run", "--full", "--base", "HEAD")
+        done = gate_in(where, env, "run", "--full", "--again", "--base", "HEAD")
         told = [json.loads(line) for line in lines_of(log)][2:]  # the two suites, before the fault
         if noticed not in done.stdout or done.returncode != int(noticed != held) or told[:1] not in ([x] for x in runs) or sorted(told) != sorted(runs):
             wrong.append(f"a planted fault, {what}: exit {done.returncode}, its tests ran with {told}, not {runs}\n{done.stdout}{done.stderr[-1500:]}")
@@ -3503,6 +3612,145 @@ def runs_small() -> list[str]:
         if len(ran) != runs or done.out != (text if runs == 1 else bad) or len(meant) != runs - 1 \
                 or ran[-1] != (["pytest", "-n", "4", "-k", "test_a"] if runs == 2 else ["pytest", "-x", "-n", "0", "-k", "test_a"]):
             wrong.append(f"a single test, {what}: it ran {ran}")
+    return wrong
+
+
+def passes_once(folder: Path) -> list[str]:
+    """What is wrong with a full run that has passed for the same files: it runs nothing, and says what is true today. Anything else runs."""
+    case, wrong, log = Case("once", 0), [], folder / "log"
+
+    def only_tests(manifest: dict) -> None:
+        manifest["rules"] = [{k: v for k, v in manifest["rules"][0].items() if k != "lean"}]
+        manifest["tests"][0]["timeout"] = 3
+        for name in ("lean", "cases", "tla", "faults", "assumptions"):
+            manifest.pop(name)
+    case.change, case.files = only_tests, {"t.py": f"import sys, time, code_\nopen({str(log)!r}, 'a').write('x')\nif code_.SLOW:\n    time.sleep(9)\n"
+                                           "fine = code_.pay(9, 5) <= 5\nprint(('PASSED' if fine else 'FAILED') + ' t.py::test_pay_r1')\nsys.exit(not fine)\n"}
+    env = case.lay(folder)
+    home, kept = folder / "project", folder / "cache/passed"
+
+    def change(**more) -> None:
+        write(home, {"logic.json": json.dumps({**json.loads((home / "logic.json").read_text(encoding="utf-8")), **more})})
+
+    def git_(*words: str) -> None:
+        subprocess.run(["git", "-C", str(home), "-c", "user.name=t", "-c", "user.email=t@example.com", *words], env=env, check=True, capture_output=True)
+    rules = json.loads((home / "logic.json").read_text(encoding="utf-8"))["rules"]
+    change(rules=[{**rules[0], "rule": "another wording"}])
+    case.commit(home, env)
+    change(rules=rules)
+    git_("commit", "-qam", "the rule")
+
+    def tried(what: str, runs: bool, *words: str, code: int = 0, where: Path = home, said: str = "", base: str = "HEAD", **more: str) -> str:
+        log.write_text("", encoding="utf-8")
+        done = gate_in(where, {**env, **more}, "run", "--base", base, *(words or ("--full",)))
+        head = (git(where, "rev-parse", "HEAD") or "").strip()
+        ran, again = log.read_text(encoding="utf-8") == "x", re.search(
+            r" at " + head + r"( plus uncommitted changes)?: exit \d, \d+ s.*; it ran at \d{4}-\d\d-\d\d \d\d:\d\d UTC on the same files, and nothing ran again\n$", done.stdout)
+        if ran != runs or bool(again) == runs or done.returncode != code or f": exit {code}, " not in done.stdout or said not in done.stdout \
+                or runs == ("nothing runs. `--again`" in done.stderr):
+            wrong.append(f"a full run, {what}: exit {done.returncode}, it ran {ran}, not {runs}\n{done.stdout}{done.stderr[-1500:]}")
+        return done.stdout.partition("- **Run:**")[0]
+
+    first = tried("the first time", True)
+    if tried("the second time", False) != first:
+        wrong.append("the section of a full run that passed is another one the next time")
+    tried("once more, when somebody asks for it", True, "--full", "--again")
+    git_("commit", "-qm", "the same files", "--allow-empty")
+    tried("at another commit with the same files", False)
+    tried("against another base", False, base="HEAD~2", said="**Rules changed:** `PAY-R1` wording: compare")
+    tried("against no base", True, code=2, base="nowhere")
+    git_("reset", "-q", "--soft", "HEAD~2")
+    tried("with the same files, not committed", False, said=" plus uncommitted changes: exit 0")
+    git_("commit", "-qm", "the same files")
+    tried("in another worktree", False, where=shutil.copytree(home, folder / "other"))
+    tried("that is a quick one", True, "--kind", "property")
+    tried("that is a quick one, again", True, "--kind", "property")
+    for words in (("--full", "--rule", "PAY-R1"), ("--full", "--kind", "property"), ("--full", "--seed", "7")):
+        tried(f"with {words[1]}", True, *words)
+    write(home, {"new.txt": "x"})
+    tried("with a new file", True)
+    git_("add", "new.txt")
+    tried("with the new file, added", False)
+    git_("commit", "-qm", "new")
+    for text, code, what in ((FAKE_CODE.replace("min(asked, limit)", "asked"), 1, "that is broken"), (FAKE_CODE.replace("SLOW = False", "SLOW = True"), 2, "that is late")):
+        write(home, {"code_.py": text})
+        tried(what, True, code=code)
+        tried(f"{what}, again", True, code=code)
+    write(home, {"code_.py": FAKE_CODE})
+    tried("with the files of before", False)
+    for text in (None, "{", "[]", json.dumps({"at": time.time(), "code": 0, "text": 3}), json.dumps({"at": time.time(), "code": 0, "text": "x"})):
+        for path in kept.iterdir():
+            path.unlink() if text is None else path.write_text(text, encoding="utf-8")
+        tried(f"with {text} in the memory", True)
+    for hours, runs in ((23.9, False), (24.1, True), (-0.1, True)):
+        for path in kept.iterdir():
+            path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "at": time.time() - hours * 3600}), encoding="utf-8")
+        tried(f"{hours} hours later", runs)
+    shutil.rmtree(kept)
+    tried("on another computer", True, "--full", "--there", said=ELSEWHERE)
+    tried("on another computer, again", False, "--full", "--there", said=ELSEWHERE)
+    tried("here, after another computer", False, said=ELSEWHERE)
+    change(assumptions=[{"text": "they pay", "guard": {"none": "nobody can"}}])
+    tried("with an assumption that has no guard", True, code=2, said="(guard: none, nobody can)")
+    tried("with an assumption that has no guard, again", False, code=2, said="(guard: none, nobody can)")
+    kept.with_name("else").mkdir()
+    shutil.rmtree(kept)
+    kept.write_text("in the way")
+    tried("without a place for it", True, code=2)
+    return wrong
+
+
+def same_run(folder: Path) -> list[str]:
+    """What is wrong with what counts as the same full run: what an answer depends on, and nothing else."""
+    case, before, wrong = Case("same", 0, change=edit("compile", to=[["compiler"]])), dict(os.environ), []
+    env, home, gate = case.lay(folder), folder / "project", globals()["__file__"]
+    names, words = [name for name in walk(home)], {"rule": None, "kind": None, "seed": None, "base": None, "there": False, "again": False}
+
+    def key(place: str = "", files: list[str] = names, **more) -> Path:
+        manifest = Manifest(home / "logic.json")
+        return Passed(manifest, home, home, Facts(files, "", False, "none", [], place), argparse.Namespace(**{**words, **more})).path
+
+    def changed(what: str, same: bool, now: Path) -> None:
+        if (now == first) != same:
+            wrong.append(f"{what}: it {'counts as another' if same else 'does not count as another'} full run")
+    try:
+        os.environ.update(env)
+        (home / "code_.py").chmod(0o644)
+        first = key()
+        changed("the order of the files", True, key(files=names[::-1]))
+        for what, how in (("--base", {"base": "x"}), ("--there", {"there": True})):
+            changed(what, True, key(**how))
+        for what, how in (("--rule", {"rule": ["PAY-R1"]}), ("--kind", {"kind": ["tla"]}), ("--seed", {"seed": 7}), ("a file less", {"files": names[1:]}),
+                          ("the place beside a neighbour", {"place": "thing"})):
+            changed(what, False, key(**how))
+        (home / "code_.py").chmod(0o755)
+        changed("a file that became a program", False, key())
+        (home / "code_.py").chmod(0o664)
+        changed("a file that the group may write", True, key())
+        for name, value, same in (("PYTEST_ADDOPTS", "-x", False), ("GOFLAGS", "-tags=other", False), ("GOOGLE_KEY", "x", True), ("ANY_SESSION", "x", True)):
+            old = os.environ.pop(name, None)  # the build queue sets GOFLAGS
+            os.environ[name] = value
+            changed(f"the variable {name}", same, key())
+            os.environ.pop(name) if old is None else os.environ.update({name: old})
+        for path in ("cache/tla2tools.jar", "cache/lean.ok", f"cache/everystate-{EVERYSTATE}", "bin/java", "bin/compiler"):
+            old = (folder / path).read_bytes() if (folder / path).exists() else None
+            (folder / path).write_text("#!/bin/sh\necho other >&2\n", encoding="utf-8") if path.startswith("bin") else \
+                (folder / path).write_text("other", encoding="utf-8") if path.endswith("jar") else (folder / path).unlink()
+            if path.startswith("bin"):
+                (folder / path).chmod(0o755)
+            changed(f"another {path}", False, key())
+            (folder / path).unlink(missing_ok=True) if old is None else (folder / path).write_bytes(old)
+        write(folder, {"gate.py": "another gate"})
+        globals()["__file__"] = str(folder / "gate.py")
+        changed("another gate", False, key())
+        globals()["__file__"], system = gate, platform.platform
+        platform.platform = lambda: "another system"
+        changed("another platform", False, key())
+        platform.platform = system
+    finally:
+        globals()["__file__"] = gate
+        os.environ.clear()
+        os.environ.update(before)
     return wrong
 
 
@@ -3832,7 +4080,7 @@ def self_test() -> int:
         with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 2) // 2))) as pool:
             jobs = [pool.submit(case.play, Path(folder, f"{n:02}")) for n, case in enumerate(cases)]
             others = [pool.submit(goes_there, Path(folder, "there")), pool.submit(beside_it, Path(folder, "beside")),
-                      pool.submit(plants_cheaply, Path(folder, "cheap"))]
+                      pool.submit(plants_cheaply, Path(folder, "cheap")), pool.submit(passes_once, Path(folder, "once"))]
             failures = [text for text in (job.result() for job in jobs) if text] + [text for job in others for text in job.result()]
         url = Path(folder, "file")
         url.write_text("not the pinned bytes", encoding="utf-8")
@@ -3847,7 +4095,8 @@ def self_test() -> int:
                     failures.append("download: only the pinned bytes may be kept")
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
             + shares_memory(Path(folder, "memory")) + runs_again_alone(Path(folder, "again")) \
-            + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) + runs_small()
+            + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) \
+            + same_run(Path(folder, "same")) + runs_small()
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
             ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),

@@ -86,11 +86,14 @@ class LogicThereTest(there.ThereTest):
             with self.subTest(change=change):
                 if change:
                     (self.root / "new.txt").write_text("x")
-                here, far = self.check("--full"), self.check("--full", "--there")
+                here, far = self.check("--full"), self.check("--full", "--there", "--again")
                 self.assertEqual(here.returncode, 0, here.stdout + here.stderr)
                 self.assertEqual(self.gate.same_there(here, far), [])
                 self.assertIn(f"{change}: exit 0", far.stdout)
                 self.assertNotIn("--- ", far.stderr, "the log of a check that had to fail")
+                passed = self.check("--full")  # what ran there counts here, too
+                self.assertRegex(passed.stdout, rf"{change}: exit 0, .* on another computer; .*; it ran at .* and nothing ran again\n$")
+                self.assertEqual(passed.returncode, 0)
         self.assertRegex(far.stderr, r"runs on a, place 1 of 2; sent \d+ of")
 
     def test_the_next_worktree_finds_nothing_of_the_one_before(self) -> None:
@@ -127,7 +130,7 @@ class LogicThereTest(there.ThereTest):
             with self.subTest(change=change):
                 if change:
                     (far / "new.txt").write_text("x")
-                here, far_away = self.check("--full"), self.check("--full", "--there")
+                here, far_away = self.check("--full"), self.check("--full", "--there", "--again")
                 self.assertEqual(here.returncode, 0, here.stdout + here.stderr)
                 self.assertEqual(self.gate.same_there(here, far_away), [])
                 self.assertRegex(far_away.stdout, rf"\n- \*\*Neighbours:\*\* `library-{self.mark}` at [0-9a-f]{{40}}, "
