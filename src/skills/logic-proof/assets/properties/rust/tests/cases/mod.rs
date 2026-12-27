@@ -3,8 +3,8 @@
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 
-/// For a test that finds a difference with what `@PLUGIN@-logic-gate save` wrote: the answers of the
-/// proved model and the runs that the TLA+ model accepted. Neither needs Lean or Java.
+/// For a test that finds a difference with what `@PLUGIN@-logic-gate save` wrote: the answers of
+/// the proved model and the runs that the TLA+ model accepted. Neither needs Lean or Java.
 pub const ADVICE: &str = "A bug: fix the code. Changed on purpose: change the rule and the model, \
                           then run `@PLUGIN@-logic-gate save`.";
 
