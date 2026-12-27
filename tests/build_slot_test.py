@@ -123,7 +123,7 @@ class WrapperTest(unittest.TestCase):
         self.procs: list[subprocess.Popen] = []
         self.releases: list[Path] = []
         own = ("BUILD_SLOT", "SWE_BUILD_SLOT", "CARGO_BUILD_", "RUSTC_WRAPPER", "SCCACHE_", "CMAKE_BUILD_PARALLEL_LEVEL", "GOFLAGS",
-               "PLUGIN_")
+               "PLUGIN_", "PYTEST_ADDOPTS")  # the last one as when this suite is itself a job of the installed command
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(own)}
         self.env["SWE_CONFIG"] = str(self.tmp / "config.json")  # not there: never the user's list of computers and their places
         self.env["GOENV"] = "off"  # never the user's `go env -w` settings
