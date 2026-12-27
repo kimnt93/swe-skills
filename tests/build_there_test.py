@@ -1367,6 +1367,21 @@ shutil.disk_usage, subprocess.run = disk_usage, slow
         self.assertEqual(self.there("tool-of-ours").stdout, "from the list\n")
         self.assertEqual(self.there("-e", "NOT_SET", "true").returncode, 64)
 
+    def test_a_test_that_passed_leaves_nothing_in_the_memory_that_jobs_share_there(self) -> None:
+        """Only where something limits a job and its temporary folder lies in memory."""
+        failed, shows = "-o tmp_path_retention_policy=failed", ["python3", "-c", "import os; print(os.environ.get('PYTEST_ADDOPTS'))"]
+        self.write("tool.py", self.script.read_text())
+        free = {name: value for name, value in self.a.items() if name != "limit"}
+        for computer, folder, told in (({**free, "limit": ["env"]}, "/dev/shm", failed), ({**free, "limit": ["env"]}, "/var/tmp", None),
+                                       (free, "/dev/shm", None)):
+            self.know({**computer, "env": {"TMPDIR": folder}})
+            for given in None, "-x":
+                more = {"env": {"PYTEST_ADDOPTS": given}} if given else {}
+                for inside in [], ["python3", "tool.py", "--no-slot"]:
+                    with self.subTest(limit=computer.get("limit"), folder=folder, given=given, inside=inside):
+                        run = self.there("--only-there", *(["-e", "PYTEST_ADDOPTS"] if given else []), *inside, *shows, **more)
+                        self.assertEqual((run.returncode, run.stdout), (0, f"{' '.join(filter(None, (told, given))) or None}\n"), run.stderr)
+
     def test_the_exit_code_is_that_of_the_command(self) -> None:
         for code in (1, 64, 66, 69, 75, 143, 255):  # also those that --there and ssh use themselves
             run = self.there("--only-there", "sh", "-c", f"echo it ran; exit {code}")

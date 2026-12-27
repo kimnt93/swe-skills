@@ -8,11 +8,13 @@ It builds dist/<name> first. Each test uses its own temporary queue directory, h
 never a real build, and never touches the user's own queue, bin directory or Go settings. Standard library only.
 
 On Linux with a systemd for the user, SliceTest runs all of it again inside a small slice of its own (300 MB, no swap), which
-it makes and stops; never in the user's jobs.slice. SLICE_REQUIRED=1 makes a machine without one a failure, not a skip.
+it makes and stops; never in the user's jobs.slice. SLICE_REQUIRED=1 makes a machine without one a failure, not a skip. So it does for one test there
+that needs a pytest of 7.3 or later in this Python.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -1009,6 +1011,8 @@ print(json.dumps({"pid": os.getpid(), "cwd": os.getcwd(), "env": dict(os.environ
     "limits": [resource.getrlimit(x) for x in range(16)], "fds": sorted(os.listdir("/proc/self/fd")), "nice": os.nice(0),
     "oom": open("/proc/self/oom_score_adj").read().strip(), "cgroup": open("/proc/self/cgroup").read()}))
 """
+ADDOPTS = "import os; print(os.environ.get('PYTEST_ADDOPTS'))"
+FAILED = "-o tmp_path_retention_policy=failed"  # pytest deletes the folder of a test that passed
 
 
 @unittest.skipUnless(sys.platform == "linux", "a systemd slice is a thing of Linux")
@@ -1174,6 +1178,16 @@ class NoSliceTest(WrapperTest):
         self.assertEqual(self.locks_gone(root, LOGNAME="nobody-here"), set())
         self.assertEqual(self.locks_gone(root, LOGNAME="", USER="tester", TMPDIR="/not/there", TEMP=str(root.parent)), {"pytest-0"})
 
+    def test_pytest_keeps_its_files_where_nothing_limits_the_memory(self) -> None:
+        broken = self.programs("LoadState=loaded\\nMemoryMax=1048576\\nMemorySwapMax=0\\nControlGroup=/x\\n")
+        for env in {"SWE_JOBS_SLICE": ""}, {**broken, "SWE_JOBS_SLICE": "mine"}, {"SWE_BUILD_SLOT_SENT": "1", "SWE_JOBS_SLICE": "mine"}:
+            for options in [], ["--no-slot"], ["--memory", "3G"]:
+                for given in None, "-x":
+                    with self.subTest(env=env, options=options, given=given):
+                        more = {**env, "TMPDIR": "/dev/shm", **({"PYTEST_ADDOPTS": given} if given else {})}
+                        run = self.run_wrapper([*options, *py(ADDOPTS)], **more)
+                        self.assertEqual((run.returncode, run.stdout), (0, f"{given}\n"), run.stderr)
+
     def test_each_systemd_gets_only_the_options_it_knows(self) -> None:
         for version, options in ((252, ()), (253, ("OOMPolicy=kill",)), (259, ("OOMPolicy=kill", "--expand-environment=no"))):
             body = f'[ "$1" = --version ] && echo "systemd {version} (x)" && exit 0\necho "$@" >{self.tmp}/options\nexit 1'
@@ -1237,7 +1251,7 @@ class SliceTest(BuildSlotTest):
     def test_the_command_is_the_same_but_for_its_cgroup(self) -> None:
         def facts(name: str, *options: str) -> dict:
             run = subprocess.run([sys.executable, str(SCRIPT), *options, *py(FACTS)], cwd=DISK, capture_output=True, text=True,
-                                 env={**self.env, "SWE_JOBS_SLICE": name, "A": "a b\n$c"}, timeout=WAIT,
+                                 env={**self.env, "SWE_JOBS_SLICE": name, "TMPDIR": "/var/tmp", "A": "a b\n$c"}, timeout=WAIT,
                                  preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
             self.assertEqual((run.returncode, run.stderr), (0, ""))
             return json.loads(run.stdout)
@@ -1439,6 +1453,46 @@ class SliceTest(BuildSlotTest):
                 os.utime(path, (time.time() - 3700,) * 2)
             result = self.run_wrapper(["--no-slot", *py("raise SystemExit(3)")], TMPDIR=temp, LOGNAME="tester")
             self.assertEqual((result.returncode, result.stderr, os.listdir(run)), (3, "", ["data"]))
+
+    def test_pytest_is_told_to_keep_less_only_where_its_files_lie_in_memory(self) -> None:
+        for options in [], ["--no-slot"], ["--memory", "80M"]:
+            for env, told in [
+                    ({"TMPDIR": "/dev/shm"}, FAILED), ({"TMPDIR": "/dev/shm", "PYTEST_ADDOPTS": ""}, FAILED),
+                    ({"TMPDIR": "/dev/shm", "PYTEST_ADDOPTS": "-x -k 'a b'"}, f"{FAILED} -x -k 'a b'"),
+                    ({"TMPDIR": "/not/there", "TEMP": "/dev/shm"}, FAILED), ({"TMPDIR": "/not/there", "TEMP": "/var/tmp"}, "None"),
+                    ({"TMPDIR": "/var/tmp"}, "None"), ({"TMPDIR": "/var/tmp", "PYTEST_ADDOPTS": "-x"}, "-x")]:
+                with self.subTest(options=options, env=env):
+                    run = self.run_wrapper([*options, *py(ADDOPTS)], **env)
+                    self.assertEqual((run.returncode, run.stdout, run.stderr), (0, f"{told}\n", ""))
+
+    def test_a_call_inside_a_job_tells_pytest_nothing_more(self) -> None:
+        for options in ["--no-slot"], ["--no-slot", "--memory", "80M"], []:
+            for inside, told in ({}, f"{FAILED} -x"), ({"PYTEST_ADDOPTS": "-v"}, "-v"), ({"PYTEST_ADDOPTS": ""}, ""):
+                with self.subTest(options=options, inside=inside):
+                    call = [sys.executable, str(SCRIPT), *options, *py(ADDOPTS)]
+                    code = f"import os, subprocess\nraise SystemExit(subprocess.call({call!r}, env={{**os.environ, **{inside!r}}}))"
+                    run = self.run_wrapper(py(code), TMPDIR="/dev/shm", PYTEST_ADDOPTS="-x")
+                    self.assertEqual((run.returncode, run.stdout, run.stderr), (0, f"{told}\n", ""))
+
+    def test_a_test_that_passed_leaves_nothing_in_the_shared_memory(self) -> None:
+        """With the real pytest."""
+        if not importlib.util.find_spec("pytest"):
+            if os.environ.get("SLICE_REQUIRED"):
+                self.fail("this Python has no pytest")
+            self.skipTest("this Python has no pytest")
+        (self.tmp / "test_it.py").write_text(
+            "import os\ndef test_good(tmp_path): (tmp_path / 'data').write_text('x')\n"
+            "def test_all(tmp_path_factory): (tmp_path_factory.mktemp('session') / 'data').write_text('x')\n"
+            "def test_bad(tmp_path):\n    (tmp_path / 'data').write_text('x')\n    assert 'BREAK' not in os.environ\n")
+        call = ["--no-slot", sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(self.tmp / "test_it.py")]
+        everything, keep = ["session0", "test_bad0", "test_good0"], "-o tmp_path_retention_policy=all"
+        for env, options, left in [({}, [], []), ({"BREAK": "1"}, [], ["session0", "test_bad0"]),
+                                   ({"PYTEST_ADDOPTS": keep}, [], everything), ({}, keep.split(), everything)]:
+            with self.subTest(env=env, options=options), tempfile.TemporaryDirectory(prefix="build-slot-test-", dir="/dev/shm") as temp:
+                run = self.run_wrapper([*call, *options], TMPDIR=temp, **env)
+                self.assertEqual(run.returncode, int("BREAK" in env), run.stdout + run.stderr)
+                files = [path for path in Path(temp).rglob("data") if not any(x.is_symlink() for x in path.parents)]
+                self.assertEqual(sorted(path.parent.name for path in files), left)
 
     def test_the_status_counts_what_the_jobs_need_themselves(self) -> None:
         """Not the files that the kernel keeps for them as long as there is room."""
