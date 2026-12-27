@@ -32,9 +32,10 @@ TLA+ has two checkers. everystate, a native program, does every check of every r
 runs only in `run --full`, and only on what everystate passed: the small world, the large world and each recorded run. Where
 they differ, TLC is right.
 
-Up to six checks run at once. A further suite, build or planted fault starts beside another only while all work waited less than 25% of the
-last minute for a processor, and 30 seconds after the last such start, as `@PLUGIN@-build-slot` has it for one more build. With --there the
-cgroup counts in which the builds run there. The runs of the TLA+ checkers are short and do not wait for that, and macOS does not say it.
+Up to six checks run at once. A further suite or build starts beside another only while all work waited less than 25% of the last minute
+for a processor, and 30 seconds after the last such start, as `@PLUGIN@-build-slot` has it for one more build. With --there the cgroup
+counts in which the builds run there. The runs of the TLA+ checkers are short, and the first failure ends the tests of a planted fault,
+so these do not wait for that. macOS does not say it.
 
 Where all jobs of the user share a memory limit (the build-slot skill), one more starts only while
 2 GB of it are free for it, and 2 for each that began in the last minute; 1 for a run of a TLA+ checker. One always runs. A check that
@@ -44,6 +45,8 @@ for it, runs once more, alone.
 A planted fault costs few test runs: its tests run only in the suites that hold them, first the one that noticed this fault the last
 time (<cache>/noticed.json, for all worktrees), and the others only when that one misses it. A run of one test leaves out the files that do
 not hold it; pytest stops at the first failure, in one process when the test has few cases. Without an answer the command runs as it is.
+As soon as each rule that a run could tell about has a failed test, that run ends with all that it started, or does not start: it is no
+answer and no failure, and the last line of its log says so.
 
 --there needs the build-slot skill, which knows the computers and sends the files. This program goes along, and so does what
 git says: the list of files, the head, what changed since the base. So nothing but the tools has to be there (`setup`, once,
@@ -150,6 +153,8 @@ CGROUPS = Path("/sys/fs/cgroup")
 PRESSURE = Path("/proc/pressure/cpu")  # of the whole computer
 NOT_THERE = 65  # what the program over there exits with when the check cannot be there what it is here
 STAYS = (64, NOT_THERE, 75, 126, 127)  # and what the command says for: too much to send, nobody took it, it did not start
+# The last line in the log of a planted fault's test that ended for this.
+ENOUGH = "ended here: each rule that this run could tell about has a failed test already"
 UNRUN = b"; the command did not run"  # the end of its line for that
 KEEP = 24 * 3600  # seconds that a full run which passed counts for the same files
 LASTS = "logic_gate: a repetition cannot make this better"  # the program over there says so to the one here; nobody else sees it
@@ -163,6 +168,10 @@ class Stop(Exception):
 
 class Stopped(Exception):
     """The gate ends: no check starts any more."""
+
+
+class Ended(Exception):
+    """This run ended before it had an answer, or did not start, because nobody needs its answer any more."""
 
 
 class NotThere(Exception):
@@ -897,7 +906,6 @@ class Done:
     out: str
     limit: int = 0
     log: Path | None = None
-    took: float = 0.0  # seconds, without the wait for its turn
 
     @property
     def late(self) -> bool:
@@ -1000,11 +1008,19 @@ def turns_there(jobs: str, memory: int) -> int:
     return max(1, min(6, int(jobs) if jobs.isdigit() else 2, memory // ROOM if memory else 6))
 
 
+class End:
+    """Asks runs to end, because nobody needs their answer any more."""
+
+    def __init__(self) -> None:
+        self.asked, self.over = False, threading.Event()  # over: what ran is gone, with all that it started
+
+
 class Turns:
     """Which checks run now, in the order they came: up to `most` at once. Where all jobs share a memory, a further one starts only
     while there is room for it, and for each that began a moment ago: that one has not taken its memory yet. Nor does one
     start beside another while work waits for a processor; `waited` says how much, None: nobody knows. The `short` ones do not count in
-    that, and pass those that wait for it. One that runs alone waits until no other runs, and none starts beside it."""
+    that, and pass those that wait for it. One that runs alone waits until no other runs, and none starts beside it. One whose `end` is
+    asked for leaves the line."""
 
     def __init__(self, most: int, shared: Shared | None = None, way: str = "", waited=lambda: None) -> None:
         self.most, self.shared, self.way, self.waited = most, shared, way, waited
@@ -1031,12 +1047,14 @@ class Turns:
         return ("memory", self.shared.says(needed)) if needed and self.shared.free() < needed else ("", "")
 
     @contextlib.contextmanager
-    def one(self, room: int, alone: bool = False, short: bool = False):
+    def one(self, room: int, alone: bool = False, short: bool = False, end: End | None = None):
         me, since, before = (object(), short), 0.0, ""  # since when it lacks only that
         with self.changed:
             self.line.insert(0 if alone else len(self.line), me)
             try:
                 while True:
+                    if end and end.asked:
+                        raise Ended
                     ahead = self.line[:self.line.index(me)]
                     passes = short and ahead and ahead[0] is self.held and not any(brief for _, brief in ahead)
                     first = (not ahead or passes) and not self.alone and len(self.began) < (1 if alone else self.most)
@@ -1084,7 +1102,7 @@ class Runner:
         self.limited, shared = ([], None) if there else limited()
         self.turns = Turns(turns, shared, way, lambda: waited(group))
         self.one_tlc = threading.Lock()  # each takes a core or two and up to a gigabyte, and other work runs on this machine
-        self.running: set[subprocess.Popen] = set()
+        self.running: dict[subprocess.Popen, End | None] = {}
         self.failed: dict[Path, int | None] = {}  # the log and the exit code of each check that failed and should not
         self.slot = None if there else shutil.which(SLOT)  # a job over there has its place and its limit
         self.count, self.stopped = 0, False
@@ -1099,9 +1117,11 @@ class Runner:
 
     def run(self, name: str, command, limit: int, *, values: dict | None = None, env: dict | None = None,
             stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None,
-            room: int = ROOM, again: bool = False, short: bool = False) -> Done:
+            room: int = ROOM, again: bool = False, short: bool = False, end: End | None = None,
+            after=lambda done: None) -> Done:
         """`command` is a manifest command: a list, or {"run": list, "dir": folder}. Output goes to a log file. When all jobs together
-        took too much memory, and the check was ended for it or failed while another one was, it runs once `again`, alone."""
+        took too much memory, and the check was ended for it or failed while another one was, it runs once `again`, alone. `end` may
+        ask it to end: then it raises Ended, and counts nowhere. `after` gets what it said before the next check has its turn."""
         parts, where = (command["run"], self.copy.home / command["dir"]) if isinstance(command, dict) \
             else (command, self.copy.home)
         for key, value in (values or {}).items():
@@ -1115,7 +1135,7 @@ class Runner:
             parts = [self.slot, "sh", "-c", 'touch "$0" && exec "$@"', str(began), *parts]
         else:
             parts = [*self.limited, *parts]
-        with self.turns.one(room, alone=again, short=short), open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
+        with self.turns.one(room, alone=again, short=short, end=end), open(log, "wb") as err, open(stdin or os.devnull, "rb") as source, \
                 (open(stdout, "wb") if stdout else contextlib.nullcontext(err)) as out:
             err.write(f"$ {' '.join(parts)}\n".encode())
             err.flush()
@@ -1123,27 +1143,39 @@ class Runner:
                 with self.lock:  # a stop comes before the start, or finds the check among those that run
                     if self.stopped:
                         raise Stopped
+                    if end and end.asked:
+                        raise Ended
                     child = subprocess.Popen(parts, cwd=folder or where, env={**self.env, **(env or {})}, stdin=source,
                                              stdout=out, stderr=err, start_new_session=True)
-                    self.running.add(child)
+                    self.running[child] = end
             except OSError as error:
                 err.write(f"{error}\n".encode())
                 self.failed[log] = 127
-                return Done(127, f"cannot run {parts[0]}: {error.strerror or error}", limit, log)
-            started = time.monotonic()
+                done = Done(127, f"cannot run {parts[0]}: {error.strerror or error}", limit, log)
+                after(done)
+                return done
             code = self.wait(child, limit, began if heavy and self.slot else None, self.way)
-            took = time.monotonic() - started
-            self.running.discard(child)
-        text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
-        ended, disturbed = code == 137 and ENDED in text[-1000:], code and DISTURBED in text[-1000:]
-        if (ended or disturbed) and self.turns.shared and not again:
+            with self.lock:
+                del self.running[child]
+            if end and end.asked:
+                end.over.wait()  # nothing writes after this line, and the next check finds nothing of this one
+                err.write(f"\nlogic_gate: {ENOUGH}\n".encode())
+                raise Ended
+            text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
+            ended, disturbed = code == 137 and ENDED in text[-1000:], code and DISTURBED in text[-1000:]
+            once_more = (ended or disturbed) and self.turns.shared and not again
+            if code and NO_MEMORY in text[-1000:]:  # it gave no answer, like a check that ran out of time
+                code = None
+            done = Done(code, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text), limit, log)
+            if not once_more:
+                if code != 0:
+                    self.failed[log] = code
+                after(done)
+        if once_more:
             say(f"{name} {'' if ended else 'failed while another job '}{NO_MEMORY}: it runs once more, alone")
-            return self.run(name, command, limit, values=values, env=env, stdin=stdin, stdout=stdout, heavy=heavy, folder=folder, again=True)
-        if code and NO_MEMORY in text[-1000:]:  # it gave no answer, like a check that ran out of time
-            code = None
-        if code != 0:
-            self.failed[log] = code
-        return Done(code, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text), limit, log, took)
+            return self.run(name, command, limit, values=values, env=env, stdin=stdin, stdout=stdout, heavy=heavy, folder=folder,
+                            again=True, short=short, end=end, after=after)
+        return done
 
     def meant(self, done: Done) -> None:
         """This one was damaged on purpose, so it had to fail."""
@@ -1179,16 +1211,64 @@ class Runner:
             self.stopped = True  # those that wait for their turn come to its end soon, and start nothing
         stop_groups(*self.running.copy())
 
+    def end(self, ends: list[End]) -> None:
+        """Ends the runs that listen to these, and keeps those from their start that wait for a turn. It returns when they are gone."""
+        with self.lock:  # as for a stop
+            for end in ends:
+                end.asked = True
+            children = [child for child, end in self.running.items() if end in ends]
+        with self.turns.changed:
+            self.turns.changed.notify_all()
+        try:
+            stop_groups(*children)
+        finally:
+            for end in ends:
+                end.over.set()
+
+
+def processes() -> dict[int, tuple[int, int]]:
+    """The parent and the group of each process, but for those that are dead and only wait for their parent."""
+    if sys.platform != "linux":
+        listed = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "stat="], capture_output=True, text=True, check=False).stdout
+        rows = [line.split() for line in listed.splitlines()]
+        return {int(pid): (int(parent), int(group)) for pid, parent, group, state, *_ in rows if state[0] != "Z"}
+    found = {}
+    for name in filter(str.isdigit, os.listdir("/proc")):  # a small image has no `ps`
+        with contextlib.suppress(OSError):
+            state, parent, group, *_ = Path("/proc", name, "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
+            if state not in "ZX":
+                found[int(name)] = int(parent), int(group)
+    return found
+
 
 def stop_groups(*children: subprocess.Popen) -> None:
-    for sign in (signal.SIGTERM, signal.SIGKILL):
-        for child in children:
+    """Ends these and all that they started, also what has a group of its own, such as a server that a test runs. It returns when they
+    are gone: what still ran would write into the files of the next check. A process that has left them for good goes on, as the
+    server of a compiler cache does: it has another parent and another group."""
+    ours, groups = {}, {child.pid for child in children}  # each with its group: whoever gets its number later has another one
+
+    def left() -> list[int]:
+        now, more = processes(), True
+        while more:
+            more = {pid: group for pid, (parent, group) in now.items() if pid not in ours and (group in groups or parent in ours)}
+            ours.update(more)
+        return [pid for pid, group in ours.items() if pid in now and now[pid][1] == group]
+
+    def send(sign: int) -> bool:
+        found = left()
+        for pid in found:
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(child.pid, sign)
-        until = time.monotonic() + 5
-        for child in children:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                child.wait(max(0, until - time.monotonic()))
+                os.kill(pid, sign)
+        return bool(found)
+
+    for sign in (signal.SIGTERM, signal.SIGKILL) if children else ():
+        some, until = send(sign), time.monotonic() + 5
+        while time.monotonic() < until and (some if sign == signal.SIGKILL else any([child.poll() is None for child in children])):
+            time.sleep(0.02)
+            some = send(sign) if sign == signal.SIGKILL else some  # one that began meanwhile, too
+    for child in children:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.wait(1)
 
 
 # ---------------------------------------------------------------- reading what the checkers print
@@ -2238,41 +2318,61 @@ class Gate:
                     return Result(UNFINISHED, f"not judged: {out_of_time(done).text}") if done.late \
                         else Result(FAILED, f"not a test: it does not compile: {done.tail()}")
             rules = [r for r in self.m.rules if r["id"] in fault["noticed_by"]]
-            ran = self.faulted_tests(fault, rules, memory)
-            suites = [(n, done) for (n, _), done in ran]
+            suites, first = self.faulted_tests(fault, rules, memory)
             found = self.each(lambda name: self.noticed(fault, name, suites), fault["noticed_by"])
             for rule in rules:
                 if found[fault["noticed_by"].index(rule["id"])].state == HOLDS:
-                    memory.put(fault, rule["id"], min((done.took, test) for (n, _), done in ran for test in rule["tests"] if
-                                                      test_state(done.out, self.m.tests[n]["results"], test) == BROKEN)[1])
+                    memory.put(fault, rule["id"], first[rule["id"]])
         finally:
             path.write_bytes(original)
             if in_lean:
                 self.build_lean()
         return next((r for r in found if r.state != HOLDS), Result(HOLDS))
 
-    def faulted_tests(self, fault: dict, rules: list[dict], memory: Noticed) -> list[tuple[tuple, Done]]:
-        """The runs of the tests of these rules, each with the number of its suite and its test: first the test that noticed this
-        fault the last time, and all of a rule when there is none, or when it does not notice it now."""
+    def faulted_tests(self, fault: dict, rules: list[dict], memory: Noticed) -> tuple[list[tuple[int, Done]], dict[str, str]]:
+        """The runs of the tests of these rules, each with the number of its suite, and the test that failed first of each rule. The
+        test that noticed this fault the last time runs first, and all of a rule when there is none, or when it does not notice it
+        now. A run ends as soon as each rule that it holds a test of has a failed one: it could only say the same."""
         ran: dict[tuple, Done] = {}
+        first: dict[str, str] = {}
+        ends: dict[tuple, End] = {}
+        lock = threading.Lock()
 
         def jobs(tests: list[str]) -> list[tuple]:
             return list(dict.fromkeys((n, (test,) if "only" in suite else ()) for n, suite in enumerate(self.m.tests)
                                       for test in tests if self.holds_test(n, test)))
 
+        def needed(job: tuple) -> bool:
+            return any(self.holds_test(job[0], test) for rule in rules if rule["id"] not in first
+                       for test in rule["tests"] if test in (job[1] or rule["tests"]))
+
+        def answered(job: tuple, done: Done) -> None:
+            with lock:
+                ran[job] = done
+                for rule in rules:
+                    failed = [test for test in rule["tests"] if test_state(done.out, self.m.tests[job[0]]["results"], test) == BROKEN]
+                    if failed:
+                        first.setdefault(rule["id"], failed[0])
+                self.runner.end([end for other, end in ends.items() if other not in ran and not end.asked and not needed(other)])
+
+        def one(job: tuple) -> None:
+            with contextlib.suppress(Ended):
+                self.tests(f"fault-{fault['id']}", *job, end=ends[job], after=lambda done: answered(job, done))
+
         def go(tests: list[str]) -> None:
-            new = [job for job in jobs(tests) if job not in ran]
-            ran.update(zip(new, self.each(lambda job: self.tests(f"fault-{fault['id']}", *job), new)))
+            new = [job for job in jobs(tests) if job not in ends]
+            ends.update({job: End() for job in new})
+            self.each(one, new)
         last = {rule["id"]: memory.get(fault, rule) for rule in rules}
         go([test for rule in rules for test in ([last[rule["id"]]] if last[rule["id"]] else rule["tests"])])
-        go([test for rule in rules if self.tests_of(rule, [(n, done) for (n, _), done in ran.items()]).state != BROKEN
-            for test in rule["tests"]])
-        return [(job, ran[job]) for job in jobs([test for rule in rules for test in rule["tests"]]) if job in ran]
+        go([test for rule in rules if rule["id"] not in first for test in rule["tests"]])
+        return [(job[0], ran[job]) for job in jobs([test for rule in rules for test in rule["tests"]]) if job in ran], first
 
-    def tests(self, name: str, n: int, tests: tuple[str, ...]) -> Done:
+    def tests(self, name: str, n: int, tests: tuple[str, ...], end: End | None = None, after=lambda done: None) -> Done:
         """A suite once more, on what was changed in the copy; only the named test when the suite says how. That one gets the small
         command first. It answers when the test failed, or passed and nothing else failed: `-x` may end it at another test, and a
-        project may need what was left out. Else the command runs as the manifest has it."""
+        project may need what was left out. Else the command runs as the manifest has it. Those that the first failure may `end` do not
+        wait for a processor."""
         suite, limit = self.m.tests[n], self.m.tests[n].get("timeout", 600)
         name = f"{name}-tests-{n + 1}"
 
@@ -2286,12 +2386,15 @@ class Gate:
             command = small(suite["command"], holds, [x for x in suite["files"] if x not in holds], cases, "bringing up nodes" in before)
             if command == suite["command"]:
                 continue
-            done = self.runner.run(name, only(command), limit)
-            state = test_state(done.out, suite["results"], test)
-            if state == BROKEN or state == HOLDS and done.code == 0 or done.late and not 1 < cases <= FEW:
+
+            def answers(done: Done) -> bool:
+                state = test_state(done.out, suite["results"], test)
+                return state == BROKEN or state == HOLDS and done.code == 0 or done.late and not 1 < cases <= FEW
+            done = self.runner.run(name, only(command), limit, short=bool(end), end=end, after=lambda done: after(done) if answers(done) else None)
+            if answers(done):
                 return done
             self.runner.meant(done)
-        return self.runner.run(name, only(suite["command"]), limit)
+        return self.runner.run(name, only(suite["command"]), limit, short=bool(end), end=end, after=after)
 
     def noticed(self, fault: dict, name: str, suites: list[tuple[int, Done]]) -> Result:
         """HOLDS when this check, which passes on the code as it is, fails on the faulted code."""
@@ -3541,8 +3644,9 @@ code = 0
 for name, fails in [test for file in words if file in tests for test in tests[file]]:
     if "-k" in words and words[words.index("-k") + 1] not in name:
         continue
-    if name == "test_slow":
-        time.sleep(0.5)
+    if name == "test_slow" and bad and QUICK:  # the other one ends it
+        time.sleep(20)
+        print("slow", file=open(LOG + ".end", "a"))
     print(f"{'FAILED' if fails else 'PASSED'} x.py::{name}")
     code = code or int(fails)
     if fails and "-x" in words:
@@ -3569,30 +3673,33 @@ def plants_cheaply(folder: Path) -> list[str]:
         return FAKE_PYTEST.replace("LOG", repr(str(log))).replace("QUICK", str(quick))
     case.change, case.files = two_suites, {"a.py": "test_quick test_slow", "b.py": "test_b", "c.py": "test_far", "pytest": fake(True)}
     env = case.lay(folder)
-    home, memory = folder / "project", folder / "cache/noticed.json"
+    home, memory, ended = folder / "project", folder / "cache/noticed.json", folder / "log.end"
     case.commit(home, env)
 
-    def tried(what: str, *runs: list[str], where: Path = home, noticed: str = held) -> None:
-        """One full run: `runs` are what the test runs of the fault were told, those side by side in any order."""
+    def tried(what: str, *runs: list[str], may: tuple[list[str], ...] = (), where: Path = home, noticed: str = held) -> None:
+        """One full run: `runs` are what the test runs of the fault were told, those side by side in any order. Those that `may` be
+        there are ended by one of these, or do not start."""
         log.write_text("", encoding="utf-8")
         done = gate_in(where, env, "run", "--full", "--again", "--base", "HEAD")
         told = [json.loads(line) for line in lines_of(log)][2:]  # the two suites, before the fault
-        if noticed not in done.stdout or done.returncode != int(noticed != held) or told[:1] not in ([x] for x in runs) or sorted(told) != sorted(runs):
-            wrong.append(f"a planted fault, {what}: exit {done.returncode}, its tests ran with {told}, not {runs}\n{done.stdout}{done.stderr[-1500:]}")
+        begun = [x for x in told if x not in may]
+        if noticed not in done.stdout or done.returncode != int(noticed != held) or sorted(begun) != sorted(runs) or len(told) > len(runs) + len(may) \
+                or not may and told[:1] != [*runs[:1]] or ended.exists():
+            wrong.append(f"a planted fault, {what}: exit {done.returncode}, its tests ran with {told}, not {runs} and maybe {may}\n{done.stdout}{done.stderr[-1500:]}")
 
     quick, slow, far = [*few, "test_quick"], [*few, "test_slow"], ["-x", "-n", "0", "c.py", "-k", "test_far"]
-    tried("the first time", quick, slow, far)
+    tried("the first time", quick, may=(slow, far))
     tried("the second time", quick)
     other = shutil.copytree(home, folder / "other")
     tried("in another worktree", quick, where=other)
     write(home, {"pytest": fake(False)})
-    tried("when the test of the last time misses it", quick, slow, far)
+    tried("when the test of the last time misses it", quick, slow, may=(far,))
     tried("after that", slow)
     write(home, {"pytest": fake(True)})
     for what, text in (("no JSON", "{"), ("another shape", "[1]"), ("another value", json.dumps(dict.fromkeys(json.loads(memory.read_text()), 1))),
                        ("a test that is gone", json.dumps(dict.fromkeys(json.loads(memory.read_text()), "test_gone")))):
         memory.write_text(text, encoding="utf-8")
-        tried(f"with a broken memory: {what}", quick, slow, far)
+        tried(f"with a broken memory: {what}", quick, may=(slow, far))
     tried("after a broken memory", quick)
     manifest = json.loads((home / "logic.json").read_text(encoding="utf-8"))
     manifest["faults"][0]["replace"] = "min(limit, asked)"
@@ -3601,7 +3708,184 @@ def plants_cheaply(folder: Path) -> list[str]:
     tried("that nothing notices any more", quick, slow, far, noticed="0 of 1 noticed; `F1` was not noticed by PAY-R1\n")
     memory.unlink()
     memory.mkdir()
-    tried("without a place for the memory", quick, slow, far, where=other)
+    tried("without a place for the memory", quick, may=(slow, far), where=other)
+    return wrong
+
+
+FAKE_RUN = r'''"""Runs one test as how.json says: when so many have begun, after so many seconds, with that end."""
+import json, sys, time
+name, many, seconds, says = sys.argv[-1], *json.load(open("how.json"))[sys.argv[-1]]
+print("began", name, file=open("log", "a"))
+until = time.time() + 15
+while open("log").read().count("began") < many and time.time() < until:
+    time.sleep(0.02)
+time.sleep(seconds)
+print("ended", name, file=open("log", "a"))
+print(says)
+sys.exit("FAILED" in says)
+'''
+
+
+def ends_when_noticed(folder: Path) -> list[str]:
+    """What is wrong with the other tests of a planted fault once it is noticed: they end, those that wait do not start, and one whose
+    rule has no failed test yet goes on."""
+    wrong = []
+
+    def tried(what: str, rules: dict[str, list[str]], how: dict[str, tuple], ends: set[str], first: dict[str, str], *,
+              begin: int = 0, known: dict[str, str] | None = None, turns: Turns | None = None) -> list[Path]:
+        """The tests called whole_* are one suite without `only`. `ends`: these run to their end. `begin`: no more than so
+        many begin."""
+        if wrong:  # with a mistake each of them may take long
+            return []
+        home = folder / f"{len(list(folder.glob('*')))}"
+        tests = [test for some in rules.values() for test in some]
+        write(home, {"pytest": FAKE_RUN, "log": "", "logs/x": "", "tmp/x": "", "a": " ".join(x for x in tests if x[:5] != "whole"),
+                     "w": " ".join(x for x in tests if x[:5] == "whole"),
+                     "how.json": json.dumps({name: (many, seconds, "\n".join(f"{end} x::{x}" for end, x in says)) for name, (many, seconds, *says) in how.items()})})
+        gate = Gate.__new__(Gate)
+        gate.copy, gate.suites, gate.pool = argparse.Namespace(home=home, base=home, logs=home / "logs"), {}, ThreadPoolExecutor(16)
+        command = [sys.executable, "pytest"]
+        gate.m = argparse.Namespace(tests=[{"command": command, "only": ["{test}"], "files": ["a"], "results": "pytest"},
+                                           {"command": [*command, "whole"], "files": ["w"], "results": "pytest"}])
+        gate.runner = Runner(gate.copy)
+        gate.runner.limited, gate.runner.turns = [], turns or Turns(6)
+        submit, sent = gate.pool.submit, []
+
+        def in_order(work, item):
+            """The next one comes when this one runs or stands in the line."""
+            sent.append(submit(work, item))
+            until = time.monotonic() + 0.5
+            while len(gate.runner.turns.line) + len(gate.runner.turns.began) < sum(not job.done() for job in sent) and time.monotonic() < until:
+                time.sleep(0.002)
+            return sent[-1]
+
+        def slowly(ends: list[End], end=gate.runner.end) -> None:
+            """So that one whose turn came too early would begin."""
+            time.sleep(0.2)
+            end(ends)
+        gate.pool.submit, gate.runner.end = in_order, slowly
+        fault, memory = {"id": "F", "file": "a", "find": "x", "replace": "y"}, Noticed()
+        memory.known = {memory.key(fault, rule): test for rule, test in (known or {}).items()}
+        at = time.monotonic()
+        ran, failed = gate.faulted_tests(fault, [{"id": rule, "tests": some} for rule, some in rules.items()], memory)
+        gate.pool.shutdown()
+        log = [line.split() for line in lines_of(home / "log")]
+        began, over = ([name for did, name in log if did == x] for x in ("began", "ended"))
+        logs = {path: path.read_text(encoding="utf-8").splitlines() for path in (home / "logs").glob("*.log")}
+        cut = [lines for lines in logs.values() if lines[-1] == f"logic_gate: {ENOUGH}"]
+        if {*over} != ends or failed != first or len(logs) > (begin or len(how)) or len(ran) != len(over) or len(cut) != len(logs) - len(over) \
+                or len(began) != len({*began}) or gate.runner.running or time.monotonic() - at > 15 \
+                or len(gate.runner.failed) != sum(done.code != 0 for _, done in ran):
+            wrong.append(f"the tests of a fault, {what}: {log}, {len(ran)} count, failed first {failed}, {len(cut)} logs say it, {gate.runner.failed}")
+        return sorted(logs, key=lambda path: path.stat().st_mtime)
+
+    def fails(many: int, seconds: float, *tests: str) -> tuple:
+        return many, seconds, *(("FAILED", test) for test in tests)
+    slow, passes = (0, 20, ("PASSED", "x")), lambda name: (0, 0, ("PASSED", name))
+    tried("one rule", {"R": ["t_slow", "t_fails"]}, {"t_slow": slow, "t_fails": fails(2, 0, "t_fails")}, {"t_fails"}, {"R": "t_fails"})
+    logs = tried("two rules", {"R": ["t_slow", "t_fails"], "Q": ["t_later"]}, {"t_slow": slow, "t_fails": fails(3, 0, "t_fails"), "t_later": fails(3, 1.5, "t_later")},
+                 {"t_fails", "t_later"}, {"R": "t_fails", "Q": "t_later"})
+    if logs and "t_later" not in logs[-1].read_text(encoding="utf-8").splitlines()[0] or logs and logs[-1].stat().st_mtime - logs[-2].stat().st_mtime < 0.5:
+        wrong.append("the tests of a fault: one whose rule has a failed test goes on until the other rule has one, too")
+    tried("two rules share the one that goes on", {"R": ["t_fails", "t_both"], "Q": ["t_both"]}, {"t_fails": fails(2, 0, "t_fails"), "t_both": fails(2, 1, "t_both")},
+          {"t_fails", "t_both"}, {"R": "t_fails", "Q": "t_both"})
+    tried("two rules share the one that fails", {"R": ["t_slow", "t_both"], "Q": ["t_both", "t_slow2"]},
+          {"t_slow": slow, "t_both": fails(3, 0, "t_both"), "t_slow2": slow}, {"t_both"}, {"R": "t_both", "Q": "t_both"})
+    tried("a suite without `only` that nobody needs", {"R": ["t_fails", "whole_a"]}, {"t_fails": fails(2, 0, "t_fails"), "whole": slow}, {"t_fails"}, {"R": "t_fails"})
+    tried("a suite without `only` that another rule needs", {"R": ["t_fails", "whole_a"], "Q": ["whole_b"]},
+          {"t_fails": fails(2, 0, "t_fails"), "whole": fails(2, 1, "whole_a", "whole_b")}, {"t_fails", "whole"}, {"R": "t_fails", "Q": "whole_b"})
+    tried("the one of the last time misses it", {"R": ["t_slow", "t_fails", "t_old"]}, {"t_slow": slow, "t_fails": fails(3, 0, "t_fails"), "t_old": passes("t_old")},
+          {"t_old", "t_fails"}, {"R": "t_fails"}, known={"R": "t_old"})
+    tried("nothing notices it", {"R": ["t_a", "t_b"]}, {"t_a": passes("t_a"), "t_b": passes("t_b")}, {"t_a", "t_b"}, {})
+    names = [f"t_{x}" for x in "abcd"]
+    tried("while work waits for a processor", {"R": [*names, "t_fails"]}, {**dict.fromkeys(names, slow), "t_fails": fails(5, 0, "t_fails")}, {"t_fails"}, {"R": "t_fails"},
+          turns=Turns(6, waited=lambda: 90.0))
+    waits = {**dict.fromkeys(names, slow), "t_fails": fails(0, 0.3, "t_fails")}
+    tried("while there is no memory", {"R": ["t_fails", *names]}, waits, {"t_fails"}, {"R": "t_fails"}, begin=1, turns=Turns(6, Memory(0)))
+    tried("while they wait for a turn", {"R": ["t_fails", *names]}, waits, {"t_fails"}, {"R": "t_fails"}, begin=2, turns=Turns(2))
+    return wrong
+
+
+def ends_all_of_it(folder: Path) -> list[str]:
+    """What is wrong with the end of one run: all that it started ends with it, it counts nowhere, and others go on."""
+    write(folder, {"tmp/x": "", "times": ""})
+    wrong, done, alive = [], {}, {}
+    runner = Runner(argparse.Namespace(base=folder, logs=folder, home=folder))
+    runner.limited, runner.turns = [], Turns(4, Memory(64))
+
+    def start(name: str, end: End, command: list[str], **how) -> threading.Thread:
+        def check() -> None:
+            try:
+                done[name] = runner.run(name, command, 30, end=end, **how).code
+            except (Ended, Stopped) as why:
+                done[name] = type(why)
+                alive[name] = set(processes())
+        thread = threading.Thread(target=check, daemon=True)
+        thread.start()
+        return thread
+
+    def comes(what) -> bool:
+        until = time.monotonic() + 10
+        while not (found := what()) and time.monotonic() < until:
+            time.sleep(0.02)
+        return found
+
+    def there(name: str) -> int:
+        """The number that a run wrote into this file, once it is there."""
+        return int((folder / name).read_text(encoding="utf-8")) if comes(lambda: "".join(lines_of(folder / name))) else 0
+    server = """import subprocess
+child = subprocess.Popen(['sh', '-c', 'trap "" TERM; echo $$ >server; exec sleep 60'], start_new_session=True)
+child.wait()"""
+    left = "import subprocess, sys\nsubprocess.run([sys.executable, '-c', sys.argv[2], sys.argv[1]])\nopen(sys.argv[1] + '-ready', 'w').write('1\\n')\n" \
+           "import time; time.sleep(60)"
+    leaves = "import subprocess, sys\nprint(subprocess.Popen(['sleep', '60'], start_new_session=True).pid, file=open(sys.argv[1], 'w'))"
+    full = f"{SLOT}: the command {NO_MEMORY} (exit code 137): the jobs in x.slice share 12 GB"
+    end, other = End(), End()
+    threads = [start("server", end, [sys.executable, "-c", server]), start("left", end, [sys.executable, "-c", left, "left", leaves]),
+               start("full", end, ["sh", "-c", 'echo x >>times; trap \'echo "$0"; exit 137\' TERM; echo 1 >full; sleep 60 & wait', full])]
+    pids = [there("server"), there("left"), there("left-ready"), there("full")][:2]
+    threads += [start("goes on", other, ["sleep", "1"])]
+    comes(lambda: len(runner.running) == 4)
+    threads += [start("alone", end, ["true"], again=True)]
+    comes(lambda: runner.turns.line)
+    at = time.monotonic()
+    runner.end([end])
+    took, now = time.monotonic() - at, processes()
+    for thread in threads:
+        thread.join(10)
+    if done != {"server": Ended, "left": Ended, "full": Ended, "alone": Ended, "goes on": 0} or runner.failed or runner.running or took > 4 \
+            or (folder / "times").read_text(encoding="utf-8").count("x") != 1:
+        wrong.append(f"the end of a run: {done}, {runner.failed}, after {took:.1f} s")
+    if pids[0] in now or pids[0] in alive.get("server", ()) or pids[1] not in now:
+        wrong.append(f"the end of a run: its server goes on, or one that has left it does not: {pids}, {[pid in now for pid in pids]}")
+    with contextlib.suppress(OSError):
+        os.kill(pids[1], signal.SIGKILL)
+    last = [lines_of(log)[-1] for log in folder.glob("*.log")]
+    if sorted(last) != sorted([f"logic_gate: {ENOUGH}"] * 3 + ["$ sleep 1"]):
+        wrong.append(f"the end of a run: the logs end with {last}")
+
+    heard, end = [], End()
+    runner.run("none", ["/none"], 5, after=heard.append)
+    twice = 'echo x >>"$0"; if [ $(wc -l <"$0") = 1 ]; then echo "$1"; exit 137; fi; '
+    with contextlib.redirect_stderr(io.StringIO()):
+        runner.run("twice", ["sh", "-c", twice + "echo fine", "twice", full], 5, after=heard.append)
+        thread = start("again", end, ["sh", "-c", twice + "echo 1 >again; sleep 20", "tried", full])
+        there("again")
+        runner.end([end])
+        thread.join(10)
+    if [one.code for one in heard] != [127, 0] or done["again"] != Ended or len(runner.failed) != 1:
+        wrong.append(f"a run whose program is not there, or that runs once more after a full memory: {heard}, {done}, {runner.failed}")
+
+    end, runner.count = End(), 100
+    threads = [start(f"both {n}", end, ["sleep", "60"]) for n in range(6)]  # two of them wait for a turn
+    comes(lambda: len(runner.running) == 4 and len(runner.turns.line) == 2)
+    threads.append(threading.Thread(target=runner.end, args=([end],), daemon=True))
+    threads[-1].start()
+    runner.stop()
+    for thread in threads:
+        thread.join(10)
+    if any(thread.is_alive() for thread in threads) or len(list(folder.glob("1*.log"))) > 6 or runner.running:
+        wrong.append(f"the whole gate is stopped while a fault's tests end: {done}, {runner.running}")
     return wrong
 
 
@@ -3654,14 +3938,18 @@ def runs_small() -> list[str]:
             ("no answer", 0, "", 2, 2), ("late in one process", None, "", 2, 2), ("late, and it is one case", None, "", 1, 1)):
         ran, meant = [], []
 
-        def run(_name: str, command: list[str], _limit: int) -> Done:
+        def run(_name: str, command: list[str], _limit: int, short: bool, end: End | None, after) -> Done:
             ran.append(command)
-            return Done(code, text) if len(ran) == 1 else Done(1, bad)
+            asked.append((short, end))
+            done = Done(code, text) if len(ran) == 1 else Done(1, bad)
+            after(done)
+            return done
         gate = argparse.Namespace(m=argparse.Namespace(tests=[{"command": ["pytest", "-n", "4"], "only": ["-k", "{test}"], "files": [],
                                                                "results": "pytest"}]),
                                   suites={0: Done(0, good * cases)}, runner=argparse.Namespace(run=run, meant=meant.append))
-        done = Gate.tests(gate, "x", 0, ("test_a",))
-        if len(ran) != runs or done.out != (text if runs == 1 else bad) or len(meant) != runs - 1 \
+        heard, asked, end = [], [], End() if runs == 2 else None  # with one it does not wait for a processor
+        done = Gate.tests(gate, "x", 0, ("test_a",), end, heard.append)
+        if len(ran) != runs or heard != [done] or asked != [(bool(end), end)] * runs or done.out != (text if runs == 1 else bad) or len(meant) != runs - 1 \
                 or ran[-1] != (["pytest", "-n", "4", "-k", "test_a"] if runs == 2 else ["pytest", "-x", "-n", "0", "-k", "test_a"]):
             wrong.append(f"a single test, {what}: it ran {ran}")
     return wrong
@@ -4235,7 +4523,8 @@ def self_test() -> int:
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
             + shares_memory(Path(folder, "memory")) + spares_the_processor(Path(folder, "processor")) + runs_again_alone(Path(folder, "again")) \
             + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) \
-            + same_run(Path(folder, "same")) + runs_small()
+            + same_run(Path(folder, "same")) + runs_small() \
+            + ends_when_noticed(Path(folder, "ends")) + ends_all_of_it(Path(folder, "all"))
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
             ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),
