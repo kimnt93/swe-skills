@@ -161,6 +161,8 @@ Builds on a shared machine:
 - A test that passed leaves no files in a `/tmp` in memory: `swe-build-slot` tells `pytest` (7.3 and later) to delete its `tmp_path`, in a
   job under the shared memory limit, here and with `--there`. `PYTEST_ADDOPTS='-o tmp_path_retention_policy=all'` keeps all files.
 - `swe-build-slot --status` says how much of the memory in use is files, such as those in a `/tmp` that lies in memory.
+- `logic-proof`: `setup` takes TLC from an address whose file never changes, so it works on a new computer again. Who has another file
+  than the pinned one reads in `setup --check` and in `run --full` what to do.
 - When a program outside `jobs.slice` fills the computer, the kernel ends that program first, and no longer every job before it. A job
   still goes before the small programs of a session. Without a slice a job goes first, as before.
 - `logic_gate.py run` looks at the memory that all jobs share before it starts one more check: it fills no `jobs.slice` any more in which

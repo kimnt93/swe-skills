@@ -75,14 +75,19 @@ python3 tests/tla_checkers.py --checker <the new program> --only mistakes --seed
 
 `DIFFERENT` (exit 1): do not take that version. `LOOSER`: TLC refuses the model as malformed and everystate answers; the full run then says
 "not proved", so it stops nothing, but a new form belongs in `references/tla.md`. The lines before say which of the three rare forms in
-`tests/fixtures/tla-rare/` the new version gets right: when it is all of them, shorten the warning in `tla.md`. Take the digests from
-the release page and compare them with the files you downloaded, and change the version in `SKILL.md`, `tla.md`, `manifest.md` and
+`tests/fixtures/tla-rare/` the new version gets right: when it is all of them, shorten the warning in `tla.md`. Take the digests of
+everystate from its release page and compare them with the files you downloaded, and change the version in `SKILL.md`, `tla.md`, `manifest.md` and
 `other-tools.md`. The tests with the real tools run a short comparison with a fixed seed.
 
-A version of TLC can be published again with another file at the same address; everybody who has the old one keeps it, and `setup` on a
-new computer refuses the new one. `templates.yml` tells it on the next Monday. Before you pin the new file: `X-Git-Revision` in its
-`META-INF/MANIFEST.MF` is the commit of the tag, and with the new pin and `LOGIC_TOOLS=<a new folder>` these pass: `logic_gate.py setup`,
-`tests/tla_checkers.py --count 300` and `LOGIC_TOOLS_REQUIRED=1 tests/logic_proof_test.sh`.
+**TLC comes from Open VSX, not from its release.** The file of the release v1.8.0 on GitHub is another one after each commit there, so its
+pin was dead within days. 1.7.4, the last release whose file stays, knows no `POSTCONDITION`, `TLCExt` and `TLCGet("stats")`, and every
+recorded run needs them. The TLA+ project's own editor extension carries TLC and the CommunityModules, and Open VSX keeps each version of
+it and refuses to publish one twice. To take another TLC, choose a version from `https://open-vsx.org/api/tlaplus/vscode-ide/versions?size=100`,
+put its address and SHA-256 (the same address, ending in `.sha256`) into `TLC_PACKAGE`, and those of the two jars in its folder
+`extension/tools` into `JARS`. `X-Git-Revision` in `META-INF/MANIFEST.MF` of `tla2tools.jar` is the commit it was built from. Then with
+`LOGIC_TOOLS=<a new folder>` these pass: `logic_gate.py setup`, `tests/tla_checkers.py --count 300` and
+`LOGIC_TOOLS_REQUIRED=1 tests/logic_proof_test.sh`. The commit `52a6ba2d82` corrects the division that `tla.md` warns of: with a TLC that has it, take that
+warning out. Who has the old file keeps it, and `setup --check` and `run --full` tell them to run `setup`.
 
 `make test` runs `tests/testing_skills_test.sh` without a browser: the API and command-line runner against the local
 fixture in `tests/fixtures/web-app/`. Run the browser half after changing a testing skill. It needs `uv`, `ffmpeg` and

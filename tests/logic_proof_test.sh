@@ -209,6 +209,7 @@ says example '^- \*\*Broken:\*\* none$'
 says example '^- \*\*Not proved:\*\* none$'
 says example '^- \*\*Planted faults:\*\* 10 of 10 noticed$'
 says example ', TLC [0-9.]+, everystate [0-9.]+; seed'
+if grep "not the pinned" "$tmp/example.err"; then fail "the full run calls a file of its own pin old"; fi
 pass "the example with real Lean, everystate and TLC: every rule holds, every planted fault is noticed"
 run "$skill/assets/example" 2 java-less --full --kind tla --kind runs
 says java-less '^- \*\*Not proved:\*\* `OUT-R1`, `OUT-R2`, `OUT-R3`, `OUT-R4` TLA\+: the final check needs Java'

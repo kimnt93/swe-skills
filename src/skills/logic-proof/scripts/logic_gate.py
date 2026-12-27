@@ -70,6 +70,7 @@ import threading
 import time
 import traceback
 import urllib.request
+import zipfile
 import zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -87,12 +88,13 @@ ELAN_SHA = {
 }
 ELAN_URL = "https://github.com/leanprover/elan/releases/download/v{version}/elan-{triple}.tar.gz"
 TLC = "1.8.0"
-JARS = {  # never TLC's `rolling` tag: its file changes with every commit. That of a version was published again, too: docs/development.md
-    "tla2tools.jar": (f"https://github.com/tlaplus/tlaplus/releases/download/v{TLC}/tla2tools.jar",
-                      "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1"),
-    "CommunityModules-deps.jar": ("https://github.com/tlaplus/CommunityModules/releases/download/202612160103/"
-                                  "CommunityModules-deps.jar",
-                                  "60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8"),
+# Not from the release of TLC on GitHub: its file is another one after each commit. The TLA+ project's own editor extension carries both
+# jars, and Open VSX keeps every version of it and takes none twice: docs/development.md
+TLC_PACKAGE = ("https://open-vsx.org/api/tlaplus/vscode-ide/2026.12.242030/file/tlaplus.vscode-ide-2026.12.242030.vsix",
+               "b77b8130cdca0ebf7f1927c6e8ea64ff3e72d262fe09f51fe85a7aebb0482232")
+JARS = {  # in its folder extension/tools
+    "tla2tools.jar": "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1",
+    "CommunityModules-deps.jar": "60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8",
 }
 JAVA_MIN = 11
 EVERYSTATE = "0.4.13"  # before another version is pinned: tests/tla_checkers.py --checker <the new program>
@@ -223,9 +225,10 @@ def tlc_problem() -> str:
         else java_problem()
 
 
-def other_jars() -> list[str]:
-    """The jars in the cache that are not the pinned ones, as after a change of the pin. They still run: no run asks for this."""
-    return [name for name, (_, sha) in JARS.items() if (cache() / name).exists() and digest(cache() / name) != sha]
+def old_jars() -> str:
+    """'' or one line about the jars in the cache that are not the pinned ones, as after a change of the pin. They still run."""
+    old = [name for name, sha in JARS.items() if (cache() / name).exists() and digest(cache() / name) != sha]
+    return f"old: {' and '.join(old)} in {cache()}, not the pinned {FINAL}: {SETUP}; `run --full` uses what is there until then" if old else ""
 
 
 def everystate() -> Path:
@@ -255,7 +258,7 @@ def setup(only_check: bool) -> int:
         root.mkdir(parents=True, exist_ok=True)
         with locked(root / "setup.lock", "the setup"):
             wanted = [(install_everystate, root)] if everystate_problem() else []
-            wanted += [(download, *JARS[name], root / name) for name in JARS if not (root / name).exists() or name in other_jars()]
+            wanted += [(install_tlc, root)] if old_jars() or not all((root / name).exists() for name in JARS) else []
             wanted += [(install_lean, root)] if lean_problem() else []
             for install, *what in wanted:
                 try:
@@ -264,7 +267,7 @@ def setup(only_check: bool) -> int:
                     refused.append(f"refused: {stop}")
     final = tlc_problem()
     problems = refused + [f"missing: {p}" for p in (lean_problem(), everystate_problem(), final and f"{final}; only `run --full` uses it") if p]
-    problems += [f"old: {name} in {root} is not the pinned file; `setup` replaces it, and `run --full` uses it until then" for name in other_jars()]
+    problems += [old_jars()] if old_jars() else []
     print("\n".join(problems) or f"ready in {root}: Lean {LEAN}, {FAST}, {FINAL}")
     return 2 if problems else 0
 
@@ -285,6 +288,16 @@ def install_everystate(root: Path) -> None:
         if FAST not in said:
             raise Stop(f"the downloaded everystate says {said.strip()!r}, not {EVERYSTATE}")
         program.replace(everystate())
+
+
+def install_tlc(root: Path) -> None:
+    with tempfile.TemporaryDirectory(dir=root) as folder:
+        download(*TLC_PACKAGE, Path(folder, "package"))
+        with zipfile.ZipFile(Path(folder, "package")) as package:
+            for name in JARS:
+                Path(folder, name).write_bytes(package.read(f"extension/tools/{name}"))
+        for name in JARS:
+            Path(folder, name).replace(root / name)
 
 
 def install_lean(root: Path) -> None:
@@ -1848,12 +1861,15 @@ class Gate:
             done = self.runner.run(name, fast_command(config, module, workers=workers, more=more), limit, env=env, folder=folder,
                                    room=ROOM_CHECKER)
         for warning in warnings_in(done.out):
-            with self.runner.lock:
-                new = warning not in self.warned
-                self.warned.add(warning)
-            if new:
-                say(f"{who} warns ({name}): {warning}")
+            self.once(warning, f"{who} warns ({name}): {warning}")
         return done
+
+    def once(self, warning: str, text: str) -> None:
+        with self.runner.lock:
+            new = warning not in self.warned
+            self.warned.add(warning)
+        if new:
+            say(text)
 
     def tla(self, model: dict, rules: list[dict]) -> None:
         problem = everystate_problem()
@@ -1885,6 +1901,9 @@ class Gate:
             self.put([r for r in rules if any(r in held[size] for size in ready)], "TLA+", Result(UNFINISHED, problem))
             self.confirmed[link] = Result(UNFINISHED, problem) if tied else Result(HOLDS)
             return
+        old = old_jars() if ready or tied else ""
+        if old:
+            self.once("old", old)
         for size in ready:
             self.world(model, held[size], size, final=True)
         if tied:
@@ -2844,7 +2863,8 @@ def the_cases() -> list[Case]:
         Case(SAVES_BOTH, 0, f"{answers}: 300 cases (cut ", "saved/box: 1 runs (calm)", args="save", writes=(answers, calm)),
         Case("all holds", 0, held, "**Broken:** none", "**Not proved:** none", "not run (quick)", "exit 0",
              "they keep their word (guard: `test_contract`)", "**Rules changed:** none", f"Lean {LEAN}, {FAST}; seed", without="java"),
-        Case("all holds, full", 0, held, "3 of 3 noticed", f"Lean {LEAN}, {FINAL}, {FAST}; seed", args="--full", tlc=(*worlds, "run.cfg")),
+        Case("all holds, full", 0, held, "3 of 3 noticed", f"Lean {LEAN}, {FINAL}, {FAST}; seed", args="--full", tlc=(*worlds, "run.cfg"),
+             aloud=f"not the pinned {FINAL}: {SETUP}"),
         # the two TLA+ checkers
         Case("final: TLC finds what everystate does not", 1, "**Broken:** `OUT-R1`: in the TLA+ model, after Claim, Send" + missed,
              files={"tla/mode.txt": "tlc-broken"}, args="--full --kind tla"),
@@ -3488,37 +3508,40 @@ def sets_up(folder: Path) -> list[str]:
 
 def sets_up_the_rest(folder: Path) -> list[str]:
     """What is wrong with `setup` when a file at its address is another one than the pin: the rest is installed all the same, what
-    was refused is named, exit 2. A jar that is not the pinned one is replaced, and stays when the new one is refused."""
-    names = ("JARS", "EVERYSTATE_URL", "EVERYSTATE_FILES", "install_lean", "java_problem", "lean_problem")
+    was refused is named, exit 2. A jar that is not the pinned one is replaced, and stays when the package with the new one is refused."""
+    names = ("JARS", "TLC_PACKAGE", "EVERYSTATE_URL", "EVERYSTATE_FILES", "install_lean", "java_problem", "lean_problem")
     before, tools, wrong = {name: globals()[name] for name in names}, os.environ.get("LOGIC_TOOLS"), []
     place = folder / "cache"
     place.mkdir(parents=True)
-    for name, text in (("one", "new"), ("two", "2"), ("everystate", f"#!/bin/sh\necho {FAST}\n")):
+    for name, text in (("one.jar", "new"), ("two.jar", "2"), ("everystate", f"#!/bin/sh\necho {FAST}\n")):
         (folder / name).write_text(text, encoding="utf-8")
     with tarfile.open(folder / "x.tar.gz", "w:gz") as tar:
         tar.add(folder / "everystate", "everystate")
-
-    def jars(first: str) -> dict[str, tuple[str, str]]:
-        return {"one.jar": ((folder / "one").as_uri(), first), "two.jar": ((folder / "two").as_uri(), digest(folder / "two"))}
+    jars = {name: digest(folder / name) for name in ("one.jar", "two.jar")}
+    with zipfile.ZipFile(folder / "x.vsix", "w") as package:
+        for name in jars:
+            package.write(folder / name, f"extension/tools/{name}")
+    pinned = ((folder / "x.vsix").as_uri(), digest(folder / "x.vsix"))
 
     def tried(what: str, code: int, one: str | None, *said: str, check: bool = False) -> None:
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
             got = setup(check)
         have = (place / "one.jar").read_text(encoding="utf-8") if (place / "one.jar").exists() else None
-        rest = [(place / name).exists() for name in ("two.jar", "lean.ok", everystate().name)]
-        if got != code or have != one or not all(rest) or any(x not in out.getvalue() for x in said) or list(place.glob("*.part")):
-            wrong.append(f"setup, {what}: exit {got}, one.jar {have!r}, the rest {rest}: {out.getvalue()}")
+        there = {path.name for path in place.iterdir()} - {"setup.lock"}
+        rest = {"lean.ok", everystate().name} | ({"one.jar"} if one else set()) | ({"two.jar"} if one == "new" else set())
+        if got != code or have != one or there != rest or any(x not in out.getvalue() for x in said):
+            wrong.append(f"setup, {what}: exit {got}, one.jar {have!r}, there {sorted(there)}: {out.getvalue()}")
 
     try:
         os.environ["LOGIC_TOOLS"] = str(place)
         globals().update(EVERYSTATE_URL=(folder / "x.tar.gz").as_uri(), EVERYSTATE_FILES={triple(): ("any", digest(folder / "x.tar.gz"))},
                          install_lean=lambda root: (root / "lean.ok").touch(), java_problem=lambda: "",
-                         lean_problem=lambda: "" if (place / "lean.ok").exists() else "no Lean", JARS=jars("0" * 64))
-        tried("a changed file on a new computer", 2, None, "refused: file:", "the pin is 000", "missing: the final check needs one.jar,")
+                         lean_problem=lambda: "" if (place / "lean.ok").exists() else "no Lean", JARS=jars, TLC_PACKAGE=(pinned[0], "0" * 64))
+        tried("a changed file on a new computer", 2, None, "refused: file:", "the pin is 000", "missing: the final check needs one.jar and two.jar,")
         (place / "one.jar").write_text("old", encoding="utf-8")
         tried("a changed file, and an old one is there", 2, "old", "refused: file:", "old: one.jar in ")
-        globals()["JARS"] = jars(digest(folder / "one"))
-        tried("only asked", 2, "old", "old: one.jar in ", check=True)
+        globals()["TLC_PACKAGE"] = pinned
+        tried("only asked", 2, "old", "old: one.jar in ", SETUP, check=True)
         tried("an old file", 0, "new", "ready in ")
     finally:
         globals().update(before)
