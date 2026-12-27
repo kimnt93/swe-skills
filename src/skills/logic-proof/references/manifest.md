@@ -119,6 +119,12 @@ Only one TLC runs at a time, with a small heap. It starts for a model only when 
 `known_broken`. Without Java `run`, `save` and `changed` work as usual, and `run --full` says "not proved: the final check needs Java" for
 the rules with a model, exit 2. In CI run it nightly, or by hand; it is not a required check.
 
+**What a planted fault costs.** Its tests run only in the suites whose `files` hold them. The gate remembers, for all worktrees on a
+computer, which test noticed a fault the last time: that one runs first, the others of the rule only when it misses the fault now. With
+`only` a run of one test is small: files that the command names and that do not hold the test are left out, and `pytest` stops at the first
+failure and takes one process for up to 50 cases, also with `-n 4`. When such a run gives no answer, the command runs as you wrote it.
+So give a suite with many files one command that names them, and name in `files` each file that holds a test.
+
 **Neighbours.** What `Cargo.toml`, `pyproject.toml`, `package.json`, `go.mod` or `go.work` names by path in another repository
 (`../library`), and what that one names, is copied too. It lies beside the project as it does here, and the copy of the project
 is called like its repository. The gate only reads neighbours, and refuses a planted fault in one. The line `Neighbours` of the
