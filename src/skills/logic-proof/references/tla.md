@@ -7,7 +7,8 @@ in a crash and retry protocol that no test of a single function can show.
 Two checkers read the same files. **everystate**, one small native program, does every check of every run, in about one CPU second
 and without Java. **TLC**, the reference, needs Java and runs only in `run --full`, on what everystate passed: the small world, the
 full one and each recorded run. everystate is young and has missed mistakes in rare forms, so "holds" from a quick run is final only
-after `run --full`. Where the two differ, TLC is right, and the report says that everystate did not find it.
+after `run --full`. Where the two differ, TLC is right but for [one division](#write-it-so-that-both-checkers-agree), and the report
+says that everystate did not find it.
 
 The model is not the code. **Recorded runs** tie them together: the real worker runs behind ports that write down each event, and
 the checker shows that every recorded run is a behaviour of the model. The first model in a trial was wrong in four places; the
@@ -92,6 +93,8 @@ java -cp $T/tla2tools.jar:$T/CommunityModules-deps.jar tlc2.TLC -metadir <a fold
 - **Stay away from three rare forms:** a LET name for a primed value (`LET next == stock' IN`), `INSTANCE` inside a LET, and a function
   over all of `Nat` that is used with a prime. everystate 0.4.13 misses mistakes behind them, and only the full run finds those. Write
   the primed value out, put `INSTANCE` at the top of the module, and take a finite set such as `0..9`.
+- **`EXTENDS Integers` where a number can be negative:** under `Naturals` alone TLC 1.8.0 says that `(0 - 1) \div 2` is 0, but it is -1,
+  as everystate says, and TLC too under `Integers`.
 - **Symmetry:** write `Permutations(Workers)` from the `TLC` module, with model values for the workers, not a set of your own. A symmetry
   set that a checker cannot use is ignored: TLC only warns, everystate says nothing, and the world stays as large as without it. Leave it
   out where a rule says "sooner or later": it can hide a violation there.
