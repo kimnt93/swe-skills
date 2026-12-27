@@ -177,6 +177,9 @@ Builds on a shared machine:
   process when the test has few cases. The report is the same.
 - A `swe-logic-gate run --full` that passed does not run again for the same files: for 24 hours, on the computer where it was called, the next
   one prints the same section at once, also for the reviewer in another worktree. The line `Run` says when it ran. `--again` runs it.
+- `swe-logic-gate run` starts a further suite, build or planted fault beside its own only while the computer has a processor to spare, by the
+  rule that `swe-build-slot` has for one more build (Linux). So several gates at once no longer fill it. One always runs, a wait does not
+  count for a time limit, and a long one is said. With `--there` the builds on that computer count.
 - A `swe-logic-gate run` that is stopped starts no other check any more. Those that waited for a turn or for memory began then.
 
 Services, data and frontends:
