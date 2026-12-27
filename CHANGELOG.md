@@ -175,6 +175,8 @@ Builds on a shared machine:
 - A planted fault costs `swe-logic-gate run --full` one small test run, once it was noticed on that computer: only the suites that hold the
   test, first the test that noticed the fault the last time, only the files that hold it, and for `pytest` a stop at the first failure and one
   process when the test has few cases. The report is the same.
+- A `swe-logic-gate run --full` that passed does not run again for the same files: for 24 hours, on the computer where it was called, the next
+  one prints the same section at once, also for the reviewer in another worktree. The line `Run` says when it ran. `--again` runs it.
 - A `swe-logic-gate run` that is stopped starts no other check any more. Those that waited for a turn or for memory began then.
 
 Services, data and frontends:

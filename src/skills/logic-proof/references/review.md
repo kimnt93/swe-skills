@@ -32,6 +32,9 @@ The manifest runs commands, and they come from the pull request. Your rule for r
    @PLUGIN@-logic-gate run --full --there --base origin/main  # in the folder of logic.json, on the head you judge; on another computer, else here
    ```
 
+   `Run` may say "nothing ran again": the installed gate saw the same files pass on this computer in the last 24 hours. That counts like a
+   finished check in CI, so do not repeat it; `--again` runs it when you are in doubt.
+
    Compare it with the one in the PR body. Put **your** section into the verdict, unchanged; `Run` must name the head.
 
 ## What to write

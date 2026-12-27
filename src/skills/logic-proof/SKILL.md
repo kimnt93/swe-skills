@@ -72,7 +72,8 @@ Read only the pages for your own kind of logic: a pure calculation needs no TLA+
    ```
 
    TLA+ has two checkers: everystate answers in every run, in about a second; TLC confirms what it passed in the full run, and is
-   right where they differ. So "holds" for a TLA+ rule is final only after `run --full`.
+   right where they differ. So "holds" for a TLA+ rule is final only after `run --full`. For the same files a `run --full` that passed is shown
+   again for 24 hours, on the computer where you called it, and nothing runs; `--again` runs it.
 
    A rule breaks: run its counterexample on the real code. It happens there: fix the code; when your task is only to check,
    report it and leave the code alone. It does not happen there: fix the model.
