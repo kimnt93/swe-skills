@@ -17,7 +17,7 @@ the team's list of computers (--there, below) names a folder with the places of 
 is never one more: for all its users, and for the builds that other computers send. Who has waited for 10 seconds is told once
 when a computer of that list has a free place.
 
-The logic gate (`python3 <path>/logic_gate.py`, also behind `timeout`) holds no slot: it takes one for each of its builds by
+The logic gate (`@PLUGIN@-logic-gate`, also behind `timeout`) holds no slot: it takes one for each of its builds by
 itself. It runs as with --no-slot, and one line says so. Behind --there its `run` is refused: it goes there with a --there of
 its own.
 
@@ -168,6 +168,7 @@ HOLDER_ENV = "BUILD_SLOT_HOLDER"  # shared with older copies, so a nested call o
 SENT_ENV = "SWE_BUILD_SLOT_SENT"  # set for a job that another computer sent: it has its place, and goes no further
 QUEUE = ".cache/build-slot"  # below the home folder
 PROG = "@PLUGIN@-build-slot"
+GATE = "@PLUGIN@-logic-gate"  # the command of the logic-proof skill
 SLICE_ENV = "SWE_JOBS_SLICE"
 MAX_ENV, JOBS_ENV, TIMEOUT_ENV, DIR_ENV, GRACE_ENV = (
     f"SWE_BUILD_SLOT_{k}" for k in ("MAX", "JOBS", "TIMEOUT", "DIR", "GRACE"))
@@ -773,10 +774,14 @@ def run_options(argv: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
 
 
 def gate_words(argv: list[str]) -> list[str]:
-    """The logic gate and what it is told, when Python runs it in this command, also behind `timeout 3600`; else nothing."""
-    at = next((index for index, word in enumerate(argv) if os.path.basename(word) == "logic_gate.py"), 0)
+    """The logic gate and what it is told, when this command runs it, also behind `timeout 3600`; else nothing. It has a command,
+    and its file is run by Python."""
+    at = next((index for index, word in enumerate(argv) if os.path.basename(word) in (GATE, "logic_gate.py")), len(argv))
     before = [os.path.basename(word) for word in argv[:at] if not word.startswith("-")]
-    return argv[at:] if before and re.fullmatch(r"(python[\d.]*|py)(\.exe)?", before[-1]) else []
+    if before and re.fullmatch(r"(python[\d.]*|py)(\.exe)?", before[-1]):
+        return argv[at:]
+    starts = all(re.fullmatch(r"timeout|nohup|nice|ionice|setsid|env|time|\d+(\.\d+)?[smhd]?|\w+=.*", word, re.S) for word in before)
+    return argv[at:] if starts and os.path.basename("".join(argv[at:at + 1])) == GATE else []
 
 
 def leaves_slice(argv: list[str]) -> bool:
@@ -1290,7 +1295,7 @@ def main_run(argv: list[str], memory: int | None, patience: float) -> int:
     if not files or in_slot(base, files):
         return run(argv, command_env(jobs, {}), None, memory=memory)
     if gate_words(argv) and shutil.which(PROG):  # by this name it finds the command, and without it takes no slot
-        say("logic_gate.py takes a slot for each of its builds by itself, so this call holds none: it runs as with --no-slot")
+        say("the logic gate takes a slot for each of its builds by itself, so this call holds none: it runs as with --no-slot")
         return main_no_slot(argv, memory)
     say_in_memory()
     previous = {}
@@ -2799,7 +2804,7 @@ def main_there(argv: list[str], memory: int | None = None) -> int:
             + without_systemd_run(argv[:len(argv) - len(command)], command))
         return EXIT_WRONG
     if "run" in (told := gate_words(command)):
-        say("logic_gate.py would have no git history over there; it goes there by itself. Instead: "
+        say("the logic gate would have no git history over there; it goes there by itself. Instead: "
             + shlex.join([*command, *["--there"] * ("--there" not in told)]))
         return EXIT_WRONG
     if command and SENT_ENV in os.environ:

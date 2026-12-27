@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Check the rules of risky logic against the real code, and print one short report. It reports; it blocks nothing.
 
-    logic_gate.py setup                         put the pinned Lean, everystate and TLC into the per-user cache, once
-    logic_gate.py setup --check                 only say what is there and what is missing
-    logic_gate.py run                           the quick set: property tests, Lean, shared cases, small TLA+ model, runs
-    logic_gate.py run --full                    also the large TLA+ model, TLC's word on both, every planted fault, a second
-                                                kernel check
-    logic_gate.py run --rule PAY-R1 --kind property     only this rule, only this kind (each may be repeated)
-    logic_gate.py run --base <ref>              compare the rules with <ref> (default: the merge base with origin/main)
-    logic_gate.py run --seed 7                  repeat the shared cases of an earlier run (default: a fresh seed)
-    logic_gate.py run --full --there            the same run on another computer of the team's list, else here
-    logic_gate.py save                          write the answers of the proved model and the accepted runs into the project
-    logic_gate.py changed [--base <ref>]        which covered files a diff touches; none: it needs no gate
-    logic_gate.py check                         read the manifest only
-    logic_gate.py --self-test                   every safeguard refuses what it must (needs no Lean and no Java)
+    @PLUGIN@-logic-gate setup                         put the pinned Lean, everystate and TLC into the per-user cache, once
+    @PLUGIN@-logic-gate setup --check                 only say what is there and what is missing
+    @PLUGIN@-logic-gate run                           the quick set: property tests, Lean, shared cases, small TLA+ model, runs
+    @PLUGIN@-logic-gate run --full                    also the large TLA+ model, TLC's word on both, every planted fault, a second
+                                                 kernel check
+    @PLUGIN@-logic-gate run --rule PAY-R1 --kind property     only this rule, only this kind (each may be repeated)
+    @PLUGIN@-logic-gate run --base <ref>              compare the rules with <ref> (default: the merge base with origin/main)
+    @PLUGIN@-logic-gate run --seed 7                  repeat the shared cases of an earlier run (default: a fresh seed)
+    @PLUGIN@-logic-gate run --full --there            the same run on another computer of the team's list, else here
+    @PLUGIN@-logic-gate save                          write the answers of the proved model and the accepted runs into the project
+    @PLUGIN@-logic-gate changed [--base <ref>]        which covered files a diff touches; none: it needs no gate
+    @PLUGIN@-logic-gate check                         read the manifest only
+    @PLUGIN@-logic-gate --self-test                   every safeguard refuses what it must (needs no Lean and no Java)
+
+Where the command is not installed: python3 <this folder>/logic_gate.py ... with the same words.
 
 --manifest <file> names the manifest (default ./logic.json; its fields: references/manifest.md). --root <dir> is the
 folder to copy (default: the git repository around the manifest, else the manifest's folder).
@@ -118,7 +120,7 @@ NATIVE = re.compile(rb"maturin|setuptools[-_]rust|scikit[-_]build|meson-?py")  #
 SAVED = 500  # cases in the file that a project's own tests read; the seed of `save` is fixed, so saving twice changes nothing
 SAVED_SEED = 1
 SAVED_WIDTH = 1_900  # characters in a line of a saved file: the security scan of a pull request reads no line over 2,000
-SETUP = "run `logic_gate.py setup`"  # on another computer over_there() adds where
+SETUP = "run `@PLUGIN@-logic-gate setup`"  # on another computer over_there() adds where
 LOG_END, LOG_WIDTH = 40, 400  # lines, and characters of each, that come back from another computer of a failed check
 ROOM = 2 * 2**30  # memory for one of the checks that run at once: a test suite with some workers, a Lean build, a model
 ROOM_CHECKER = 2**30  # and for one run of a TLA+ checker, which gets no more than MEMORY: a full check has hundreds of them
@@ -128,7 +130,7 @@ CGROUPS = Path("/sys/fs/cgroup")
 NOT_THERE = 65  # what the program over there exits with when the check cannot be there what it is here
 STAYS = (64, NOT_THERE, 75, 126, 127)  # and what the command says for: too much to send, nobody took it, it did not start
 UNRUN = b"; the command did not run"  # the end of its line for that
-SAVE = "A bug: fix the code. Changed on purpose: change the rule and the model, then run `logic_gate.py save`"
+SAVE = "A bug: fix the code. Changed on purpose: change the rule and the model, then run `@PLUGIN@-logic-gate save`"
 
 
 class Stop(Exception):
@@ -1363,7 +1365,7 @@ def spots(text: str, fault: dict) -> str:
 
 AUDIT = r"""import Lean
 %(imports)s
-/-! Written by logic_gate.py. It prints facts, one JSON object per line; the gate judges them. -/
+/-! Written by @PLUGIN@-logic-gate. It prints facts, one JSON object per line; the gate judges them. -/
 open Lean Meta Elab Command
 
 namespace LogicGate
@@ -1610,7 +1612,7 @@ class Gate:
         """The saved answers and runs must be those of the proved side, and the test that reads them must pass and read them."""
         for keep in self.keeps:
             there = (self.copy.home / keep.place).exists()
-            stale = self.stale.get(keep.link, Result(HOLDS)) if there else Result(FAILED, "nothing is saved yet: run `logic_gate.py save`")
+            stale = self.stale.get(keep.link, Result(HOLDS)) if there else Result(FAILED, "nothing is saved yet: run `@PLUGIN@-logic-gate save`")
             if stale.state != HOLDS:
                 self.problems.append(Result(stale.state, f"{keep.what}: {stale.text}"))
                 continue
@@ -1660,19 +1662,19 @@ class Gate:
         path = self.copy.home / cases["saved"]["file"]
         saved = saved_cases(path) if path.is_file() else None
         if not saved:
-            return Result(FAILED, "nothing is saved yet: run `logic_gate.py save`")
+            return Result(FAILED, "nothing is saved yet: run `@PLUGIN@-logic-gate save`")
         self.case_file(cases, "saved").write_text("".join(as_line(case) + "\n" for case, _ in saved), encoding="utf-8")
         done = self.answer(cases, "model", "saved")
         if done.code != 0:
             return out_of_time(done) if done.late else Result(FAILED, f"the model's program fails: {done.tail()}")
         wrong = stale_answers(saved, lines_of(self.case_file(cases, "saved-model")), min(SAVED, cases.get("count", 200_000)), cases)
-        return Result(FAILED, f"{wrong}. Changed on purpose: run `logic_gate.py save`. Else fix the model") if wrong else Result(HOLDS)
+        return Result(FAILED, f"{wrong}. Changed on purpose: run `@PLUGIN@-logic-gate save`. Else fix the model") if wrong else Result(HOLDS)
 
     def runs_again(self, model: dict, runs: dict[str, list[dict]]) -> Result:
         """HOLDS when the runs the real code makes now are the saved ones."""
         saved = {path.stem: saved_run(path) for path in (self.copy.home / model["runs"]["saved"]["dir"]).glob("*.json")}
         if not saved:
-            return Result(FAILED, "nothing is saved yet: run `logic_gate.py save`")
+            return Result(FAILED, "nothing is saved yet: run `@PLUGIN@-logic-gate save`")
         wrong = stale_runs(saved, runs)
         return Result(FAILED, f"{wrong}. {SAVE}") if wrong else Result(HOLDS)
 
@@ -2205,7 +2207,7 @@ class Gate:
             f"- **Planted faults:** {self.faults}",
             f"- **Rules changed:** {changed}",
             *([f"- **Neighbours:** {', '.join(self.facts.beside)}"] if self.facts.beside else []),
-            f"- **Run:** `logic_gate.py {words}` at {self.facts.head}{dirty}: exit {code}, {clock(time.monotonic() - started)}{there}"
+            f"- **Run:** `@PLUGIN@-logic-gate {words}` at {self.facts.head}{dirty}: exit {code}, {clock(time.monotonic() - started)}{there}"
             f"{used}{seed}",
         ]), code
 
@@ -2474,7 +2476,7 @@ def main(argv: list[str]) -> int:
         print(f"{args.manifest}: usable")
         for keep in manifest.keeps():
             if not (manifest.home / keep.place).exists():
-                print(f"  {keep.what}: nothing is saved yet: run `logic_gate.py save`")
+                print(f"  {keep.what}: nothing is saved yet: run `@PLUGIN@-logic-gate save`")
         return 0
     except Stop as stop:
         print(f"logic_gate: {stop}", file=sys.stderr)
@@ -2887,7 +2889,7 @@ def the_cases() -> list[Case]:
              "Unknown operator", args="--full --kind tla --kind runs", files={"tla/mode.txt": "tlc-unread"}, tlc=(*worlds, "run.cfg")),
         Case("final: runs that everystate refuses are not asked again", 1, out + "the model accepts the run", args="--full --kind runs",
              files={"tla/mode.txt": "lax"}, tlc=()),
-        Case("final: no TLC", 2, out + "the final check needs tla2tools.jar", "run `logic_gate.py setup`", args="--full --kind tla",
+        Case("final: no TLC", 2, out + "the final check needs tla2tools.jar", "run `@PLUGIN@-logic-gate setup`", args="--full --kind tla",
              without="tla2tools.jar", tlc=()),
         Case("final: it waits for a broken rule", 1, "**Broken:** `OUT-R1`: in the TLA+ model, after Claim, Send\n", "TLC did not "
              "confirm the model `box`: a rule is broken", args="--full --kind tla", files={"tla/mode.txt": "broken"}, tlc=()),
@@ -2908,7 +2910,7 @@ def the_cases() -> list[Case]:
              args="--kind tla", files={"tla/mode.txt": "fails late"}),
         Case("a warning is said once", 0, args="--full --kind tla --kind runs", files={"tla/mode.txt": "warns tlc-warns"}, tlc=(*worlds, "run.cfg"),
              aloud="the setting SYMMETRY is ignored"),
-        Case("no everystate", 2, out + f"{FAST}, the TLA+ checker, is not in", "run `logic_gate.py setup`", "`PAY-R1` (property, Lean)",
+        Case("no everystate", 2, out + f"{FAST}, the TLA+ checker, is not in", "run `@PLUGIN@-logic-gate setup`", "`PAY-R1` (property, Lean)",
              without=f"everystate-{EVERYSTATE}"),
         # Lean audit
         *[Case(f"audit: {axiom}", 1, both, words, "property tests pass", facts=fact("proof", {"axioms": ["propext", axiom]}))
@@ -2959,7 +2961,7 @@ def the_cases() -> list[Case]:
         Case("runs: nothing to damage", 1, "no event", change=edit("tla", 0, "runs", "damage", 0, "at", to={"e": "x"})),
         # what is saved for the project's own tests
         Case("save: again changes nothing", 0, "saved, commit it", args="save", without="java"),
-        Case("save: no everystate", 2, "run `logic_gate.py setup`", args="save", without=f"everystate-{EVERYSTATE}"),
+        Case("save: no everystate", 2, "run `@PLUGIN@-logic-gate setup`", args="save", without=f"everystate-{EVERYSTATE}"),
         Case("save: code and model differ", 1, "nothing was written", "case ", "the code says", "the model says", args="save",
              files=code("min(asked, limit)", "max(1, min(asked, limit) - 1)")),
         Case("save: a run the model refuses", 1, "nothing was written", '[e |-> "send"]', args="save",
@@ -2967,14 +2969,14 @@ def the_cases() -> list[Case]:
         Case("save: a run that is gone", 0, args="save", files={"saved/box/old.json": FAKE_SAVED.get(calm, "")},
              writes=("saved/box/old.json",)),
         Case("save: ignored by git", 1, "is ignored by git", args="save", files={answers: None, ".gitignore": "*.jsonl\n"}),
-        Case("save: no Lean", 2, "run `logic_gate.py setup`", args="save", without="lean.ok"),
-        Case("saved: no answers yet", 1, "the saved answers of `pay`: nothing is saved yet: run `logic_gate.py save`", held,
+        Case("save: no Lean", 2, "run `@PLUGIN@-logic-gate setup`", args="save", without="lean.ok"),
+        Case("saved: no answers yet", 1, "the saved answers of `pay`: nothing is saved yet: run `@PLUGIN@-logic-gate save`", held,
              files={answers: None}),
-        Case("saved: no runs yet", 1, "the saved runs of `box`: nothing is saved yet: run `logic_gate.py save`", held, files={calm: None}),
-        Case("saved: the model changed", 1, "is saved with", "the model says", "run `logic_gate.py save`", held, files=half),
+        Case("saved: no runs yet", 1, "the saved runs of `box`: nothing is saved yet: run `@PLUGIN@-logic-gate save`", held, files={calm: None}),
+        Case("saved: the model changed", 1, "is saved with", "the model says", "run `@PLUGIN@-logic-gate save`", held, files=half),
         Case("saved: the model changed, saved again", 0, held, files=half, resave=True),
         Case("saved: only some answers", 1, "there are 39 of 300", files={answers: FAKE_SAVED.get(answers, "").partition("\n")[0]}),
-        Case("saved: the runs changed", 1, "event 1 of the run `calm` is saved as", "run `logic_gate.py save`",
+        Case("saved: the runs changed", 1, "event 1 of the run `calm` is saved as", "run `@PLUGIN@-logic-gate save`",
              files={**legal}, args="--kind property --kind runs"),
         Case("saved: a run too many", 1, "the run `old` is saved, but not recorded any more",
              files={"saved/box/old.json": FAKE_SAVED.get(calm, "")}),
@@ -3035,7 +3037,7 @@ def the_cases() -> list[Case]:
         Case("a known broken rule that holds", 1, "`PAY-R1` holds now: remove its mark", change=edit("rules", 0, "known_broken", to="#12")),
         Case("a test that is gone", 2, "the test test_pay_r1 did not run", args="--kind property",
              files={"t.py": FAKE_TESTS.replace('check("test_pay_r1", got <= 5', 'True or check("test_pay_r1", got <= 5')}),
-        Case("no Lean", 2, both, "run `logic_gate.py setup`", "`OUT-R1` (property, TLA+)", without="lean.ok"),
+        Case("no Lean", 2, both, "run `@PLUGIN@-logic-gate setup`", "`OUT-R1` (property, TLA+)", without="lean.ok"),
         Case("one rule: only its planted faults", 0, "1 of 1 noticed", args="--full --rule OUT-R1"),
         Case("one rule, one kind", 0, "**Holds:** `PAY-R1` (property)", "not picked: lean", args="--rule PAY-R1 --kind property", absent="OUT-R1"),
         # the manifest
