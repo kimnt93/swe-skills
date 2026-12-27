@@ -140,12 +140,23 @@ class LogicThereTest(there.ThereTest):
         self.assertEqual(self.check("--there").returncode, 0)
         self.assertTrue(left.exists(), "the same worktree has to build all again")
 
+    def gate_that_sees(self, waited: float | None) -> Path:
+        """The gate, for which this is how much of the last minute work waited for a processor, here and there."""
+        skills = Path(self.gate.__file__).parents[2]
+        for name in ("logic-proof", "build-slot"):
+            shutil.copytree(skills / name, self.tmp / "skills" / name, dirs_exist_ok=True)
+        path = self.tmp / "skills" / "logic-proof" / "scripts" / "logic_gate.py"
+        main = '\n\nif __name__ == "__main__":'
+        path.write_text(Path(self.gate.__file__).read_text().replace(main, f"\n\nwaited = lambda _: {waited}{main}"))
+        return path
+
     def test_as_many_checks_at_once_as_the_job_has_room_for(self) -> None:
         self.only_tests(6, "import os, time\nlog = open(os.path.expanduser('~/times'), 'a')\n"
                            "print(time.time(), 1, file=log, flush=True)\ntime.sleep(0.7)\nprint(time.time(), -1, file=log, flush=True)")
-        limits = [([], 3)] + ([([*there.SCOPE, "--property=MemoryMax=5G", "--"], 2)] if there.HAS_SYSTEMD else [])
-        for limit, most in limits:
-            with self.subTest(limit=limit):
+        limits = [([], None, 3), ([], 90.0, 1)] + ([([*there.SCOPE, "--property=MemoryMax=5G", "--"], None, 2)] if there.HAS_SYSTEMD else [])
+        for limit, waited, most in limits:
+            with self.subTest(limit=limit, waited=waited):
+                self.words = [sys.executable, str(self.gate_that_sees(waited)), *self.words[-5:]]
                 self.know({**self.a, "jobs": 3, "limit": limit})
                 times = self.tmp / "a" / "times"
                 times.unlink(missing_ok=True)
