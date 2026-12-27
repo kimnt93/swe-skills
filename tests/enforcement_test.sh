@@ -1123,7 +1123,7 @@ for page, planted in (("playbook-build", "gh pr merge 5 --rebase"), ("playbook-b
         bad.append(f"the check of the work command accepts {planted!r} in {page}")
 # the logic gate is a command, so nobody has to search for its file: only what must know the file names it, and every call that a text shows exists
 GATE = {"setup": {"--check"}, "check": set(), "save": set(), "changed": {"--base"},
-        "run": {"--full", "--there", "--base", "--rule", "--kind", "--seed"}}
+        "run": {"--full", "--there", "--again", "--base", "--rule", "--kind", "--seed"}}
 FILE = {"logic-proof/scripts/logic_gate.py", "logic-proof/README.md", "logic-proof/SKILL.md", "developer/SKILL.md",
         "work-package/scripts/package_lint.py", "build-slot/scripts/@PLUGIN@-build-slot.py"}
 def gate_problems(file, text):
