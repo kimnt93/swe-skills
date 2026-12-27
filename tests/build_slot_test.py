@@ -1599,6 +1599,16 @@ class SliceTest(BuildSlotTest):
             self.assertIn("A-F1-tests-1 failed while another job was ended for memory: it runs once more, alone\n", run.stderr)
             self.assertEqual(runs.read_text().count("x"), 2, run.stdout)
 
+    def gate_that_sees(self, waited: float | None) -> str:
+        """The gate of logic-proof, for which this is how much of the last minute work waited for a processor."""
+        for name in ("logic-proof", "build-slot"):
+            shutil.copytree(DIST / "skills" / name, self.tmp / "skills" / name, dirs_exist_ok=True)
+        path = self.tmp / "skills" / "logic-proof" / "scripts" / "logic_gate.py"
+        main = '\n\nif __name__ == "__main__":'
+        text = (DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py").read_text()
+        path.write_text(text.replace(main, f"\n\nwaited = lambda _: {waited}{main}"))
+        return str(path)
+
     def test_the_gate_of_logic_proof_starts_one_more_check_only_while_the_slice_has_room(self) -> None:
         home, times = self.tmp / "project", self.tmp / "times"
         home.mkdir()
@@ -1611,10 +1621,11 @@ class SliceTest(BuildSlotTest):
             "covered": ["code.py"],
             "tests": [{"command": [sys.executable, f"{x}.py"], "results": "pytest", "files": [f"{x}.py"]} for x in "ab"],
             "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["test_a", "test_b"]}]}))
-        gate = [sys.executable, str(DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py"), "run", "--root", str(home)]
-        for what, start, env, at_once in (("in 300 MB", [], {}, False),  # and also when the gate is one of the jobs
-                                          ("inside a job", [sys.executable, str(SCRIPT), "--no-slot"], {}, False),
-                                          ("without a slice", [], {"SWE_JOBS_SLICE": ""}, True)):
+        for what, waited, start, env, at_once in (("in 300 MB", None, [], {}, False),  # and also when the gate is one of the jobs
+                                                  ("inside a job", None, [sys.executable, str(SCRIPT), "--no-slot"], {}, False),
+                                                  ("without a slice", None, [], {"SWE_JOBS_SLICE": ""}, True),
+                                                  ("a busy processor", 90.0, [], {"SWE_JOBS_SLICE": ""}, False)):
+            gate = [sys.executable, self.gate_that_sees(waited), "run", "--root", str(home)]
             run = subprocess.run([*start, *gate], cwd=home, capture_output=True, text=True, timeout=GATE_WAIT,
                                  env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools"), **env})
             self.assertIn("**Holds:** `A-R1`", run.stdout, run.stderr)
@@ -1627,7 +1638,7 @@ class SliceTest(BuildSlotTest):
                  "def popen(command, *more, **how):\n    child = start(command, *more, **how)\n"
                  "    if 'sleeps.py' in command: os.kill(os.getpid(), signal.SIGTERM); time.sleep(0.5)\n    return child\n"
                  "subprocess.Popen = popen\nrunpy.run_path(sys.argv[0], run_name='__main__')")
-        gate = str(DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py")
+        gate = self.gate_that_sees(None)
         for what, slice_, start, more in (("memory", self.slice, [], {}), ("turn", "", [], {}),
                                           ("start", "", ["-c", early], {"prepare": [{"command": [sys.executable, "sleeps.py", "0"], "inputs": ["sleeps.py"]}]})):
             with self.subTest(what):
