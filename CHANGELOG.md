@@ -172,6 +172,9 @@ Builds on a shared machine:
   slice, as many run at once as before.
 - A check of `swe-logic-gate run` that is ended because the memory of all jobs was full, or that fails while another job is ended for it,
   runs once more, alone, so the whole check need not. When it happens again, it is "not proved", as before.
+- A planted fault costs `swe-logic-gate run --full` one small test run, once it was noticed on that computer: only the suites that hold the
+  test, first the test that noticed the fault the last time, only the files that hold it, and for `pytest` a stop at the first failure and one
+  process when the test has few cases. The report is the same.
 - A `swe-logic-gate run` that is stopped starts no other check any more. Those that waited for a turn or for memory began then.
 
 Services, data and frontends:
