@@ -1,4 +1,4 @@
-"""What `logic_gate.py save` wrote: the answers of the proved model, and the
+"""What `@PLUGIN@-logic-gate save` wrote: the answers of the proved model, and the
 runs that the TLA+ model accepted. The tests compare the real code with them,
 without Lean or Java."""
 
@@ -11,7 +11,7 @@ from pathlib import Path
 FOLDER = Path(__file__).parent / "saved"
 ADVICE = (
     "A bug: fix the code. Changed on purpose: change the rule and the model,"
-    " then run `logic_gate.py save`."
+    " then run `@PLUGIN@-logic-gate save`."
 )
 
 

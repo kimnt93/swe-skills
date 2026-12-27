@@ -1,7 +1,7 @@
 ---
 name: logic-proof
 description: "Prove risky logic, or write and review it: amounts, limits, rounding, state changes, retries, duplicates, permissions. Property tests, Lean, TLA+, formal verification, a logic.json; a PR report that blocks no merge."
-compatibility: "Python 3.11+ on Linux or macOS runs the gate. `logic_gate.py setup` puts Lean 4.37.1 and two TLA+ checkers (everystate 0.4.13 for every run, TLC 1.8.0 for the last word in `run --full`), about 3.4 GB, into one per-user cache. Only TLC, so only `run --full` with a TLA+ model, needs Java 11 or newer. Property tests and saved answers need none of them. The assets use uv, Go 1.23+, Rust 1.85+ and Node 24+."
+compatibility: "Python 3.11+ on Linux or macOS runs the gate. `@PLUGIN@-logic-gate setup` puts Lean 4.37.1 and two TLA+ checkers (everystate 0.4.13 for every run, TLC 1.8.0 for the last word in `run --full`), about 3.4 GB, into one per-user cache. Only TLC, so only `run --full` with a TLA+ model, needs Java 11 or newer. Property tests and saved answers need none of them. The assets use uv, Go 1.23+, Rust 1.85+ and Node 24+."
 metadata:
   group: process
   summary: "State the rules of risky logic, prove them on the real code, report in one section"
@@ -13,8 +13,9 @@ metadata:
 The goal: whoever reads the pull request sees which promises the code makes, which of them are shown to hold, and which are
 not. A test you thought of checks one case. These checks look for the case you did not think of.
 
-In commands, `<this skill>` is the folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder
-`github` beside it, or `<prefix>-github` in an install whose folders carry a prefix.
+`@PLUGIN@-logic-gate` not found? Run `python3 <this skill>/scripts/logic_gate.py` with the same words. `<this skill>` is the
+folder of this `SKILL.md`, and `<github skill>` (any `<name skill>`) is the folder `github` beside it, or `<prefix>-github` in an
+install whose folders carry a prefix.
 
 ## Is it risky logic?
 
@@ -58,17 +59,16 @@ Read only the pages for your own kind of logic: a pure calculation needs no TLA+
 3. **Build the checks** from `assets/` and list them in the project's `logic.json`
    ([manifest](references/manifest.md): every field, and how to start in your project). For Kafka, PostgreSQL, Redis, HTTP
    and scheduled jobs start at [stack](references/stack.md).
-4. **Run the gate** in the folder of `logic.json`, with this skill's own script:
+4. **Run the gate** in the folder of `logic.json`:
 
    ```bash
-   G=<this skill>/scripts/logic_gate.py
-   python3 $G setup            # once per machine, only for Lean and TLA+; `setup --check` says what is missing or old
-   python3 $G check            # the manifest only
-   python3 $G save             # writes what the model answers into the project, for its own tests; again after a change on purpose
-   python3 $G run              # the quick set: a few minutes
-   python3 $G run --full --there   # also the large model, TLC's word on every TLA+ result (needs Java), a second proof check, every
-                               # planted fault; on another computer of the team, else here
-   python3 $G changed          # does this diff touch a covered file? If not, no gate is needed
+   @PLUGIN@-logic-gate setup            # once per machine, only for Lean and TLA+; `setup --check` says what is missing or old
+   @PLUGIN@-logic-gate check            # the manifest only
+   @PLUGIN@-logic-gate save             # writes what the model answers into the project, for its own tests; again after a change on purpose
+   @PLUGIN@-logic-gate run              # the quick set: a few minutes
+   @PLUGIN@-logic-gate run --full --there   # also the large model, TLC's word on every TLA+ result (needs Java), a second proof check, every
+                                        # planted fault; on another computer of the team, else here
+   @PLUGIN@-logic-gate changed          # does this diff touch a covered file? If not, no gate is needed
    ```
 
    TLA+ has two checkers: everystate answers in every run, in about a second; TLC confirms what it passed in the full run, and is

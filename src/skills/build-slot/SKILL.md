@@ -54,7 +54,7 @@ tell the user `make install` puts the command in `~/.local/bin`.
    What is shorter, or needs the git history, a secret or a service of this computer, stays here: a compile with
    `@PLUGIN@-build-slot <command>`, heavy tests with `@PLUGIN@-build-slot --no-slot <command>`.
    A run that may take a lot of memory gets a limit of its own: `--memory 3G` before the command in any of these calls, no
-   `systemd-run`. If the project has a `logic.json`: `logic_gate.py run --full --there` takes the full logic check there by
+   `systemd-run`. If the project has a `logic.json`: `@PLUGIN@-logic-gate run --full --there` takes the full logic check there by
    itself, and needs no git history there.
    ```
 
@@ -103,8 +103,8 @@ number counts. With `--on <name>` the command goes there all the same.
   `.venv`, and never copy them there: the other system is not the same.
 - **Cancel** it like any other command: it ends there too, also when the connection is closed, or silent for three minutes.
 - **`69`:** the computer was lost while the command ran. Run it once more; the second time, report it.
-- **The whole logic check** goes there with an option of its own, `logic_gate.py run --full --there`. Put no
-  `@PLUGIN@-build-slot` in front of `logic_gate.py`: it takes a slot for each of its builds by itself. In front of it this command
+- **The whole logic check** goes there with an option of its own, `@PLUGIN@-logic-gate run --full --there`. Put no
+  `@PLUGIN@-build-slot` in front of `@PLUGIN@-logic-gate`: it takes a slot for each of its builds by itself. In front of it this command
   holds no slot, and with `--there` it refuses (`64`) and shows the right call.
 - **A make target that calls `@PLUGIN@-build-slot`** needs the command there too. In a job that was sent it takes no second
   place and sends nothing on.

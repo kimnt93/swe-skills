@@ -11,12 +11,12 @@ import (
 
 // Advice ends every failure of a test that compares the code with what is saved.
 const Advice = "A bug: fix the code. Changed on purpose: change the rule and the model, " +
-	"then run `logic_gate.py save`."
+	"then run `@PLUGIN@-logic-gate save`."
 
 // Answer is one saved case and the answer of the proved model to it.
 type Answer [2]json.RawMessage
 
-// Answers reads the file that `logic_gate.py save` wrote: many cases on each line.
+// Answers reads the file that `@PLUGIN@-logic-gate save` wrote: many cases on each line.
 func Answers(t *testing.T, file string) []Answer {
 	t.Helper()
 

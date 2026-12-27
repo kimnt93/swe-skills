@@ -27,9 +27,9 @@ leases, duplicates, permissions). With the [logic-proof](../logic-proof/SKILL.md
 
 - Write the rules and their property tests before the code. Take them word for word from the accepted plan or the issue,
   and never change one to get a pass. Add a missing one in `logic.json`, and say in the PR that nobody has accepted it yet.
-- Run `logic_gate.py run --full --there` on the committed head, also when `logic_gate.py changed` names a file you touched, and
-  paste its `## Logic proof` section into the PR text unchanged. "Not proved" is an honest result; no rules at all is not; a
-  broken rule is a bug to fix now.
+- Run `@PLUGIN@-logic-gate run --full --there` on the committed head, also when `@PLUGIN@-logic-gate changed` names a file you
+  touched, and paste its `## Logic proof` section into the PR text unchanged. Older issues call it `logic_gate.py`. "Not
+  proved" is an honest result; no rules at all is not; a broken rule is a bug to fix now.
 - `logic.json`, `logic/`, the property test library (for tests only, with its dependency and lock file) and its
   `.gitignore` lines belong to the issue even when it does not list them: `--allow` them, and name them under `## Scope`.
   Over the size limit: `size:large`, and the count per part
@@ -55,8 +55,8 @@ app** is seen running on a virtual device of your own (`mobile-build`), a user-v
 `<github skill>` (any `<name skill>`) is the folder `github` beside this one, or `<prefix>-github` in an install whose
 folders carry a prefix. `@PLUGIN@-work` not found? Run `python3 <github skill>/scripts/work.py` with the same words.
 Your brief names several skills: read `<name skill>/SKILL.md` of each. Look for any other file in your worktree
-(`git ls-files`) or in one folder that you can name, never below `/` or the home folder: that reads millions of files for up to
-half an hour, from the disk that every build needs.
+(`git ls-files`) or in one folder that you can name, never below `/` or the home folder: that reads up to
+half an hour from the disk every build needs.
 
 ```bash
 # 1. before any change: checks that the issue may be worked on, makes the branch from the newest main, and prints the

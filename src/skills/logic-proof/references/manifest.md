@@ -45,7 +45,7 @@ python3 <github skill>/scripts/pr_lint.py local --body pr.md --allow '<files of 
 - the tests as `uv run --frozen --with pytest-xdist==3.9.0 python -m pytest ...`, with the options of the example;
 - the adapter as `uv run --frozen python -m logic.<name>_adapter`.
 
-Do not copy `logic_gate.py` into the project: run the one of the installed skill, so that a pull request cannot change its judge.
+Do not copy the gate into the project: run the installed `@PLUGIN@-logic-gate`, so that a pull request cannot change its judge.
 
 ## Fields
 
@@ -93,7 +93,7 @@ on several lines, still one JSON array.
 - Every `run` checks that the saved answers are still those of the model, and the saved runs still what the code does. They are not, or
   nothing was saved: a failed safeguard that says `run save`. `run --full` damages one of each, and the test must fail.
 - The test's message: `<case>, expected <answer of the proved model>, got <answer>. A bug: fix the code. Changed on purpose: change the
-  rule and the model, then run logic_gate.py save.`
+  rule and the model, then run @PLUGIN@-logic-gate save.`
 
 ## Runs
 
@@ -155,7 +155,7 @@ These labels, once each, in this order; `package_lint.py` refuses another shape 
 - **Assumed:** the gateway delivers a key once (guard: `test_contract_gateway_delivers_a_key_once`)
 - **Planted faults:** 9 of 9 noticed
 - **Rules changed:** `PAY-R2` wording: compare with the accepted plan or the issue
-- **Run:** `logic_gate.py run --full` at <40-character sha>: exit 1, 2 min 41 s; Lean 4.37.1, TLC 1.8.0, everystate 0.4.13; seed 7
+- **Run:** `@PLUGIN@-logic-gate run --full` at <40-character sha>: exit 1, 2 min 41 s; Lean 4.37.1, TLC 1.8.0, everystate 0.4.13; seed 7
 ```
 
 `Run` ends with the tools that really ran: a TLA+ rule without `TLC` there has not had its final check.

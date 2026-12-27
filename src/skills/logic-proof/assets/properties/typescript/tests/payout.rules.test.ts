@@ -100,9 +100,9 @@ type Saved = [Record<keyof Request, number>, { outcome: string; amount: number }
 
 const ADVICE =
   "A bug: fix the code. Changed on purpose: change the rule and the model, " +
-  "then run `logic_gate.py save`.";
+  "then run `@PLUGIN@-logic-gate save`.";
 
-// `logic_gate.py save` wrote the file: many cases on each line, each with the proved model's answer
+// `@PLUGIN@-logic-gate save` wrote the file: many cases on each line, each with the proved model's answer
 test("saved payout answers", () => {
   const lines = readFileSync("saved/payout.jsonl", "utf8").trim().split("\n");
   for (const [saved, expected] of lines.flatMap((line) => JSON.parse(line) as Saved[])) {

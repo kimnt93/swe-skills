@@ -14,7 +14,7 @@ them. `make publish` refuses a version without an entry.
 - The plugin is always called `swe`: `PLUGIN_NAME` is no setting any more. Installed under another name, run
   `python3 dist/<old name>/scripts/install.py uninstall --detected` in the source folder, then `make install` and `make cli`,
   delete `~/.local/bin/<old name>-cli`, and rename `~/.config/<old name>` to `~/.config/swe`.
-- `formal-verify` is replaced by `logic-proof`. Run its `logic_gate.py setup` once more: it takes the file that TLC 1.8.0 has now.
+- `formal-verify` is replaced by `logic-proof`. Run `swe-logic-gate setup` once more: it takes the file that TLC 1.8.0 has now.
 - **57 skills instead of 68.** Eleven are part of a neighbour now. Where your own instructions name one, name the other:
 
   | Gone | Its job is in |
@@ -46,7 +46,7 @@ them. `make publish` refuses a version without an entry.
 - **`security-review`:** a check of every reviewed pull request for risks and for data that leaves, with a scanner that
   lists what to look at first.
 - **`logic-proof`:** the rules of risky logic in plain words, checked on the real code. It reports and blocks no merge.
-  `logic_gate.py run --full --there` makes the same report on another computer.
+  `swe-logic-gate run --full --there` makes the same report on another computer.
 - **Testing as a user:** `web-testing`, `api-cli-testing` and `mobile-testing` give pass or fail per function with
   screenshots, videos and bugs ready to file, all in one report.
 - **Mobile apps:** `mobile-code` with a tested Expo template, and `mobile-build` for an Android emulator here and an iOS
@@ -123,7 +123,7 @@ Builds on a shared machine:
   An older brief without that line stays valid. It also sends the full logic check there and names `--memory`.
 - `swe-build-slot --there` takes along the checkouts beside a worktree that its manifests name by path (`Cargo.toml`,
   `pyproject.toml`, `package.json`, `go.mod`, `go.work`), and those that they name. `--with` is only for what no manifest names.
-- `logic_gate.py` does the same, here and with `--there`: a project that needs `../library` is checked where it is, without a
+- `swe-logic-gate` does the same, here and with `--there`: a project that needs `../library` is checked where it is, without a
   copy made by hand. The report names each such repository with its commit, and says when it has uncommitted changes.
 - `swe-build-slot` runs up to two more builds while this computer has room: when both slots are busy, the first in the queue starts after
   ten seconds, and at least 30 seconds after the last such start. `--status` says whether there is room, and why not. Linux only,
@@ -135,7 +135,7 @@ Builds on a shared machine:
 - `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
   free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.
   What the builds there waited counts, not the other work of that computer, unless that goes before them. `--there --status` shows both.
-- `swe-build-slot` in front of `logic_gate.py` holds no slot for the whole check any more, since the gate takes one for each of its
+- `swe-build-slot` in front of `swe-logic-gate` holds no slot for the whole check any more, since the gate takes one for each of its
   builds. `swe-build-slot --there` in front of its `run` is refused, with the right call.
 - A call of `swe-build-slot` that has waited for ten seconds says once when another computer of the list has a free place.
 - `swe-build-slot --memory 3G` gives one run a limit of its own inside the one that all jobs share, also with `--no-slot` and
@@ -165,12 +165,14 @@ Builds on a shared machine:
   than the pinned one reads in `setup --check` and in `run --full` what to do.
 - When a program outside `jobs.slice` fills the computer, the kernel ends that program first, and no longer every job before it. A job
   still goes before the small programs of a session. Without a slice a job goes first, as before.
-- `logic_gate.py run` looks at the memory that all jobs share before it starts one more check: it fills no `jobs.slice` any more in which
+- The gate of `logic-proof` is a command, **`swe-logic-gate`** (Linux and macOS), so no agent has to search for `logic_gate.py`. Issues
+  and pull requests that name that file stay valid.
+- `swe-logic-gate run` looks at the memory that all jobs share before it starts one more check: it fills no `jobs.slice` any more in which
   others build. One check always runs, a wait does not count for its time limit, and a long one is said. With room, or without a
   slice, as many run at once as before.
-- A check of `logic_gate.py run` that is ended because the memory of all jobs was full, or that fails while another job is ended for it,
+- A check of `swe-logic-gate run` that is ended because the memory of all jobs was full, or that fails while another job is ended for it,
   runs once more, alone, so the whole check need not. When it happens again, it is "not proved", as before.
-- A `logic_gate.py run` that is stopped starts no other check any more. Those that waited for a turn or for memory began then.
+- A `swe-logic-gate run` that is stopped starts no other check any more. Those that waited for a turn or for memory began then.
 
 Services, data and frontends:
 

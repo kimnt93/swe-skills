@@ -27,7 +27,7 @@ section you have nothing for.
   ([what a developer delivers](../../developer/SKILL.md#what-you-deliver)).
 - **Risky logic names its rules:** a package that builds amounts, limits, state changes, retries or permissions has them in
   `Notes`, from the plan or, without one, written by you, and its `Done when` names the rule IDs and the gate command
-  (`logic_gate.py run --full`, the [logic-proof](../../logic-proof/SKILL.md) skill). The property tests must pass like every test; the
+  (`@PLUGIN@-logic-gate run --full`, the [logic-proof](../../logic-proof/SKILL.md) skill). The property tests must pass like every test; the
   gate command is done when it ran and its section is in the PR body: its exit code is a report, not a condition.
   `Owned files` lists `logic.json`, `logic/`, the dependency and lock file (the property test library, for tests only) and `.gitignore`.
 - **Right size:** a package is one PR of a few hundred changed lines.
