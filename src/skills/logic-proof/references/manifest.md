@@ -113,9 +113,9 @@ planted faults leave no trace. The first line on stderr names the folder with th
 waits for a slot of the `build-slot` skill, when that is installed, only if it builds: it calls `cargo`, `cmake`, `go`, `make` or `maturin`, or an
 input of `prepare` names `maturin`, `setuptools-rust`, `scikit-build` or `meson-python`. A longer wait is said on stderr. Where the user's
 systemd has a memory limit for all jobs (that skill's page), each check runs under it by itself, beside its own limit: do not wrap the gate.
-While the jobs leave little room there, fewer checks run at once. While work on the computer waits for a processor (Linux), a suite, build or
-planted fault starts beside another only by the rule that `build-slot` has for one more build; the short runs of the TLA+ checkers go on. One
-always runs, the wait does not count for a `timeout`, and a long one is said on stderr.
+While the jobs leave little room there, fewer checks run at once. While work on the computer waits for a processor (Linux), a suite or build
+starts beside another only by the rule that `build-slot` has for one more build; the short runs of the TLA+ checkers and the tests of a
+planted fault do not wait for that. One always runs, the wait does not count for a `timeout`, and a long one is said on stderr.
 A check that is ended because the memory of all jobs was full, or that fails while another job is ended for it, runs once more, alone, and
 that answer counts. When it happens again, the check is "not proved", and the others go on.
 Only one TLC runs at a time, with a small heap. It starts for a model only when no rule of it is broken, but for those marked
@@ -126,6 +126,10 @@ the rules with a model, exit 2. In CI run it nightly, or by hand; it is not a re
 computer, which test noticed a fault the last time: that one runs first, the others of the rule only when it misses the fault now. With
 `only` a run of one test is small: files that the command names and that do not hold the test are left out, and `pytest` stops at the first
 failure and takes one process for up to 50 cases, also with `-n 4`. When such a run gives no answer, the command runs as you wrote it.
+The tests of a fault run side by side, and once each rule that has to notice it has a failed test, the others end where they are, with all
+that they started. So a test must not trip over what an earlier run of it left in the project: let it write to a temporary folder.
+A container that a test starts is no process of its own and goes on when the test is ended: start it in a way that it ends with the test, as
+testcontainers does and `docker run` on the command line does not.
 So give a suite with many files one command that names them, and name in `files` each file that holds a test.
 
 **Neighbours.** What `Cargo.toml`, `pyproject.toml`, `package.json`, `go.mod` or `go.work` names by path in another repository
