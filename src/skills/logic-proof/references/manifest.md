@@ -102,6 +102,7 @@ on several lines, still one JSON array.
 | `run` | property tests at 100,000 cases, Lean build and audit, 200,000 fresh shared cases, the small model with each protection off, the recorded runs and their damaged copies. TLA+ is checked by everystate; no Java starts |
 | `run --full` | the same, and the large model; TLC on what everystate passed (the small and the large world, each recorded run; not the damaged copies, the switched-off protections or the planted faults); every planted fault, one damaged saved answer and run, a second check of the proofs by `leanchecker` |
 | `run --full --there` | the same on another computer of the team's list, else here: [below](#on-another-computer) |
+| `run --full --again` | runs it, although it has passed. Without `--again` a `run --full` that a repetition cannot make better (exit 0, or 2 only for assumptions without a guard) counts for 24 hours on the computer where you called it: with the same files, neighbours, `--rule`, `--kind`, `--seed`, gate and tools the section comes at once, in every worktree and at every commit, and `Run` says when it ran |
 | `save` | writes the saved answers and runs into the project; the only command that writes there. The seed is fixed: saving twice changes nothing |
 | `run --rule PAY-R1 --kind property` | one part while you work; both may be repeated. Kinds: `property`, `lean`, `cases`, `tla`, `runs`, `faults` |
 | `run --seed 7` | the shared cases of an earlier report again |
