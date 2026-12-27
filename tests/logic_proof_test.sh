@@ -305,6 +305,62 @@ grep -q '^5 passed, 1 skipped' "$tmp/known.txt" || { cat "$tmp/known.txt"; fail 
 pass "real Lean: a known bug in code and model is refuted, saved and shown as known; the ordinary tests pass"
 rm -rf "$tmp/bad"
 
+# a planted fault that is noticed ends the build of its other test, before, after and while the compiler works; the next ones build
+# all again. The fourth is noticed only by the test whose builds were ended, the fifth by nobody.
+ended_builds() {
+  local project="$tmp/ended-builds" log
+  mkdir -p "$project/src" "$project/tests" "$project/tools"
+  python3 - "$project" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+(root / "Cargo.toml").write_text('[package]\nname = "ended"\nversion = "0.1.0"\nedition = "2024"\n')
+(root / "src/lib.rs").write_text("pub const LIMIT: u32 = 1;\n")
+(root / "tests/fast.rs").write_text("""use std::{fs, path::Path, thread, time::Duration};
+#[test]
+fn fast() {
+    fs::write("fast-runs", "").unwrap();
+    if (2..=4).contains(&ended::LIMIT) {
+        for _ in 0..1200 {
+            if Path::new("slow-builds").exists() { panic!("noticed") }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+""")
+(root / "tests/slow.rs").write_text("#[test]\nfn slow() { assert_ne!(ended::LIMIT, 5) }\n" + "".join(
+    f"#[test]\nfn more_{n}() {{ assert_eq!(format!(\"{{:?}}\", vec![{n}, 1]).len() > 3, true) }}\n" for n in range(1500)))
+(root / "slow.sh").write_text("until [ -e fast-runs ]; do sleep 0.05; done\nexec cargo test --offline --test slow\n")
+wrap = root / "wrap.sh"
+wrap.write_text("""#!/bin/sh
+case " $* " in
+*" --crate-name slow "*)
+  touch slow-builds
+  case "$(cat src/lib.rs)" in
+  *"= 2;") sleep 60 ;;
+  *"= 3;") "$@" && sleep 60 ;;
+  esac ;;
+esac
+exec "$@"
+""")
+wrap.chmod(0o755)
+(root / "logic.json").write_text(json.dumps({
+    "covered": ["src/lib.rs"], "compile": [["rm", "-f", "fast-runs", "slow-builds"]],
+    "tests": [{"command": ["env", "RUSTC_WRAPPER=./wrap.sh", "cargo", "test", "--offline", "--test", "fast"], "results": "cargo", "files": ["tests/fast.rs"]},
+              {"command": ["env", "RUSTC_WRAPPER=./wrap.sh", "sh", "slow.sh"], "results": "cargo", "files": ["tests/slow.rs"]}],
+    "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["slow", "fast"]}],
+    "faults": [{"id": f"A-F{n}", "file": "src/lib.rs", "find": "= 1", "replace": f"= {n + 1}", "noticed_by": ["A-R1"]} for n in range(1, 6)]}))
+PY
+  LOGIC_TOOLS="$project/tools" run "$project" 1 ended --full --base HEAD
+  says ended '^- \*\*Planted faults:\*\* 4 of 5 noticed; `A-F5` was not noticed by A-R1$'
+  for log in 1 2 3; do
+    log="$(ls "$project"/tools/work/*/logs/*fault-A-F$log-tests-2.log)"
+    [ "$(tail -1 "$log" | cut -c1-23)" = "logic_gate: ended here:" ] || { cat "$log"; fail "the build of the other test was not ended"; }
+  done
+  pass "rust: three builds ended because the fault was noticed, and the next two faults get the right answer"
+}
+if command -v cargo >/dev/null; then ended_builds; else echo "SKIP builds that are ended: no cargo"; fi
+
 # the other languages, two at a time: each needs its own tool chain
 example() { # <language> <the command it needs>
   command -v "$2" >/dev/null || { echo "SKIP the $1 example: no $2"; return 0; }
