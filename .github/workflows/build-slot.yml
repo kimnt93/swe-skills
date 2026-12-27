@@ -52,6 +52,7 @@ jobs:
           sudo loginctl enable-linger "$USER"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >>"$GITHUB_ENV"
           echo "SLICE_REQUIRED=1" >>"$GITHUB_ENV"
+          python -m pip install --quiet pytest==9.1.1  # one of them runs it
       - run: python tests/build_slot_test.py -v
 
   there:
