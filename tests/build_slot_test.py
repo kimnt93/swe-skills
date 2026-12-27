@@ -62,17 +62,25 @@ import importlib.util, json, pathlib, sys
 spec = importlib.util.spec_from_file_location("tool", sys.argv[1])
 tool = sys.modules["tool"] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
-read = pathlib.Path.read_text
+read, look, seen = pathlib.Path.read_text, tool.no_room, None
+def at_once(more):  # one look sees the facts of one moment, though a test replaces them meanwhile
+    global seen
+    seen = json.loads(read(pathlib.Path(sys.argv[2])))
+    try:
+        return look(more)
+    finally:
+        seen = None
+tool.no_room = at_once
 def said(path, *how, **more):
     if path.parent.name == "pressure" or path.name == "meminfo":
-        facts = json.loads(read(pathlib.Path(sys.argv[2])))
+        facts = seen or json.loads(read(pathlib.Path(sys.argv[2])))
         if path.name == "meminfo":
             return f"MemAvailable: {int(facts['gb'] * 2**20)} kB"
         if facts[path.name] is None:
             raise FileNotFoundError(path)
         return line(facts[path.name])
     if path.name == "io.pressure" and path.parent.exists():
-        facts = json.loads(read(pathlib.Path(sys.argv[2])))
+        facts = seen or json.loads(read(pathlib.Path(sys.argv[2])))
         if (jobs := facts.get("jobs", facts["io"])) is None:
             raise FileNotFoundError(path)
         return line(jobs)
