@@ -158,6 +158,8 @@ Builds on a shared machine:
   built there counts against the limit of all builds until somebody deletes it. It only says so.
 - Test runs that were ended no longer fill a `/tmp` in memory for three days: before a job starts in the slice, `swe-build-slot` removes
   the `.lock` that such a run of `pytest` left, an hour after its last change, and the next runs of `pytest` delete the folder.
+- A test that passed leaves no files in a `/tmp` in memory: `swe-build-slot` tells `pytest` (7.3 and later) to delete its `tmp_path`, in a
+  job under the shared memory limit, here and with `--there`. `PYTEST_ADDOPTS='-o tmp_path_retention_policy=all'` keeps all files.
 - `swe-build-slot --status` says how much of the memory in use is files, such as those in a `/tmp` that lies in memory.
 - When a program outside `jobs.slice` fills the computer, the kernel ends that program first, and no longer every job before it. A job
   still goes before the small programs of a session. Without a slice a job goes first, as before.

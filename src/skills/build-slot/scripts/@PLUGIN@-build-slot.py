@@ -47,9 +47,14 @@ Where nothing can limit it, one line says so and the command runs. With --there 
 and one whose memory_gb is less than <size> does not get it. Use no systemd-run instead: it takes the command out of the
 slice. In front of the command, as `systemd-run --user --scope` without a slice, it is given this one; --there refuses it.
 Files in memory count, too, and stay when their job has ended (--status says how much they are). Those of pytest go by
-themselves: it deletes the folder of every run but the last three, only not one that still has its .lock, as a run that
-was ended leaves it. So before a command starts in the slice this removes the .lock of such a run, when the temporary
-folder ($TMPDIR, else /tmp) lies in memory, the process of the run is gone, and nothing changed in its folder for an hour.
+themselves. When the temporary folder ($TMPDIR, else /tmp) lies in memory, a command in the slice has
+`-o tmp_path_retention_policy=failed` in front of what is in PYTEST_ADDOPTS: pytest 7.3 and later then deletes the folder of
+each test that passed, also in a --basetemp. So it does over there (--there), where the computer has a limit for a job. Your own
+option wins, a setting in a file of the project does not: PYTEST_ADDOPTS='-o tmp_path_retention_policy=all' keeps all files
+(with --there also -e PYTEST_ADDOPTS).
+What tests that failed or were ended leave stays until three later runs have left something, too. Before that pytest wants the
+.lock gone that an ended run leaves. So before a command starts in the slice this removes it, when the temporary folder lies in
+memory, the process of the run is gone, and nothing changed in its folder for an hour.
 A daemon that the command leaves behind stays in that scope: it is not ended with the command, and its memory counts
 until it exits (--status names it). The server of sccache, when Cargo is set to use it, gets a scope of its own before
 the command starts, so it holds no slot and does not end with a job. All builds share the one on sccache's own port, so it
@@ -971,11 +976,23 @@ def left_behind(run: int) -> bool:
         return os.fstat(run).st_mtime <= old and all(x.stat(follow_symlinks=False).st_mtime <= old for x in entries)
 
 
+def temporary_folder(env: dict[str, str]) -> str:
+    """Where the tests of a job write. Not from tempfile: it tries to write there, and takes the next folder when this one is full."""
+    return next((x for x in map(env.get, ("TMPDIR", "TEMP", "TMP")) if x and os.path.isdir(x)), "/tmp")
+
+
+def tests_env(env: dict[str, str]) -> dict[str, str]:
+    """The environment of a job whose memory has a limit. Where its temporary folder lies in memory, pytest then deletes the
+    folder of each test that passed, and not only those of the fourth last run. It stands first, so an option of the caller wins."""
+    if not in_memory(temporary_folder(env)):
+        return env
+    return {**env, "PYTEST_ADDOPTS": f"-o tmp_path_retention_policy=failed {env.get('PYTEST_ADDOPTS', '')}".strip()}
+
+
 def unlock_ended_tests(env: dict[str, str]) -> None:
     """pytest deletes the folder of every run but the last three, only not one with a .lock, for three days. A run that was ended
     leaves its .lock, so where these folders lie in memory they take room from all jobs. Without it the next runs delete them."""
-    # Not from tempfile: it tries to write there, and takes the next folder when this one is full.
-    folder = next((x for x in map(env.get, ("TMPDIR", "TEMP", "TMP")) if x and os.path.isdir(x)), "/tmp")
+    folder = temporary_folder(env)
     if not in_memory(folder):
         return
     real = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -1110,10 +1127,11 @@ class Build:
 
 
 def run(argv: list[str], env: dict[str, str], slot_fd: int | None, started=None, memory: int | None = None) -> int:
-    jobs, sent = slice_to_join(), SENT_ENV in os.environ
+    jobs, sent, in_slice = slice_to_join(), SENT_ENV in os.environ, env
     if jobs:
         start_sccache(jobs, env)
         unlock_ended_tests(env)
+        in_slice = tests_env(env)
     if memory or leaves_slice(argv):  # also inside a job, which else stays in the scope that it has
         limited = jobs or (None if sent else find_slice())
         if memory and limited:
@@ -1124,7 +1142,7 @@ def run(argv: list[str], env: dict[str, str], slot_fd: int | None, started=None,
             say(f"nothing limits this run to {size(memory)}: "
                 + ("the job was sent here, and the limit for a whole job counts" if sent else no_slice()))
     if jobs:
-        code = run_in(jobs, argv, env, slot_fd, started, memory)
+        code = run_in(jobs, argv, in_slice, slot_fd, started, memory)
         if code is not None:
             return code
         say(f"cannot start the command in {jobs.name}: it runs without a memory limit")
@@ -1884,9 +1902,10 @@ with open({str(started)!a}, "a") as note:
 sys.exit(128 - code if code < 0 else code)
 """)
     command = [*map(os.path.expanduser, computer.get("limit", [])), sys.executable, "-I", "-S", str(start)]
+    env = there_env(computer, job["env"])
     begun = time.monotonic()
     try:
-        child = subprocess.Popen(command, cwd=folder, env=there_env(computer, job["env"]), stdin=subprocess.DEVNULL,
+        child = subprocess.Popen(command, cwd=folder, env=tests_env(env) if "limit" in computer else env, stdin=subprocess.DEVNULL,
                                  start_new_session=True, preexec_fn=lambda: first_to_go("limit" in computer),
                                  pass_fds=[lock])  # if this is killed, nobody else gets the copy while the command still runs
     except OSError as error:
@@ -2023,8 +2042,8 @@ def over_there() -> int:
     return 0
 
 
-OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, descendants, go_env_file, go_flags, command_env,
-              place_files, pressure, work_folder, places_there, lock_file, there_env, jobs_waited, look, put_away, made,
+OVER_THERE = (say, number, in_use, size, cgroup, bus_env, first_to_go, in_memory, temporary_folder, tests_env, descendants,
+              go_env_file, go_flags, command_env, place_files, pressure, work_folder, places_there, lock_file, there_env, jobs_waited, look, put_away, made,
               used, give_up, delete, make_room, clean, Caller, note_of, is_own, copies, loaded, clear, make_ready,
               cargo_home, cached, has_revision, lacking, bring_in, job_processes, run_there, over_there)
 
