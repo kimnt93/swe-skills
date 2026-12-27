@@ -50,6 +50,7 @@ COMMAND = f"{NAME}-build-slot"
 SCRIPT = DIST / "skills" / "build-slot" / "scripts" / f"{COMMAND}.py"
 INSTALLER = DIST / "scripts" / "install.py"
 WAIT = 30.0
+GATE_WAIT = 240.0  # a run of the whole logic gate: two seconds alone, but it was seen to wait half a minute for a busy disk
 
 
 # The command on a computer whose kernel says what a file says: the shares of the last minute (`jobs`: that of the slice for the
@@ -1553,14 +1554,14 @@ class SliceTest(BuildSlotTest):
         gate = DIST / "skills" / "logic-proof" / "scripts" / "logic_gate.py"
         check = [sys.executable, str(gate), "run", "--root", str(home)]
         env, ended = {**self.env, "LOGIC_TOOLS": str(self.tmp / "tools")}, "was ended for memory (exit code 137): the jobs in"
-        run = subprocess.run(check, cwd=home, capture_output=True, text=True, env=env, timeout=WAIT)
+        run = subprocess.run(check, cwd=home, capture_output=True, text=True, env=env, timeout=GATE_WAIT)
         self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
         self.assertIn(f"{ended} {self.slice} share 300 MB", run.stdout)
         logs = [log.read_text() for log in (self.tmp / "tools").rglob("*tests-1.log")]
         self.assertEqual([(f"own limit {900000 * 1024}\n" in log, ended in log) for log in logs], [(True, True)] * 2, logs)
         once = f"try: open({str(self.tmp / 'once')!r}, 'x')\nexcept FileExistsError: pass\nelse: x = {large}"  # too much only the first time
         (home / "hog.py").write_text((home / "hog.py").read_text().replace(f"x = {large}", once))
-        run = subprocess.run(check, cwd=home, capture_output=True, text=True, env=env, timeout=WAIT)
+        run = subprocess.run(check, cwd=home, capture_output=True, text=True, env=env, timeout=GATE_WAIT)
         self.assertIn("**Holds:** `A-R1`", run.stdout, run.stderr)
         self.assertIn("tests-1 was ended for memory: it runs once more, alone\n", run.stderr)
 
@@ -1585,7 +1586,7 @@ class SliceTest(BuildSlotTest):
                 "rules": [{"id": "A-R1", "rule": "x", "source": "x", "allowed": "x", "refused": "x", "tests": ["test_a"]}],
                 "faults": [{"id": "A-F1", "file": "pay.py", "find": "1", "replace": "2", "noticed_by": ["A-R1"]}]}))
             run = subprocess.run([sys.executable, str(gate), "run", "--full", "--root", str(home)], cwd=home, capture_output=True, text=True,
-                                 env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools")}, timeout=WAIT)
+                                 env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools")}, timeout=GATE_WAIT)
             self.assertIn(says, run.stdout, run.stderr)
             self.assertIn("A-F1-tests-1 failed while another job was ended for memory: it runs once more, alone\n", run.stderr)
             self.assertEqual(runs.read_text().count("x"), 2, run.stdout)
@@ -1606,7 +1607,7 @@ class SliceTest(BuildSlotTest):
         for what, start, env, at_once in (("in 300 MB", [], {}, False),  # and also when the gate is one of the jobs
                                           ("inside a job", [sys.executable, str(SCRIPT), "--no-slot"], {}, False),
                                           ("without a slice", [], {"SWE_JOBS_SLICE": ""}, True)):
-            run = subprocess.run([*start, *gate], cwd=home, capture_output=True, text=True, timeout=WAIT,
+            run = subprocess.run([*start, *gate], cwd=home, capture_output=True, text=True, timeout=GATE_WAIT,
                                  env={**self.env, "LOGIC_TOOLS": str(self.tmp / "tools"), **env})
             self.assertIn("**Holds:** `A-R1`", run.stdout, run.stderr)
             (first, end), (second, _) = sorted([float(x) for x in (times / name).read_text().split()] for name in "ab")
@@ -1626,7 +1627,7 @@ class SliceTest(BuildSlotTest):
                 home.mkdir()
                 began.mkdir()
                 (home / "sleeps.py").write_text(f"import os, signal, sys, time\nopen(os.path.join({str(began)!r}, sys.argv[1]), 'w').write(str(os.getpid()))\n"
-                                                f"signal.signal(signal.SIGTERM, signal.{'SIG_IGN' if what == 'turn' else 'SIG_DFL'})\ntime.sleep(30)\n")
+                                                f"signal.signal(signal.SIGTERM, signal.{'SIG_IGN' if what == 'turn' else 'SIG_DFL'})\ntime.sleep({2 * GATE_WAIT})\n")
                 (home / "logic.json").write_text(json.dumps({
                     "covered": ["sleeps.py"], **more,
                     "tests": [{"command": [sys.executable, "sleeps.py", str(n)], "results": "pytest", "files": ["sleeps.py"]} for n in range(9)],
@@ -1636,7 +1637,7 @@ class SliceTest(BuildSlotTest):
                 self.procs.append(run)
                 if what != "start":
                     most = 1 if what == "memory" else max(2, min(6, (os.cpu_count() or 2) // 2))
-                    wait_until(lambda: len(list(began.iterdir())) >= most, what="the checks that may run")
+                    wait_until(lambda: len(list(began.iterdir())) >= most, GATE_WAIT, "the checks that may run")
                     time.sleep(0.5)
                     self.assertEqual(len(list(began.iterdir())), most)
                     run.send_signal(signal.SIGTERM)
@@ -1644,15 +1645,18 @@ class SliceTest(BuildSlotTest):
                         time.sleep(0.3)
                         run.send_signal(signal.SIGTERM)
                 try:
-                    out, said = run.communicate(timeout=15)
+                    out, said = run.communicate(timeout=GATE_WAIT)
                 except subprocess.TimeoutExpired:
                     run.kill()
+                    for pid in began.iterdir():
+                        if not self.gone(int(pid.read_text())):
+                            os.kill(int(pid.read_text()), signal.SIGKILL)
                     self.fail(f"it goes on, and {len(list(began.iterdir()))} checks began")
                 self.assertEqual((run.returncode, out), (143, ""), said)
                 self.assertNotIn("Traceback", said)
                 self.assertLessEqual(len(list(began.iterdir())), 1 if what == "start" else most, "one more started")
                 for pid in began.iterdir():
-                    wait_until(lambda pid=pid: not pid.read_text() or self.gone(int(pid.read_text())), 2, "the end of a check")
+                    wait_until(lambda pid=pid: not pid.read_text() or self.gone(int(pid.read_text())), what="the end of a check")
 
     SERVER = """
 import os, signal, socket

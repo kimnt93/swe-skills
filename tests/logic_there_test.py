@@ -25,6 +25,8 @@ from pathlib import Path
 
 import build_there_test as there
 
+GATE_WAIT = 240.0  # a run of the whole gate, also while the disk is busy; shorter than the sleeps that a run is ended in
+
 
 class LogicThereTest(there.ThereTest):
     gate: object  # the module
@@ -49,7 +51,7 @@ class LogicThereTest(there.ThereTest):
 
     def save(self) -> None:
         """Commits the project with its saved answers."""
-        done = subprocess.run([self.words[0], "save"], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=there.WAIT)
+        done = subprocess.run([self.words[0], "save"], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=GATE_WAIT)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.commit(self.root)
 
@@ -59,7 +61,7 @@ class LogicThereTest(there.ThereTest):
 
     def check(self, *words: str, root: Path | None = None, **env: str) -> subprocess.CompletedProcess:
         return subprocess.run([*self.words, *words], cwd=root or self.root, env={**self.env, **env}, capture_output=True, text=True,
-                              timeout=there.WAIT)
+                              timeout=GATE_WAIT)
 
     def work(self, number: int = 1) -> Path:
         """The folder over there with the gate's own copy."""
@@ -170,9 +172,9 @@ class LogicThereTest(there.ThereTest):
                 with open(self.tmp / "log", "w") as log:
                     proc = subprocess.Popen([*self.words, "--there"], cwd=self.root, env=self.env, stdout=log, stderr=log)
                 self.procs.append(proc)
-                there.wait_until(lambda: self.alive(nap) == 1, what="the check")
+                there.wait_until(lambda: self.alive(nap) == 1, GATE_WAIT, "the check")
                 proc.send_signal(signum)
-                self.assertEqual(proc.wait(there.WAIT), code, (self.tmp / "log").read_text())
+                self.assertEqual(proc.wait(GATE_WAIT), code, (self.tmp / "log").read_text())
                 self.assertEqual(self.alive(nap), 0)
 
     def rewrite(self, nap: str) -> None:

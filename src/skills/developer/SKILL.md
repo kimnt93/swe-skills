@@ -55,8 +55,8 @@ app** is seen running on a virtual device of your own (`mobile-build`), a user-v
 `<github skill>` (any `<name skill>`) is the folder `github` beside this one, or `<prefix>-github` in an install whose
 folders carry a prefix. `@PLUGIN@-work` not found? Run `python3 <github skill>/scripts/work.py` with the same words.
 Your brief names several skills: read `<name skill>/SKILL.md` of each. Look for any other file in your worktree
-(`git ls-files`) or in one folder that you can name, never below `/` or the home folder: that reads up to
-half an hour from the disk every build needs.
+(`git ls-files`) or in one folder that you can name, never below `/` or the home folder: that reads the
+disk every build needs for up to half an hour.
 
 ```bash
 # 1. before any change: checks that the issue may be worked on, makes the branch from the newest main, and prints the
