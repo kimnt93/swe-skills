@@ -36,6 +36,10 @@ Up to six checks run at once. Where all jobs of the user share a memory limit (t
 waits loses nothing of its time limit. One that is ended because that memory was full, or that fails while another job is ended
 for it, runs once more, alone.
 
+A planted fault costs few test runs: its tests run only in the suites that hold them, first the one that noticed this fault the last
+time (<cache>/noticed.json, for all worktrees), and the others only when that one misses it. A run of one test leaves out the files that do
+not hold it; pytest stops at the first failure, in one process when the test has few cases. Without an answer the command runs as it is.
+
 --there needs the build-slot skill, which knows the computers and sends the files. This program goes along, and so does what
 git says: the list of files, the head, what changed since the base. So nothing but the tools has to be there (`setup`, once,
 as the user of the builds). Its copy of the project lies in the copy that `@PLUGIN@-build-slot --there` clears when another
@@ -121,6 +125,9 @@ SAVED = 500  # cases in the file that a project's own tests read; the seed of `s
 SAVED_SEED = 1
 SAVED_WIDTH = 1_900  # characters in a line of a saved file: the security scan of a pull request reads no line over 2,000
 SETUP = "run `@PLUGIN@-logic-gate setup`"  # on another computer over_there() adds where
+KEPT = 5_000  # planted faults, each with the test that noticed it: about half a megabyte, more than all projects of one computer have
+FEW = 50  # cases of one pytest test up to which one process does. Measured with 40 ms each, in one process and in four: 30 cases 2.7 and
+# 3.6 s, 60 cases 3.7 and 3.5 s, 100 cases 5.9 and 4.1 s; four take 5 s more of processor time, since each loads the project
 LOG_END, LOG_WIDTH = 40, 400  # lines, and characters of each, that come back from another computer of a failed check
 ROOM = 2 * 2**30  # memory for one of the checks that run at once: a test suite with some workers, a Lean build, a model
 ROOM_CHECKER = 2**30  # and for one run of a TLA+ checker, which gets no more than MEMORY: a full check has hundreds of them
@@ -815,6 +822,52 @@ class Copy:
                 shutil.rmtree(folder, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- which test noticed a planted fault
+
+
+class Noticed:
+    """The test that noticed each planted fault the last time on this computer, for all worktrees: which test runs first, and
+    nothing else. So a file that is missing, broken or cannot be written changes no answer."""
+
+    def __init__(self) -> None:
+        self.path = cache() / "noticed.json"
+        self.known, self.used = self.read(), {}
+
+    def read(self) -> dict[str, str]:
+        try:
+            found = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in found.items() if isinstance(v, str)} if isinstance(found, dict) else {}
+
+    @staticmethod
+    def key(fault: dict, rule: str) -> str:
+        text = json.dumps([fault["file"], fault["find"], fault["replace"], rule])
+        return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:24]
+
+    def get(self, fault: dict, rule: dict) -> str | None:
+        test = self.known.get(self.key(fault, rule["id"]))
+        return test if test in rule["tests"] else None
+
+    def put(self, fault: dict, rule: str, test: str) -> None:
+        self.used[self.key(fault, rule)] = test
+
+    def save(self) -> None:
+        """Another gate may have saved meanwhile, so its faults stay. The ones that nobody used for the longest time go first."""
+        if not self.used:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path.with_suffix(".lock"), "w", encoding="utf-8") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                kept = {k: v for k, v in self.read().items() if k not in self.used} | self.used
+                part = self.path.with_suffix(".part")
+                part.write_text(json.dumps(dict(list(kept.items())[-KEPT:]), indent=0), encoding="utf-8")
+                part.replace(self.path)
+        except OSError:
+            pass
+
+
 # ---------------------------------------------------------------- running a command
 
 
@@ -824,6 +877,7 @@ class Done:
     out: str
     limit: int = 0
     log: Path | None = None
+    took: float = 0.0  # seconds, without the wait for its turn
 
     @property
     def late(self) -> bool:
@@ -1012,7 +1066,9 @@ class Runner:
                 err.write(f"{error}\n".encode())
                 self.failed[log] = 127
                 return Done(127, f"cannot run {parts[0]}: {error.strerror or error}", limit, log)
+            started = time.monotonic()
             code = self.wait(child, limit, began if heavy and self.slot else None, self.way)
+            took = time.monotonic() - started
             self.running.discard(child)
         text = log.read_text(encoding="utf-8", errors="replace").partition("\n")[2]
         ended, disturbed = code == 137 and ENDED in text[-1000:], code and DISTURBED in text[-1000:]
@@ -1023,7 +1079,7 @@ class Runner:
             code = None
         if code != 0:
             self.failed[log] = code
-        return Done(code, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text), limit, log)
+        return Done(code, re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text), limit, log, took)
 
     def meant(self, done: Done) -> None:
         """This one was damaged on purpose, so it had to fail."""
@@ -1087,12 +1143,41 @@ def out_of_time(done: Done) -> Result:
     return Result(UNFINISHED, done.tail() if NO_MEMORY in done.tail() else f"time limit after {done.limit} s")
 
 
+def lines_with(text: str, results, end: str, name: str) -> list:
+    """The lines in which the runner says that this test ended so: `pass` or `fail`."""
+    style = RESULTS[results] if isinstance(results, str) else results
+    return re.findall(style[end].replace("{test}", re.escape(name)), text, re.M)
+
+
 def test_state(text: str, results, name: str) -> str:
     """HOLDS, BROKEN, or UNFINISHED when the runner printed no result for this test."""
-    style = RESULTS[results] if isinstance(results, str) else results
-    if re.search(style["fail"].replace("{test}", re.escape(name)), text, re.M):
+    if lines_with(text, results, "fail", name):
         return BROKEN
-    return HOLDS if re.search(style["pass"].replace("{test}", re.escape(name)), text, re.M) else UNFINISHED
+    return HOLDS if lines_with(text, results, "pass", name) else UNFINISHED
+
+
+def small(command, holds: list[str], others: list[str], cases: int, spread: bool = False):
+    """The command of a suite with no more than a run of one test needs. `holds` are the test files that hold it, `others` those
+    that do not. `cases` is how many cases it has where pytest runs it, else 0; `spread`: pytest takes several processes by itself."""
+    words, folder = (command["run"], command["dir"]) if isinstance(command, dict) else (command, "")
+
+    def names(word: str, files: list[str]) -> bool:
+        return os.path.normpath(os.path.join(folder, word)) in map(os.path.normpath, files)
+    if any(names(word, holds) for word in words):  # else it would run something else without them
+        words = [word for before, word in zip(["", *words], words) if before.startswith("-") or not names(word, others)]
+    at = max((n for n, word in enumerate(words, 1) if Path(word).name in ("pytest", "py.test")), default=0)
+    if cases and at:
+        told = words[at:]
+        if cases <= FEW:
+            several = [n for n, word in enumerate(told) if re.fullmatch(r"-n.*|--numprocesses(=.*)?", word)]
+            for n in several:
+                if told[n] in ("-n", "--numprocesses"):
+                    told[n + 1:n + 2] = ["0"]
+                else:
+                    told[n] = "-n0"
+            told = ["-n0", *told] if spread and not several else told
+        words = [*words[:at], "-x", *told]
+    return {**command, "run": words} if isinstance(command, dict) else words
 
 
 NO_INPUT = "its property test fails; start its message with the rule's ID to see why here"
@@ -1584,8 +1669,10 @@ class Gate:
         return any(self.holds_test(n, test) for rule in rules for test in rule["tests"])
 
     def holds_test(self, n: int, test: str) -> bool:
-        return any(re.search(rf"{re.escape(test)}(?!\w)", (self.copy.home / name).read_text(encoding="utf-8"))
-                   for name in self.m.tests[n]["files"])
+        return any(self.in_file(name, test) for name in self.m.tests[n]["files"])
+
+    def in_file(self, name: str, test: str) -> bool:
+        return bool(re.search(rf"{re.escape(test)}(?!\w)", (self.copy.home / name).read_text(encoding="utf-8")))
 
     def suite(self, n: int) -> None:
         suite = self.m.tests[n]
@@ -2054,22 +2141,25 @@ class Gate:
             if stale:
                 self.problems.append(Result(FAILED, f"a planted fault cannot be planted: {stale}"))
             return
-        wrong = []
-        for fault in self.planned:
-            why = cannot.get(fault["id"])
-            say(f"planted fault {fault['id']}")
-            before = dict(self.runner.failed)
-            found = Result(FAILED, f"not a test: {why}") if why else self.plant(fault, texts[fault["file"]])
-            if found.state == HOLDS:
-                self.runner.failed = before  # what failed noticed the fault
-            else:
-                wrong.append(f"`{fault['id']}` {found.text}")
-                self.problems.append(Result(found.state, ""))
+        wrong, memory = [], Noticed()
+        try:
+            for fault in self.planned:
+                why = cannot.get(fault["id"])
+                say(f"planted fault {fault['id']}")
+                before = dict(self.runner.failed)
+                found = Result(FAILED, f"not a test: {why}") if why else self.plant(fault, texts[fault["file"]], memory)
+                if found.state == HOLDS:
+                    self.runner.failed = before  # what failed noticed the fault
+                else:
+                    wrong.append(f"`{fault['id']}` {found.text}")
+                    self.problems.append(Result(found.state, ""))
+        finally:
+            memory.save()
         total = len(self.planned)
         self.faults = "; ".join([f"{total - len(wrong)} of {total} noticed", *wrong, *(
             [f"waiting for a known broken rule: {', '.join(self.waiting)}"] if self.waiting else [])])
 
-    def plant(self, fault: dict, text: str) -> Result:
+    def plant(self, fault: dict, text: str, memory: Noticed) -> Result:
         path, in_lean = self.copy.home / fault["file"], self.m.in_lean(fault["file"])
         original = path.read_bytes()
         try:
@@ -2080,25 +2170,60 @@ class Gate:
                     return Result(UNFINISHED, f"not judged: {out_of_time(done).text}") if done.late \
                         else Result(FAILED, f"not a test: it does not compile: {done.tail()}")
             rules = [r for r in self.m.rules if r["id"] in fault["noticed_by"]]
-            jobs = [(n, tests) for n, suite in enumerate(self.m.tests) if self.in_suite(n, rules) for tests in
-                    ([(t,) for r in rules if self.in_suite(n, [r]) for t in r["tests"]] if "only" in suite else [()])]
-            suites = self.each(lambda job: (job[0], self.faulted_tests(fault, *job)), jobs)
+            ran = self.faulted_tests(fault, rules, memory)
+            suites = [(n, done) for (n, _), done in ran]
             found = self.each(lambda name: self.noticed(fault, name, suites), fault["noticed_by"])
+            for rule in rules:
+                if found[fault["noticed_by"].index(rule["id"])].state == HOLDS:
+                    memory.put(fault, rule["id"], min((done.took, test) for (n, _), done in ran for test in rule["tests"] if
+                                                      test_state(done.out, self.m.tests[n]["results"], test) == BROKEN)[1])
         finally:
             path.write_bytes(original)
             if in_lean:
                 self.build_lean()
         return next((r for r in found if r.state != HOLDS), Result(HOLDS))
 
-    def faulted_tests(self, fault: dict, n: int, tests: tuple[str, ...]) -> Done:
-        return self.tests(f"fault-{fault['id']}", n, tests)
+    def faulted_tests(self, fault: dict, rules: list[dict], memory: Noticed) -> list[tuple[tuple, Done]]:
+        """The runs of the tests of these rules, each with the number of its suite and its test: first the test that noticed this
+        fault the last time, and all of a rule when there is none, or when it does not notice it now."""
+        ran: dict[tuple, Done] = {}
+
+        def jobs(tests: list[str]) -> list[tuple]:
+            return list(dict.fromkeys((n, (test,) if "only" in suite else ()) for n, suite in enumerate(self.m.tests)
+                                      for test in tests if self.holds_test(n, test)))
+
+        def go(tests: list[str]) -> None:
+            new = [job for job in jobs(tests) if job not in ran]
+            ran.update(zip(new, self.each(lambda job: self.tests(f"fault-{fault['id']}", *job), new)))
+        last = {rule["id"]: memory.get(fault, rule) for rule in rules}
+        go([test for rule in rules for test in ([last[rule["id"]]] if last[rule["id"]] else rule["tests"])])
+        go([test for rule in rules if self.tests_of(rule, [(n, done) for (n, _), done in ran.items()]).state != BROKEN
+            for test in rule["tests"]])
+        return [(job, ran[job]) for job in jobs([test for rule in rules for test in rule["tests"]]) if job in ran]
 
     def tests(self, name: str, n: int, tests: tuple[str, ...]) -> Done:
-        """A suite once more, on what was changed in the copy; only the named test when the suite says how."""
-        suite, more = self.m.tests[n], [x.replace("{test}", t) for t in tests for x in self.m.tests[n]["only"]]
-        command = suite["command"]
-        command = {**command, "run": command["run"] + more} if isinstance(command, dict) else command + more
-        return self.runner.run(f"{name}-tests-{n + 1}", command, suite.get("timeout", 600))
+        """A suite once more, on what was changed in the copy; only the named test when the suite says how. That one gets the small
+        command first. It answers when the test failed, or passed and nothing else failed: `-x` may end it at another test, and a
+        project may need what was left out. Else the command runs as the manifest has it."""
+        suite, limit = self.m.tests[n], self.m.tests[n].get("timeout", 600)
+        name = f"{name}-tests-{n + 1}"
+
+        def only(command):
+            more = [x.replace("{test}", t) for t in tests for x in suite["only"]]
+            return {**command, "run": command["run"] + more} if isinstance(command, dict) else command + more
+        for test in tests:
+            before = self.suites[n].out if n in self.suites else ""
+            holds = [file for file in suite["files"] if self.in_file(file, test)]
+            cases = max(1, len(lines_with(before, suite["results"], "pass", test))) if suite["results"] == "pytest" else 0
+            command = small(suite["command"], holds, [x for x in suite["files"] if x not in holds], cases, "bringing up nodes" in before)
+            if command == suite["command"]:
+                continue
+            done = self.runner.run(name, only(command), limit)
+            state = test_state(done.out, suite["results"], test)
+            if state == BROKEN or state == HOLDS and done.code == 0 or done.late and not 1 < cases <= FEW:
+                return done
+            self.runner.meant(done)
+        return self.runner.run(name, only(suite["command"]), limit)
 
     def noticed(self, fault: dict, name: str, suites: list[tuple[int, Done]]) -> Result:
         """HOLDS when this check, which passes on the code as it is, fails on the faulted code."""
@@ -3243,6 +3368,144 @@ def beside_it(folder: Path) -> list[str]:
     return wrong
 
 
+FAKE_PYTEST = r'''"""Runs the tests of the files it is told, as pytest does: `-k` picks by a part of the name, `-x` stops at the first that fails."""
+import json, sys, time
+sys.path.insert(0, ".")
+import code_
+words = sys.argv[1:]
+print(json.dumps(words), file=open(LOG, "a"))
+bad = code_.pay(9, 5) != 5
+tests = {"a.py": [("test_quick", bad and QUICK), ("test_slow", bad)], "b.py": [("test_b", False)], "c.py": [("test_far", False)]}
+code = 0
+for name, fails in [test for file in words if file in tests for test in tests[file]]:
+    if "-k" in words and words[words.index("-k") + 1] not in name:
+        continue
+    if name == "test_slow":
+        time.sleep(0.5)
+    print(f"{'FAILED' if fails else 'PASSED'} x.py::{name}")
+    code = code or int(fails)
+    if fails and "-x" in words:
+        break
+sys.exit(code)
+'''
+
+
+def plants_cheaply(folder: Path) -> list[str]:
+    """What is wrong with the test runs that a planted fault costs: too many, too large ones, or another report for it."""
+    case, wrong, log = Case("cheap", 0), [], folder / "log"
+    few, held = ["-x", "-n", "0", "a.py", "-k"], "- **Planted faults:** 1 of 1 noticed\n"
+
+    def two_suites(manifest: dict) -> None:
+        manifest["rules"] = [{**manifest["rules"][0], "tests": ["test_slow", "test_quick", "test_far"]}]
+        manifest["rules"][0].pop("lean")
+        manifest["faults"] = [{**manifest["faults"][0], "noticed_by": ["PAY-R1"]}]
+        manifest["tests"] = [{"command": ["python3", "pytest", "-n", "4", *files], "only": ["-k", "{test}"], "results": "pytest",
+                              "files": files} for files in (["a.py", "b.py"], ["c.py"])]
+        for name in ("lean", "cases", "tla", "assumptions"):
+            manifest.pop(name)
+
+    def fake(quick: bool) -> str:
+        return FAKE_PYTEST.replace("LOG", repr(str(log))).replace("QUICK", str(quick))
+    case.change, case.files = two_suites, {"a.py": "test_quick test_slow", "b.py": "test_b", "c.py": "test_far", "pytest": fake(True)}
+    env = case.lay(folder)
+    home, memory = folder / "project", folder / "cache/noticed.json"
+    case.commit(home, env)
+
+    def tried(what: str, *runs: list[str], where: Path = home, noticed: str = held) -> None:
+        """One full run: `runs` are what the test runs of the fault were told, those side by side in any order."""
+        log.write_text("", encoding="utf-8")
+        done = gate_in(where, env, "run", "--full", "--base", "HEAD")
+        told = [json.loads(line) for line in lines_of(log)][2:]  # the two suites, before the fault
+        if noticed not in done.stdout or done.returncode != int(noticed != held) or told[:1] not in ([x] for x in runs) or sorted(told) != sorted(runs):
+            wrong.append(f"a planted fault, {what}: exit {done.returncode}, its tests ran with {told}, not {runs}\n{done.stdout}{done.stderr[-1500:]}")
+
+    quick, slow, far = [*few, "test_quick"], [*few, "test_slow"], ["-x", "-n", "0", "c.py", "-k", "test_far"]
+    tried("the first time", quick, slow, far)
+    tried("the second time", quick)
+    other = shutil.copytree(home, folder / "other")
+    tried("in another worktree", quick, where=other)
+    write(home, {"pytest": fake(False)})
+    tried("when the test of the last time misses it", quick, slow, far)
+    tried("after that", slow)
+    write(home, {"pytest": fake(True)})
+    for what, text in (("no JSON", "{"), ("another shape", "[1]"), ("another value", json.dumps(dict.fromkeys(json.loads(memory.read_text()), 1))),
+                       ("a test that is gone", json.dumps(dict.fromkeys(json.loads(memory.read_text()), "test_gone")))):
+        memory.write_text(text, encoding="utf-8")
+        tried(f"with a broken memory: {what}", quick, slow, far)
+    tried("after a broken memory", quick)
+    manifest = json.loads((home / "logic.json").read_text(encoding="utf-8"))
+    manifest["faults"][0]["replace"] = "min(limit, asked)"
+    write(home, {"logic.json": json.dumps(manifest)})
+    memory.write_text(json.dumps({Noticed.key(manifest["faults"][0], "PAY-R1"): "test_quick"}), encoding="utf-8")
+    tried("that nothing notices any more", quick, slow, far, noticed="0 of 1 noticed; `F1` was not noticed by PAY-R1\n")
+    memory.unlink()
+    memory.mkdir()
+    tried("without a place for the memory", quick, slow, far, where=other)
+    return wrong
+
+
+def remembers(folder: Path) -> list[str]:
+    """What is wrong with the memory itself: it stays small, two gates at once lose nothing, and the oldest goes first."""
+    global KEPT
+    before, tools, wrong, KEPT = KEPT, os.environ.get("LOGIC_TOOLS"), [], 3
+    os.environ["LOGIC_TOOLS"] = str(folder)
+    faults = [{"file": "a", "find": str(n), "replace": "x"} for n in range(5)]
+    rule = {"id": "R", "tests": ["t"]}
+    try:
+        one, two = Noticed(), Noticed()
+        for memory, numbers in ((one, (0, 1)), (two, (2,)), (Noticed(), (0,)), (Noticed(), (3,))):
+            for n in numbers:
+                memory.put(faults[n], "R", "t")
+            memory.save()
+        found = [Noticed().get(fault, rule) for fault in faults]
+        if found != ["t", None, "t", "t", None] or Noticed().get({**faults[0], "file": "b"}, rule) or Noticed().get(faults[0], {**rule, "id": "Q"}) \
+                or Noticed().get(faults[0], {**rule, "tests": ["other"]}):
+            wrong.append(f"the memory of planted faults keeps {found}")
+    finally:
+        KEPT = before
+        os.environ.pop("LOGIC_TOOLS")
+        if tools is not None:
+            os.environ["LOGIC_TOOLS"] = tools
+    return wrong
+
+
+def runs_small() -> list[str]:
+    """What is wrong with the command of a single test, and with when its answer counts."""
+    wrong, a, b = [], ["t/a.py"], ["t/b.py", "t/run.py"]
+    uv = ["uv", "run", "-n", "--with", "pytest", "python", "-m", "pytest"]
+    for what, command, cases, small_one in (
+            ("files", ["jest", "t/b.py", "./t/a.py", "t/c.py"], 0, ["jest", "./t/a.py", "t/c.py"]),
+            ("a word after an option", ["x", "--setup", "t/b.py", "t/a.py", "t/b.py"], 0, ["x", "--setup", "t/b.py", "t/a.py"]),
+            ("no file that holds it", ["x", "t/run.py", "t/b.py"], 0, ["x", "t/run.py", "t/b.py"]),
+            ("a folder", {"run": ["x", "b.py", "a.py"], "dir": "t"}, 0, {"run": ["x", "a.py"], "dir": "t"}),
+            ("no pytest", ["make", "-n", "4"], 1, ["make", "-n", "4"]),
+            ("few cases", [*uv, "-q", "-n", "4", "t"], FEW, [*uv, "-x", "-q", "-n", "0", "t"]),
+            ("many cases", [*uv, "-n", "4", "t"], FEW + 1, [*uv, "-x", "-n", "4", "t"]),
+            ("other ways to say it", ["pytest", "-nauto", "--numprocesses=4", "--numprocesses", "4"], 1,
+             ["pytest", "-x", "-n0", "-n0", "--numprocesses", "0"]), ("one process", ["pytest", "t"], 1, ["pytest", "-x", "t"])):
+        if (got := small(command, a, b, cases)) != small_one:
+            wrong.append(f"the command of a single test, {what}: {got}, not {small_one}")
+    if small(["pytest", "t"], a, b, 1, True) != ["pytest", "-x", "-n0", "t"]:
+        wrong.append("a single test takes the processes that the settings of the project name")
+    good, bad = "PASSED t.py::test_a[1]\n", "FAILED t.py::test_a[2]\n"
+    for what, code, text, cases, runs in (
+            ("it failed", 1, good + bad, 2, 1), ("it passed", 0, good, 2, 1), ("another one failed, and the rest did not run", 1, good, 2, 2),
+            ("no answer", 0, "", 2, 2), ("late in one process", None, "", 2, 2), ("late, and it is one case", None, "", 1, 1)):
+        ran, meant = [], []
+
+        def run(_name: str, command: list[str], _limit: int) -> Done:
+            ran.append(command)
+            return Done(code, text) if len(ran) == 1 else Done(1, bad)
+        gate = argparse.Namespace(m=argparse.Namespace(tests=[{"command": ["pytest", "-n", "4"], "only": ["-k", "{test}"], "files": [],
+                                                               "results": "pytest"}]),
+                                  suites={0: Done(0, good * cases)}, runner=argparse.Namespace(run=run, meant=meant.append))
+        done = Gate.tests(gate, "x", 0, ("test_a",))
+        if len(ran) != runs or done.out != (text if runs == 1 else bad) or len(meant) != runs - 1 \
+                or ran[-1] != (["pytest", "-n", "4", "-k", "test_a"] if runs == 2 else ["pytest", "-x", "-n", "0", "-k", "test_a"]):
+            wrong.append(f"a single test, {what}: it ran {ran}")
+    return wrong
+
+
 def sizes_there(folder: Path) -> list[str]:
     """What is wrong with how many checks run at once: what the job may take counts, and not the computer."""
     write(folder, {"memory.max": "max\n", "user/memory.max": f"{5 << 30}\n", "user/job/memory.max": "max\n"})
@@ -3568,7 +3831,8 @@ def self_test() -> int:
             groups.add(group)
         with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 2) // 2))) as pool:
             jobs = [pool.submit(case.play, Path(folder, f"{n:02}")) for n, case in enumerate(cases)]
-            others = [pool.submit(goes_there, Path(folder, "there")), pool.submit(beside_it, Path(folder, "beside"))]
+            others = [pool.submit(goes_there, Path(folder, "there")), pool.submit(beside_it, Path(folder, "beside")),
+                      pool.submit(plants_cheaply, Path(folder, "cheap"))]
             failures = [text for text in (job.result() for job in jobs) if text] + [text for job in others for text in job.result()]
         url = Path(folder, "file")
         url.write_text("not the pinned bytes", encoding="utf-8")
@@ -3583,7 +3847,7 @@ def self_test() -> int:
                     failures.append("download: only the pinned bytes may be kept")
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
             + shares_memory(Path(folder, "memory")) + runs_again_alone(Path(folder, "again")) \
-            + stops(Path(folder, "stops"))
+            + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) + runs_small()
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
             ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),
