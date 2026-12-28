@@ -87,6 +87,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import tomllib
 import traceback
 import urllib.request
 import zipfile
@@ -156,6 +157,8 @@ STAYS = (64, NOT_THERE, 75, 126, 127)  # and what the command says for: too much
 # The last line in the log of a planted fault's test that ended for this.
 ENOUGH = "ended here: each rule that this run could tell about has a failed test already"
 UNRUN = b"; the command did not run"  # the end of its line for that
+TARGETS = ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR")  # where cargo builds
+PYTHON = (".py", ".pyi", ".pyw")  # the files of which Python and mypy keep what they made
 KEEP = 24 * 3600  # seconds that a full run which passed counts for the same files
 LASTS = "logic_gate: a repetition cannot make this better"  # the program over there says so to the one here; nobody else sees it
 STEERS = re.compile(r"PYTEST_|HYPOTHESIS_|PYTHON|PROPTEST_|RAPID_|RUST|CARGO_|GO[A-Z0-9]*$|NODE_|VITEST_|JEST_|UV_|JAVA_|JDK_JAVA_|_JAVA_|TZ$|LANG$|LC_")
@@ -809,6 +812,7 @@ class Copy:
         self.home = self.tree / home.relative_to(root)
         self.logs = self.base / "logs"
         self.checks = self.base / "tla"  # a folder for each run of a TLA+ checker: what the gate writes for it
+        self.lengths: dict[Path, set[int]] = {}  # of the texts that a Python file had in this run
 
     def sync(self, names: list[str]) -> None:
         """Make the copy equal to the checkout, uncommitted files included. A file that differs is written with a new time, so
@@ -826,6 +830,7 @@ class Copy:
         old = json.loads(index.read_text(encoding="utf-8")) if index.exists() else []
         for name in set(old) - set(names):
             (self.tree / name).unlink(missing_ok=True)
+        self.forget_compiled(self.tree / name for name in names)
         index.write_text(json.dumps(names), encoding="utf-8")
         for name in names:
             source, target = self.root / name, self.tree / name
@@ -841,6 +846,33 @@ class Copy:
                 target.unlink(missing_ok=True)
                 target.write_bytes(data)
             target.chmod(source.stat().st_mode & 0o777 | 0o600)
+
+    def forget_compiled(self, files) -> None:
+        """Deletes what Python keeps of these files beside them. A link goes, and what it leads to stays. What cannot be deleted, as when
+        a container wrote it as another user, is put aside, where Python does not look."""
+        for folder in {path.parent for path in files if path.suffix in PYTHON}:
+            kept = folder / "__pycache__"
+            if not os.path.lexists(kept) or not folder.resolve().is_relative_to(self.base):
+                continue
+            with contextlib.suppress(OSError):
+                if kept.is_symlink():
+                    kept.unlink()
+                    continue
+                shutil.rmtree(kept, ignore_errors=True)
+                if kept.exists() and any(kept.iterdir()):
+                    kept.rename(folder / f".pycache-{secrets.token_hex(4)}")
+
+    def put(self, path: Path, text: bytes, planted: bool = True) -> None:
+        """Writes a file with a planted fault, or as it was. Python runs what it kept of an older text when the length and the whole second
+        of the file fit, and mypy does alike. So a planted text gets empty lines at its end until it is as long as no other that the file
+        had in this run. Then nothing that is kept of one passes for another, whoever writes it and when, also where it cannot be deleted."""
+        if path.suffix in PYTHON:
+            had = self.lengths.setdefault(path, {path.stat().st_size} if path.exists() else set())  # a test may have deleted it
+            while planted and len(text) in had:
+                text += b"\n"
+            had.add(len(text))
+        path.write_bytes(text)
+        self.forget_compiled([path])
 
     @staticmethod
     def forget_gone() -> None:
@@ -1086,6 +1118,25 @@ class Turns:
                 self.changed.notify_all()
 
 
+def go_flags() -> str:
+    """The user's own, and that no test is skipped because it has passed: go does not know what the programs read that a test starts."""
+    flags = os.environ.get("GOFLAGS", "")
+    if not flags and shutil.which("go"):  # `go env -w` may have set some, which this variable would hide
+        flags = subprocess.run(["go", "env", "GOFLAGS"], cwd="/", env={**os.environ, "GOTOOLCHAIN": "local"}, capture_output=True, text=True).stdout
+    return f"{flags.strip()} -count=1".strip()
+
+
+def shares_target() -> bool:
+    """Whether the user's settings of cargo name one folder for all builds. Cargo tells the copy and the checkout apart there by nothing but
+    the times of their files, so it would run the code of one for the other."""
+    for name in ("config.toml", "config"):
+        with contextlib.suppress(OSError, ValueError):
+            path = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo", name)
+            if {"target-dir", "build-dir"} & {*tomllib.loads(path.read_text(encoding="utf-8")).get("build", {})}:
+                return True
+    return False
+
+
 class Runner:
     """Runs commands in the copy: a time limit each, a few at once, all stopped when the gate stops."""
 
@@ -1109,11 +1160,13 @@ class Runner:
         self.lock = threading.Lock()
         elan = cache() / "elan"
         self.env = {**os.environ, "ELAN_HOME": str(elan), "PATH": f"{elan / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
-                    "PYTHONDONTWRITEBYTECODE": "1",  # a planted fault of the same size and second would run the old code
+                    "PYTHONDONTWRITEBYTECODE": "1",  # what a program with an environment of its own, or `compileall`, writes all the same: Copy.put
                     "TMPDIR": str(copy.base / "tmp"), "LOGIC_CASES": str(MANY), "NO_COLOR": "1", "CARGO_TERM_COLOR": "never", "COLUMNS": "1000", **more}
-        # a build of a planted fault stays in the copy; and in a login over ssh `bash -c` would read the startup files first
-        for name in ("CARGO_TARGET_DIR", "SSH_CLIENT", "SSH2_CLIENT", "SSH_CONNECTION", "SSH_TTY"):
+        # what is made of a planted fault stays in the copy; and in a login over ssh `bash -c` would read the startup files first
+        for name in (*TARGETS, "PYTHONPYCACHEPREFIX", "SSH_CLIENT", "SSH2_CLIENT", "SSH_CONNECTION", "SSH_TTY"):
             self.env.pop(name, None)
+        if shares_target():
+            self.env.update(dict.fromkeys(TARGETS, str(copy.base / "target")))
 
     def run(self, name: str, command, limit: int, *, values: dict | None = None, env: dict | None = None,
             stdin: Path | None = None, stdout: Path | None = None, heavy: bool = False, folder: Path | None = None,
@@ -1148,6 +1201,7 @@ class Runner:
                     child = subprocess.Popen(parts, cwd=folder or where, env={**self.env, **(env or {})}, stdin=source,
                                              stdout=out, stderr=err, start_new_session=True)
                     self.running[child] = end
+                    (self.copy.base / "running").write_text(" ".join(str(one.pid) for one in self.running), encoding="ascii")
             except OSError as error:
                 err.write(f"{error}\n".encode())
                 self.failed[log] = 127
@@ -1241,11 +1295,24 @@ def processes() -> dict[int, tuple[int, int]]:
     return found
 
 
-def stop_groups(*children: subprocess.Popen) -> None:
+def end_left(copy: Copy) -> None:
+    """Ends what a gate that was killed left running in this copy. It would go on writing there; and go would keep what it builds now for
+    the text that the file had then, for good and for every project. Only Linux says whose a process is."""
+    noted, mark = copy.base / "running", f"TMPDIR={copy.base / 'tmp'}".encode()
+    groups = {int(pid) for pid in noted.read_text(encoding="ascii").split()} if noted.is_file() else set()
+    ours = set()
+    for pid, (_, group) in processes().items() if groups else ():
+        with contextlib.suppress(OSError):
+            if group in groups and mark in Path("/proc", str(pid), "environ").read_bytes().split(b"\0"):
+                ours.add(group)
+    stop_groups(groups=ours)
+
+
+def stop_groups(*children: subprocess.Popen, groups: set[int] = frozenset()) -> None:
     """Ends these and all that they started, also what has a group of its own, such as a server that a test runs. It returns when they
     are gone: what still ran would write into the files of the next check. A process that has left them for good goes on, as the
     server of a compiler cache does: it has another parent and another group."""
-    ours, groups = {}, {child.pid for child in children}  # each with its group: whoever gets its number later has another one
+    ours, groups = {}, {child.pid for child in children} | groups  # each with its group: whoever gets its number later has another one
 
     def left() -> list[int]:
         now, more = processes(), True
@@ -1261,7 +1328,7 @@ def stop_groups(*children: subprocess.Popen) -> None:
                 os.kill(pid, sign)
         return bool(found)
 
-    for sign in (signal.SIGTERM, signal.SIGKILL) if children else ():
+    for sign in (signal.SIGTERM, signal.SIGKILL) if groups else ():
         some, until = send(sign), time.monotonic() + 5
         while time.monotonic() < until and (some if sign == signal.SIGKILL else any([child.poll() is None for child in children])):
             time.sleep(0.02)
@@ -1684,6 +1751,8 @@ class Gate:
     def __init__(self, manifest: Manifest, copy: Copy, args: argparse.Namespace, facts: Facts, there: bool = False) -> None:
         self.m, self.copy, self.args, self.facts, self.there = manifest, copy, args, facts, there
         self.runner = Runner(copy, there, way_out(args))
+        if any(Path(name).name in ("go.mod", "go.work") for name in facts.names):
+            self.runner.env["GOFLAGS"] = go_flags()
         self.kinds = set(args.kind or KINDS)
         self.rules = [r for r in manifest.rules if not args.rule or r["id"] in args.rule]
         self.seed = args.seed if args.seed is not None else secrets.randbelow(10**9)
@@ -2311,7 +2380,7 @@ class Gate:
         path, in_lean = self.copy.home / fault["file"], self.m.in_lean(fault["file"])
         original = path.read_bytes()
         try:
-            path.write_text(text.replace(fault["find"], fault["replace"]), encoding="utf-8")
+            self.copy.put(path, text.replace(fault["find"], fault["replace"]).encode())
             for command in [] if in_lean else self.m.compile:
                 done = self.runner.run(f"fault-{fault['id']}-compile", command, 900, heavy=builds(command))
                 if done.code != 0:
@@ -2324,7 +2393,7 @@ class Gate:
                 if found[fault["noticed_by"].index(rule["id"])].state == HOLDS:
                     memory.put(fault, rule["id"], first[rule["id"]])
         finally:
-            path.write_bytes(original)
+            self.copy.put(path, original, planted=False)
             if in_lean:
                 self.build_lean()
         return next((r for r in found if r.state != HOLDS), Result(HOLDS))
@@ -2581,6 +2650,7 @@ def gate_of(args: argparse.Namespace, sent: Facts | None = None, work: Path | No
     with locked(copy.base.with_suffix(".lock"), f"the copy of {manifest.home}"):
         for old in (copy.logs, copy.checks):
             shutil.rmtree(old, ignore_errors=True)
+        end_left(copy)
         copy.sync(facts.names)
         if not sent:
             say(f"logs: {copy.logs}")
@@ -2588,10 +2658,12 @@ def gate_of(args: argparse.Namespace, sent: Facts | None = None, work: Path | No
         try:
             yield gate
         finally:  # `timeout` sends its signal twice, and the second one must not end this
-            before = signal.signal(signal.SIGTERM, lambda *_: None)
+            before = {signum: signal.signal(signum, lambda *_: None) for signum in (signal.SIGTERM, signal.SIGHUP)}
             gate.runner.stop()
             gate.pool.shutdown(cancel_futures=True)  # the threads put back what they changed in the copy, before others may have it
-            signal.signal(signal.SIGTERM, before)
+            (copy.base / "running").unlink(missing_ok=True)
+            for signum, what in before.items():
+                signal.signal(signum, what)
 
 
 def run(args: argparse.Namespace, sent: Facts | None = None, work: Path | None = None, asked: Facts | None = None) -> int:
@@ -2734,9 +2806,6 @@ def there(args: argparse.Namespace, asked: Facts | None = None) -> int:
 def send(command: list[str], root: Path) -> tuple[int, str, bool]:
     """The exit code, the report, and whether a repetition could not make it better. What the command says goes on as it comes; only the
     line that nobody took it says what happens now. Whoever ends this program ends the run over there."""
-    before = signal.getsignal(signal.SIGHUP)
-    if before != signal.SIG_IGN:  # as under nohup
-        signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     try:
         child = subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as error:  # as when the names of the files do not fit into the arguments
@@ -2763,17 +2832,23 @@ def send(command: list[str], root: Path) -> tuple[int, str, bool]:
         if child.poll() is None:
             child.terminate()
             child.wait()
-        signal.signal(signal.SIGHUP, before)
     if code in STAYS:
         say(f"{unrun.decode('utf-8', 'replace')}: the check runs here" if unrun else "the check runs here")
     return code, text, lasts
+
+
+def ends_in_order() -> None:
+    """Whoever ends this program, or closes its terminal, ends its checks too, and it puts back what it changed in the copy."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:  # as under nohup
+        signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
 
 
 def over_there(sent: dict) -> int:
     """The program over there. It starts in the folder that is the root here, in a copy of the worktree without its git."""
     global SETUP
     SETUP += " on that computer, as the user of the builds"
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    ends_in_order()
     root, facts = Path.cwd(), Facts(**sent["facts"])
     try:
         lost = [name for name in facts.names if not (root / name).is_symlink() and not (root / name).is_file()]
@@ -2851,7 +2926,7 @@ def main(argv: list[str]) -> int:
             command.add_argument("--there", action="store_true")
             command.add_argument("--again", action="store_true")
     args = parser.parse_args(argv)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    ends_in_order()
     try:
         if args.cmd == "setup":
             return setup(args.check)
@@ -3165,8 +3240,8 @@ def write(root: Path, texts: dict[str, str]) -> None:
         (root / name).write_text(text, encoding="utf-8")
 
 
-def gate_in(home: Path, env: dict[str, str], *words: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, os.path.abspath(__file__), *words], cwd=home, env=env, text=True,
+def gate_in(home: Path, env: dict[str, str], *words: str, gate: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, os.path.abspath(gate or __file__), *words], cwd=home, env=env, text=True,
                           capture_output=True, timeout=120)
 
 
@@ -3450,6 +3525,7 @@ def the_cases() -> list[Case]:
         Case("manifest: not saved yet is said", 0, "usable", "the saved runs of `box`: nothing is saved yet", args="check", files={calm: None}),
         Case("manifest: off changes nothing", 2, "has it already; is it a protection", change=edit("rules", 1, "tla", "off", "Fence", to="TRUE")),
         Case("manifest: another Lean", 2, "lean-toolchain must say", files={"lean/lean-toolchain": "leanprover/lean4:v4.1.0\n"}),
+        Case("go: each test runs", 0, held, files={"go.mod": "", "t.py": "import os\nassert os.environ['GOFLAGS'].endswith('-count=1')\n" + FAKE_TESTS}),
         Case("changed: a covered file", 0, "code_.py", args="changed --base HEAD", uncommitted=code("False", "0"), without="java"),
         Case("changed: another file", 0, "needs no gate", args="changed --base HEAD", uncommitted={"README.md": "x"}),
     ]
@@ -3629,6 +3705,154 @@ def beside_it(folder: Path) -> list[str]:
     tried("none any more", None)
     if work and ((work / "beside").exists() or not (work / "tree/t.py").is_file() or not (work / "library/says.txt").exists()):
         wrong.append("the copy of a project keeps the neighbours that it had, or something else is deleted")
+    return wrong
+
+
+CLOCK_STANDS = """
+def stands(write):
+    def wrote(path, *what, **how):
+        done = write(path, *what, **how)
+        if path.suffix == ".py":
+            os.utime(path, (10**9, 10**9))
+        return done
+    return wrote
+Path.write_bytes, Path.write_text = stands(Path.write_bytes), stands(Path.write_text)
+signal.signal(signal.SIGHUP, signal.SIG_DFL)  # also when these tests run under nohup
+"""
+FAKE_IMPORTS = r'''import os, pathlib, signal, subprocess, sys, time
+sys.path.insert(0, ".")
+import other
+def child(text, wait=True):
+    """A program with an environment of its own, so it writes a .pyc."""
+    job = subprocess.Popen([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, '.')\n" + text], env={}, start_new_session=True)
+    assert not wait or job.wait() == 0
+late = f"""import importlib.util as u, importlib._bootstrap_external as b, pathlib, time
+path, wrote = pathlib.Path('code_.py'), pathlib.Path({WROTE!r})
+time_, text = int(path.stat().st_mtime), path.read_bytes()
+wrote.with_suffix('.read').touch()
+while path.read_bytes() == text:
+    time.sleep(0.01)
+kept = pathlib.Path(u.cache_from_source('code_.py'))
+kept.parent.mkdir(parents=True, exist_ok=True)
+kept.write_bytes(b._code_to_timestamp_pyc(compile(text, 'code_.py', 'exec'), time_, len(text)))
+wrote.touch()"""
+def until(path):
+    end = time.time() + 20
+    while not path.exists() and time.time() < end:
+        time.sleep(0.01)
+    assert path.exists(), path
+BEFORE
+import code_
+AFTER
+for name, fine in (("test_a", code_.LIMIT == 5), ("test_b", code_.LIMIT != 7)):
+    if sys.argv[1:] in ([], [name]):
+        print("PASSED" if fine else "FAILED", f"t.py::{name}")
+'''
+
+
+def runs_what_lies_there(folder: Path) -> list[str]:
+    """What is wrong with a planted fault that is taken out: the code that runs is that of the file as it lies there. The clock stands
+    still for the gate, so all that it writes has the same second, and each fault has the length of the right text."""
+    wrong, text = [], Path(__file__).read_text(encoding="utf-8")
+    write(folder, {"gate.py": text.replace('\n\nif __name__ == "__main__":', f'\n{CLOCK_STANDS}\n\nif __name__ == "__main__":')})
+    first, twice, unseen = ("A-F1", "code_.py", "5", "6", "A-R1"), ("A-F2", "code_.py", "5", "7", "B-R1"), ("A-F3", "other.py", "a", "b", "A-R1")
+    one, both, missed = "1 of 1 noticed\n", "2 of 2 noticed\n", "1 of 2 noticed; `A-F3` was not noticed by A-R1\n"
+    in_fault, always = "if code_.LIMIT != 5:\n    child('import code_')", "child('import code_')"
+
+    def project(name: str, faults: list[tuple], after: str, before: str = "", compiled: bool = False) -> tuple[Path, dict[str, str]]:
+        case = Case(name, 0, files={"code_.py": "LIMIT = 5\n", "other.py": "WORD = 'a'\n", "t.py": FAKE_IMPORTS.replace(
+            "{WROTE!r}", repr(str(folder / name / "wrote"))).replace("BEFORE", before).replace("AFTER", after)})
+        env, home = case.lay(folder / name), folder / name / "project"
+        rule = {"rule": "x", "source": "x", "allowed": "x", "refused": "x"}
+        write(home, {"logic.json": json.dumps({
+            "covered": ["code_.py"], "compile": [["python3", "-m", "compileall", "-q", "code_.py"] if compiled else ["true"]],
+            "tests": [{"command": ["python3", "t.py"], "only": ["{test}"], "results": "pytest", "files": ["t.py"]}],
+            "rules": [{"id": "A-R1", "tests": ["test_a"], **rule}, {"id": "B-R1", "tests": ["test_b"], **rule}],
+            "faults": [{"id": name, "file": file, "find": find, "replace": to, "noticed_by": [by]} for name, file, find, to, by in faults]})})
+        case.commit(home, env)
+        return home, env
+
+    def expect(what: str, home: Path, env: dict[str, str], code: int, *words: str, said: str = "") -> None:
+        done = gate_in(home, env, "run", "--base", "HEAD", *words, gate=folder / "gate.py")
+        if done.returncode != code or said not in done.stdout or ("--there" in words) != (ELSEWHERE in done.stdout):
+            wrong.append(f"a planted fault, {what}: exit {done.returncode}, not {code} with {said!r}\n{done.stdout}{done.stderr[-1500:]}")
+
+    place = project("next", [first], in_fault)
+    expect("the run with it", *place, 0, "--full", said=one)
+    expect("the next run", *place, 0, said="**Broken:** none")
+    closed = in_fault + "\n    for path in ('__pycache__', '.'):\n        os.path.isdir('__pycache__') and os.chmod(path, 0o555)"
+    late = f"if code_.LIMIT != 5:\n    child(late, wait=False)\n    until(pathlib.Path({str(folder / 'late/wrote.read')!r}))"
+    waits = f"if other.WORD != 'a':\n    until(pathlib.Path({str(folder / 'late/wrote')!r}))"
+    for what, name, faults, after, code, said, more in (
+            ("and a later one that nothing notices", "later", [first, unseen], in_fault, 1, missed, {}),
+            ("where nothing can be deleted", "closed", [first, unseen], closed, 1, missed, {}),
+            ("and a program that writes when it is taken out", "late", [first, unseen], late, 1, missed, {"before": waits}),
+            ("after the right code", "right", [first], always, 0, one, {}), ("and another one in the same file", "two", [first, twice], always, 0, both, {}),
+            ("that does not compile", "bad", [("A-F1", "code_.py", "5", "(", "A-R1")], always, 1, "0 of 1 noticed; `A-F1` not a test: it does not compile", {"compiled": True})):
+        place = project(name, faults, after, **more)
+        expect(what, *place, code, "--full", said=said)
+        if name in ("later", "two"):
+            expect(f"{what}, on another computer", *place, code, "--full", "--again", "--there", said=said)
+
+    # a gate that ends in the middle: the next run has the right code, and nothing of the first one goes on
+    for name, sign, code in (("killed", signal.SIGKILL, -signal.SIGKILL), ("hung up", signal.SIGHUP, 129)):
+        pid = folder / f"{name}.pid"
+        home, env = project(name, [first], f"if code_.LIMIT != 5:\n    child('import code_')\n    open({str(pid)!r}, 'w').write(str(os.getpid()))\n"
+                                           f"    os.kill(os.getppid(), {int(sign)})\n    time.sleep(60)")
+        done = gate_in(home, env, "run", "--base", "HEAD", "--full", gate=folder / "gate.py")
+        left = next((folder / name / "cache/work").glob("*/tree/code_.py")).read_text(encoding="utf-8")
+        if done.returncode != code or (left == "LIMIT = 5\n") != (sign != signal.SIGKILL):
+            wrong.append(f"a gate that is {name} with a planted fault: exit {done.returncode}, and it leaves {left!r}\n{done.stderr[-1500:]}")
+        expect(f"after a gate that was {name}", home, env, 0, said="**Broken:** none")
+        if int(pid.read_text(encoding="ascii")) in processes() and (sys.platform == "linux" or sign != signal.SIGKILL):
+            wrong.append(f"what a gate that was {name} had started still goes on in the next run")
+
+    # what an earlier run left, also beside the files of a neighbour; nothing outside the copy is touched
+    base, away = (folder / "base").resolve(), folder / "away"
+    write(folder, {"root/a/x.py": "1", "root/b/x.py": "1", "root/c/x.py": "1", "root/d/x.txt": "1", "library/x.py": "1", "away/__pycache__/keep": "", "away/x.py": "1"})
+    copy = Copy(folder / "root", folder / "root", "thing", base)
+    copy.tree.mkdir(parents=True)
+    write(copy.tree, {f"{name}/__pycache__/x.pyc": "" for name in ("a", "c", "d", "../library")})
+    (copy.tree / "b").mkdir()
+    (copy.tree / "b/__pycache__").symlink_to(away / "__pycache__")
+    (copy.tree / "out").symlink_to(away)
+    (copy.tree / "c/__pycache__").chmod(0o555)
+    copy.sync(["a/x.py", "b/x.py", "c/x.py", "d/x.txt", "../library/x.py"])
+    copy.forget_compiled([copy.tree / "out/x.py"])
+    kept = sorted(os.path.relpath(path.parent, copy.tree) for path in (copy.tree / "..").resolve().rglob("__pycache__/x.pyc"))
+    if kept != ["d/__pycache__"] or os.path.lexists(copy.tree / "b/__pycache__") or not (away / "__pycache__/keep").exists():
+        wrong.append(f"what Python kept of an earlier run: {kept} is left, and outside the copy {sorted(map(str, away.rglob('*')))}")
+    for name, texts, lengths in (("a/x.py", (b"2", b"3", b"44"), [2, 3, 4]), ("d/x.txt", (b"2", b"3", b"44"), [1, 1, 2])):
+        found = []
+        for text in texts:
+            copy.put(copy.tree / name, text)
+            found.append((copy.tree / name).stat().st_size)
+        (copy.tree / name).unlink()
+        copy.put(copy.tree / name, b"1", planted=False)
+        if found != lengths or (copy.tree / name).read_bytes() != b"1":
+            wrong.append(f"a planted fault in {name} has the lengths {found}, not {lengths}")
+    return wrong
+
+
+def builds_in_the_copy(folder: Path) -> list[str]:
+    """What is wrong with the environment of a check: what cargo and Python make stays in the copy, and go skips no test."""
+    wrong, before = [], dict(os.environ)
+    write(folder, {"bin/go": "#!/bin/sh\necho -tags=mine\n", "none/x": "", "shared/config.toml": "[build]\ntarget-dir = '/all'\n", "other/config.toml": "[build]\njobs = 2\n",
+                   "broken/config.toml": "["})
+    (folder / "bin/go").chmod(0o755)
+    try:
+        os.environ.update({name: "/elsewhere" for name in (*TARGETS, "PYTHONPYCACHEPREFIX")}, PATH=f"{folder / 'bin'}{os.pathsep}{before['PATH']}")
+        for cargo, target in (("none", None), ("other", None), ("broken", None), ("shared", str(folder / "target"))):
+            os.environ["CARGO_HOME"] = str(folder / cargo)
+            env = Runner(argparse.Namespace(base=folder)).env
+            if [env.get(name) for name in TARGETS] != [target] * len(TARGETS) or "PYTHONPYCACHEPREFIX" in env:
+                wrong.append(f"the environment of a check, cargo's settings {cargo}: {[env.get(name) for name in TARGETS]}")
+        for flags, wanted in (("", "-tags=mine -count=1"), ("-tags=x", "-tags=x -count=1")):
+            os.environ["GOFLAGS"] = flags
+            wrong += [] if go_flags() == wanted else [f"the flags of go, of {flags!r}: {go_flags()!r}, not {wanted!r}"]
+    finally:
+        os.environ.clear()
+        os.environ.update(before)
     return wrong
 
 
@@ -4507,7 +4731,7 @@ def self_test() -> int:
         with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 2) // 2))) as pool:
             jobs = [pool.submit(case.play, Path(folder, f"{n:02}")) for n, case in enumerate(cases)]
             others = [pool.submit(goes_there, Path(folder, "there")), pool.submit(beside_it, Path(folder, "beside")),
-                      pool.submit(plants_cheaply, Path(folder, "cheap")), pool.submit(passes_once, Path(folder, "once"))]
+                      pool.submit(plants_cheaply, Path(folder, "cheap")), pool.submit(passes_once, Path(folder, "once")), pool.submit(runs_what_lies_there, Path(folder, "lies"))]
             failures = [text for text in (job.result() for job in jobs) if text] + [text for job in others for text in job.result()]
         url = Path(folder, "file")
         url.write_text("not the pinned bytes", encoding="utf-8")
@@ -4524,7 +4748,7 @@ def self_test() -> int:
             + shares_memory(Path(folder, "memory")) + spares_the_processor(Path(folder, "processor")) + runs_again_alone(Path(folder, "again")) \
             + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) \
             + same_run(Path(folder, "same")) + runs_small() \
-            + ends_when_noticed(Path(folder, "ends")) + ends_all_of_it(Path(folder, "all"))
+            + builds_in_the_copy(Path(folder, "copy")) + ends_when_noticed(Path(folder, "ends")) + ends_all_of_it(Path(folder, "all"))
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
             ("go", "--- PASS: pay_r1 (0.10s)", "--- FAIL: pay_r1 (0.10s)", "--- SKIP: pay_r1 (0.00s)"),
