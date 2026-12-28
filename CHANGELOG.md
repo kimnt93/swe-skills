@@ -134,6 +134,8 @@ Builds on a shared machine:
   before. `--status` shows both shares of the last minute and whose they are.
 - `swe-logic-gate run --there` runs here when a program that the manifest starts, such as `go`, is missing on the other computer and not
   here, and one line names it. Before, every test "did not run" there, which read like broken rules.
+- `swe-logic-gate run --there` comes back here at once when a test did not run there, as one that needs a browser or a database which it finds
+  through a variable: before any planted fault, and one line says which test and why. Before, it planted all faults and ended with "not judged".
 - `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
   free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.
   What the builds there waited counts, not the other work of that computer, unless that goes before them. `--there --status` shows both.
