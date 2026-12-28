@@ -963,12 +963,28 @@ def short(text: str, most: int = 260) -> str:
     return text if len(text) <= most else text[: most - 3] + "..."
 
 
-def builds(command) -> bool:
-    """Whether a command is a compiler that builds a project, also behind `env NAME=value`."""
+def starts(command) -> str:
+    """The program that a command starts, also behind `env NAME=value`; "" when that names none."""
     words = command["run"] if isinstance(command, dict) else command
     if Path(words[0]).name == "env":
-        words = list(itertools.dropwhile(lambda word: word.startswith("-") or "=" in word, words[1:]))
-    return bool(words) and Path(words[0]).name in BUILDERS
+        words = itertools.dropwhile(lambda word: word.startswith("-") or "=" in word, words[1:])
+    return next(iter(words), "")
+
+
+def builds(command) -> bool:
+    """Whether a command is a compiler that builds a project."""
+    return Path(starts(command)).name in BUILDERS
+
+
+def search_path() -> str:
+    """Where a check finds its programs."""
+    return f"{cache() / 'elan' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+def installed(manifest: Manifest) -> list[str]:
+    """The programs that the manifest starts and that this computer has. One that is named by a path in the project is a file of it."""
+    named = dict.fromkeys(starts(command) for command in manifest.commands())
+    return [word for word in named if ("/" not in word or os.path.isabs(word)) and shutil.which(word, path=search_path())]
 
 
 def slot_script() -> Path:
@@ -1165,8 +1181,7 @@ class Runner:
         self.slot = None if there else shutil.which(SLOT)  # a job over there has its place and its limit
         self.count, self.stopped = 0, False
         self.lock = threading.Lock()
-        elan = cache() / "elan"
-        self.env = {**os.environ, "ELAN_HOME": str(elan), "PATH": f"{elan / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
+        self.env = {**os.environ, "ELAN_HOME": str(cache() / "elan"), "PATH": search_path(),
                     "PYTHONDONTWRITEBYTECODE": "1",  # what a program with an environment of its own, or `compileall`, writes all the same: Copy.put
                     "TMPDIR": str(copy.base / "tmp"), "LOGIC_CASES": str(MANY), "NO_COLOR": "1", "CARGO_TERM_COLOR": "never", "COLUMNS": "1000", **more}
         # what is made of a planted fault stays in the copy; and in a login over ssh `bash -c` would read the startup files first
@@ -2807,7 +2822,7 @@ def there(args: argparse.Namespace, asked: Facts | None = None) -> int:
     facts = asked or facts_of(manifest, root, args.base)
     sent = {"args": {**vars(args), "manifest": os.path.relpath(manifest.path, root), "root": "."},
             "top": os.path.relpath(top.strip(), root), "content": content(root, facts.names), "facts": asdict(facts),
-            "program": Path(__file__).read_text(encoding="utf-8")}
+            "installed": installed(manifest), "program": Path(__file__).read_text(encoding="utf-8")}
     packed = base64.b64encode(zlib.compress(json.dumps(sent).encode(), 9)).decode()
     pieces = [packed[n:n + PIECE] for n in range(0, len(packed), PIECE)]
     passed = Passed(manifest, root, root, facts, args) if args.full else None
@@ -2875,6 +2890,9 @@ def over_there(sent: dict) -> int:
             raise NotThere(f"{', '.join(lost[:5])}{f' and {len(lost) - 5} more' if len(lost) > 5 else ''} did not go there")
         if content(root, facts.names) != sent["content"]:
             raise NotThere("the files changed while they were sent")
+        missing = [f"`{word}`" for word in sent["installed"] if not shutil.which(word, path=search_path())]
+        if missing:  # its tests would not run, and that reads like broken rules
+            raise NotThere(f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not installed there")
         # Beside the worktree and not in it, where cargo and others would also read the settings of the folders above.
         work = (root / sent["top"]).resolve().parent / ".@PLUGIN@-logic"
         return run(argparse.Namespace(**sent["args"]), facts, work)
@@ -3068,6 +3086,8 @@ for name in subprocess.check_output(["git", "-C", str(root), "ls-files", "-z", "
     if (root / name).is_file() and not name.endswith(".pem"):
         (tree / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(root / name, tree / name)
+if (far / "path").exists():
+    os.environ["PATH"] = (far / "path").read_text()
 if mode == ["edited"]:
     (tree / "code_.py").write_text("changed while it was sent")
 env = {**{name: os.environ[name] for name in ("PATH", "LOGIC_TOOLS")}, "HOME": str(far), "CARGO_BUILD_JOBS": "3",
@@ -3636,6 +3656,22 @@ def goes_there(folder: Path) -> list[str]:
     write(far, {"no-login": ""})
     (far / "crates").unlink(missing_ok=True)
     expect("crates that cannot be loaded", gate(home, env, "--there"), 0, "failed to authenticate\n", "the check runs here\n", far=False)
+    # a program that is only here, and one that is nowhere
+    def programs(manifest: dict) -> None:
+        manifest["tests"][0]["command"], manifest["compile"] = ["env", "A=1", "only-here", "t.py"], [["nowhere"], ["./not-made-yet"]]
+    home, env, far = project("program", {}, programs)
+    write(folder, {"only/only-here": '#!/bin/sh\nexec python3 "$@"\n'})
+    (folder / "only/only-here").chmod(0o755)
+    write(far, {"path": env["PATH"]})
+    env["PATH"] = f"{folder / 'only'}{os.pathsep}{env['PATH']}"
+    expect("a program that is missing there", gate(home, env, "--there"), 0, "`only-here` is not installed there\n", "the check runs here\n", far=False,
+           absent="nowhere")
+    if (far / "copy/.@PLUGIN@-logic").exists():
+        wrong.append("--there, a program that is missing there: a check ran there before it was found")
+    (folder / "only/only-here").unlink()
+    done = gate(home, env, "--there", "--kind", "property")
+    if done.returncode != 1 or ELSEWHERE not in done.stdout or "the check runs here" in done.stderr or not re.search(r"only-here'?: No such file", done.stderr):
+        wrong.append(f"--there, a program that is missing here, too: exit {done.returncode}\n{done.stdout}{done.stderr[-1500:]}")
     # an environment that somebody made by hand, and only here
     home, env, far = project("prepare", {"pyproject.toml": "", "made.py": "import os\nassert 'FAR' in os.environ, 'no environment'\n"},
                              lambda manifest: manifest.update(prepare=[{"command": ["python3", "made.py"], "inputs": ["pyproject.toml"]}]))
@@ -4807,6 +4843,9 @@ def self_test() -> int:
                           (["npx", "tsc"], False), (["env", "A=1"], False)):
         if builds(command) != slot:
             failures.append(f"{command}: whether it takes a build slot is misread")
+    named = [["python3", "t.py"], ["env", "-i", "A=1", sys.executable], {"run": ["./made"], "dir": "x"}, ["bin/python3"], ["nowhere"], ["env"], ["env", "A=1"], ["/nowhere"]]
+    if (found := installed(argparse.Namespace(commands=lambda: named))) != ["python3", sys.executable]:
+        failures.append(f"the programs that a manifest starts and that are here: {found}")
     ended = f"some output\n{SLOT}: the command {NO_MEMORY} (exit code 137): the jobs in x.slice share 12 GB"
     if [out_of_time(Done(None, text, 9)).text for text in (ended, "some output")] != [ended.splitlines()[1], "time limit after 9 s"]:
         failures.append("a check that was ended for memory is not reported as that")
