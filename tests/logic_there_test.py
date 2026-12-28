@@ -150,6 +150,26 @@ class LogicThereTest(there.ThereTest):
         path.write_text(Path(self.gate.__file__).read_text().replace(main, f"\n\nwaited = lambda _: {waited}{main}"))
         return path
 
+    def test_a_program_that_is_missing_there(self) -> None:
+        """The check runs here and says so, before any check ran there; missing here too, it is as ever."""
+        self.only_tests(1, "")
+        manifest = json.loads((self.root / "logic.json").read_text())
+        manifest["tests"][0]["command"] = ["env", "A=1", "only-here", "t0.py"]
+        (self.root / "logic.json").write_text(json.dumps(manifest))
+        self.commit(self.root)
+        only = self.tmp / "only" / "only-here"
+        only.parent.mkdir()
+        only.write_text('#!/bin/sh\nexec python3 "$@"\n')
+        only.chmod(0o755)
+        run = self.check("--there", PATH=f"{only.parent}:{self.env['PATH']}")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertNotIn("another computer", run.stdout)
+        self.assertRegex(run.stderr, r"(?m)^logic_gate: `only-here` is not installed there$(\n.*)*\nthe check runs here$")
+        self.assertFalse(self.work().exists(), "a check ran there")
+        run = self.check("--there")
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("on another computer", run.stdout)
+
     def test_as_many_checks_at_once_as_the_job_has_room_for(self) -> None:
         self.only_tests(6, "import os, time\nlog = open(os.path.expanduser('~/times'), 'a')\n"
                            "print(time.time(), 1, file=log, flush=True)\ntime.sleep(0.7)\nprint(time.time(), -1, file=log, flush=True)")
