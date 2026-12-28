@@ -222,6 +222,22 @@ class LogicThereTest(there.ThereTest):
                     found = max(found, now)
                 self.assertEqual(found, most)
 
+    def test_a_time_limit_does_not_count_what_other_work_takes(self) -> None:
+        """Six busy programs of somebody else on the one processor that the suite may use: on the clock it takes more than its limit."""
+        pin = f"import os, time\nos.sched_setaffinity(0, {{{secrets.choice(sorted(os.sched_getaffinity(0)))}}})\n"
+        self.only_tests(1, f"{pin}at = time.time()\nwhile time.process_time() < 1:\n    pass\nprint('it took', time.time() - at)")
+        manifest = json.loads((self.root / "logic.json").read_text())
+        manifest["tests"][0]["timeout"] = 5
+        (self.root / "logic.json").write_text(json.dumps(manifest))
+        self.commit(self.root)
+        self.know({**self.a, "limit": []})  # no control group of its own: the kernel would give that as much as all six
+        self.procs += [subprocess.Popen([sys.executable, "-c", f"{pin}while True:\n    pass"], start_new_session=True) for _ in range(6)]
+        run = self.check("--there")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("on another computer", run.stdout)
+        log = next(self.work().glob("*/logs/*tests-1.log")).read_text()
+        self.assertGreater(float(log.partition("it took ")[2].split()[0]), 5, "nobody held it back")
+
     def test_a_job_that_is_ended_for_memory_is_said(self) -> None:
         if not there.HAS_SYSTEMD:
             self.skipTest("no systemd for this user")
