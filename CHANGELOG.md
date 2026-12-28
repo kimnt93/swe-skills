@@ -132,6 +132,8 @@ Builds on a shared machine:
 - For that room `swe-build-slot` looks at how long the jobs themselves waited for the disk, no longer the whole computer: one search
   through all files kept the two more slots closed, while the builds hardly waited. Without a `jobs.slice` the whole computer counts as
   before. `--status` shows both shares of the last minute and whose they are.
+- `swe-logic-gate run --there` runs here when a program that the manifest starts, such as `go`, is missing on the other computer and not
+  here, and one line names it. Before, every test "did not run" there, which read like broken rules.
 - `swe-build-slot --there` leaves a computer alone whose work waited for a processor half of the last minute or more, while a slot is
   free here: the command runs here, and one line says why. The full logic check with `--there` does the same. `--on` goes there.
   What the builds there waited counts, not the other work of that computer, unless that goes before them. `--there --status` shows both.

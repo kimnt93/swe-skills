@@ -164,8 +164,9 @@ a neighbour. The `build-slot` skill beside this one finds them; without that ski
 `--there` goes with every `run`. It sends the project as it is now through the [build-slot](../../build-slot/SKILL.md#another-computer)
 skill, and the report is the one you would get here, but for the time and "on another computer" in the line `Run`. It runs here, and
 one line says why, when there is no list of computers, no remote `origin` (the list goes by its address) or no free place, and also
-when something would not be the same there: a file that is never sent, a file that changed meanwhile, a `prepare` that fails there,
-crates that cargo cannot load there for a command with `--offline`.
+when something would not be the same there: a program that your manifest starts and that only this computer has, such as `go`; a file that
+is never sent; a file that changed meanwhile; a `prepare` that fails there; crates that cargo cannot load there for a command with
+`--offline`. All programs of the manifest count, also with `--rule` those that only another rule needs.
 
 - **The tools** have to be there once: `setup`, as the user of the builds, and Java. A missing one ends as it does here, with exit 2.
 - **Fewer checks run at once** there, as many as the job has processors and memory for, and as the other builds there leave
