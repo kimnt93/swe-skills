@@ -37,6 +37,10 @@ for a processor, and 30 seconds after the last such start, as `@PLUGIN@-build-sl
 counts in which the builds run there. The runs of the TLA+ checkers are short, and the first failure ends the tests of a planted fault,
 so these do not wait for that. macOS does not say it.
 
+A time limit does not count what other work takes from a check, such as a build that began later: of the time between two looks only the
+share counts in which its threads ran, of all in which they wanted to (Linux). A check that sleeps or hangs is held back by nobody, so
+that counts in full. On the clock a check ends after four times its limit. When one ends so, a line on stderr says how long it took.
+
 Where all jobs of the user share a memory limit (the build-slot skill), one more starts only while
 2 GB of it are free for it, and 2 for each that began in the last minute; 1 for a run of a TLA+ checker. One always runs. A check that
 waits loses nothing of its time limit. One that is ended because that memory was full, or that fails while another job is ended
@@ -152,6 +156,7 @@ LOOK = 0.5  # seconds between two looks at that while a check waits for it
 # A further check starts beside another only while work waited less than this share of the last minute (in percent) for a processor, and so
 # many seconds after the last one that did, which that share has to show first: ROOM_CPU and MORE_APART of build-slot, which is not over there.
 ROOM_CPU, APART = 25.0, 30.0
+COUNTS, MOST = 3.0, 4  # seconds between two looks at how long a check was held back; and it ends on the clock after so many times its limit
 CGROUPS = Path("/sys/fs/cgroup")
 PRESSURE = Path("/proc/pressure/cpu")  # of the whole computer
 NOT_THERE = 65  # what the program over there exits with when the check cannot be there what it is here
@@ -1236,7 +1241,7 @@ class Runner:
                 done = Done(127, f"cannot run {parts[0]}: {error.strerror or error}", limit, log)
                 after(done)
                 return done
-            code = self.wait(child, limit, began if heavy and self.slot else None, self.way)
+            code = self.wait(name, child, limit, began if heavy and self.slot else None, self.way)
             with self.lock:
                 del self.running[child]
             if end and end.asked:
@@ -1274,7 +1279,9 @@ class Runner:
         return "\n".join(found)
 
     @staticmethod
-    def wait(child: subprocess.Popen, limit: int, began: Path | None, way: str) -> int | None:
+    def wait(name: str, child: subprocess.Popen, limit: int, began: Path | None, way: str) -> int | None:
+        """The exit code; None when the check ran out of time. What other work takes from it does not count for that."""
+        held = Held(child)
         if began:
             queued, said = time.monotonic(), False
             while child.poll() is None and not began.exists() and time.monotonic() - queued < 3600:
@@ -1282,11 +1289,18 @@ class Runner:
                     said = True
                     say(f"waiting for a build slot, other builds run on this machine: `{SLOT} --status` shows them{way}")
                 time.sleep(0.1)
-        try:
-            return child.wait(limit)
-        except subprocess.TimeoutExpired:
-            stop_groups(child)
-            return None
+            held.since(0)  # what the wrapper did until now
+        start = last = time.monotonic()
+        left = limit
+        while left > 0 and last < start + MOST * limit:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                return child.wait(max(0.05, min(COUNTS, left, start + MOST * limit - last)))
+            now = time.monotonic()
+            left, last = left - (now - last) + held.since(now - last), now
+        stop_groups(child)
+        if last - start > limit + 1:
+            say(f"{name}: other work held it back, so its limit of {limit} s came after {clock(last - start)}")
+        return None
 
     def stop(self) -> None:
         with self.lock:
@@ -1336,21 +1350,47 @@ def end_left(copy: Copy) -> None:
     stop_groups(groups=ours)
 
 
+def family(groups: set[int], ours: dict[int, int]) -> list[int]:
+    """The processes of these groups and all that they started, also what has a group of its own. `ours` keeps those that were found, each
+    with its group: whoever gets its number later has another one."""
+    now, more = processes(), True
+    while more:
+        more = {pid: group for pid, (parent, group) in now.items() if pid not in ours and (group in groups or parent in ours)}
+        ours.update(more)
+    return [pid for pid, group in ours.items() if pid in now and now[pid][1] == group]
+
+
+class Held:
+    """How long other work held a check back. Linux says of each thread how long it ran and how long it waited for a processor."""
+
+    def __init__(self, child: subprocess.Popen) -> None:
+        self.groups, self.ours, self.known, self.ended = {child.pid}, {}, {}, 0.0
+
+    def since(self, took: float) -> float:
+        """Of the seconds since the last look, those that do not count: the share that its threads waited of the time in which they wanted
+        to run. But no more than they waited, or a test that hangs and wakes up now and then would hardly count. What ended between two
+        looks is seen in the processor time that its parent has of it, and waited like the others."""
+        now, ended = {}, 0.0
+        for pid in family(self.groups, self.ours) if sys.platform == "linux" else ():
+            with contextlib.suppress(OSError, ValueError):
+                ended += sum(map(int, Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()[13:15]))
+                for thread in os.listdir(f"/proc/{pid}/task"):
+                    with contextlib.suppress(OSError):
+                        now[thread] = [int(x) / 1e9 for x in Path(f"/proc/{pid}/task/{thread}/schedstat").read_text(encoding="ascii").split()[:2]]
+        ran, waited = (sum(max(0, its[n] - self.known.get(thread, (0, 0))[n]) for thread, its in now.items()) for n in (0, 1))
+        unseen = max(0, ended - self.ended) / os.sysconf("SC_CLK_TCK")
+        self.known, self.ended = now, ended
+        return min(took * waited / (ran + waited), waited * (1 + unseen / ran) if ran else waited) if waited else 0
+
+
 def stop_groups(*children: subprocess.Popen, groups: set[int] = frozenset()) -> None:
     """Ends these and all that they started, also what has a group of its own, such as a server that a test runs. It returns when they
     are gone: what still ran would write into the files of the next check. A process that has left them for good goes on, as the
     server of a compiler cache does: it has another parent and another group."""
-    ours, groups = {}, {child.pid for child in children} | groups  # each with its group: whoever gets its number later has another one
-
-    def left() -> list[int]:
-        now, more = processes(), True
-        while more:
-            more = {pid: group for pid, (parent, group) in now.items() if pid not in ours and (group in groups or parent in ours)}
-            ours.update(more)
-        return [pid for pid, group in ours.items() if pid in now and now[pid][1] == group]
+    ours, groups = {}, {child.pid for child in children} | groups
 
     def send(sign: int) -> bool:
-        found = left()
+        found = family(groups, ours)
         for pid in found:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, sign)
@@ -4820,6 +4860,45 @@ def stops(folder: Path) -> list[str]:
     return wrong
 
 
+def counts_fairly(folder: Path) -> list[str]:
+    """What is wrong with the time limit of a check beside busy programs, all of them bound to one processor: it counts what other work
+    takes from it, or what nobody takes."""
+    write(folder, {"tmp/x": ""})
+    runner, said, wrong, found = Runner(argparse.Namespace(base=folder, logs=folder, home=folder)), io.StringIO(), [], {}
+    runner.limited, runner.turns = [], Turns(6)
+    burn = "import subprocess, sys, threading, time\ndef burn(most):\n    while time.process_time() < most:\n        pass\n"
+    inner = burn + "job = threading.Thread(target=burn, args=(1,))\njob.start()\njob.join()"
+    # name: which processor, its limit, what it does, whether it passes, and between which seconds it ends
+    tries = {"work in a thread of a program that it started": (0, 5, f"subprocess.run([sys.executable, '-c', {inner!r}], check=True)", True, (5, 20)),
+             "sleeps": (0, 2, "time.sleep(60)", False, (2, 5)), "hangs, and wakes up now and then": (0, 2, "while True:\n    time.sleep(0.005)", False, (2, 5)),
+             "short programs": (1, 3, f"for _ in range(5):\n    subprocess.run([sys.executable, '-c', {burn + 'burn(0.1)'!r}], check=True)", True, (3, 12)),
+             "never ends": (1, 2, "burn(1e9)", False, (4, 11))}
+    if sys.platform != "linux":  # nobody says there what other work takes, so all counts
+        tries = {name: how for name, how in tries.items() if name in ("sleeps", "hangs, and wakes up now and then")}
+    places = secrets.SystemRandom().sample(sorted(os.sched_getaffinity(0)) * 2, 2) if sys.platform == "linux" else [0, 0]
+    pin = "import os\nos.sched_setaffinity(0, {%d})\n" if sys.platform == "linux" else "0, %d\n"
+
+    def check(name: str) -> None:
+        place, limit, text, *_ = tries[name]
+        at = time.monotonic()
+        found[name] = runner.run(name, [sys.executable, "-c", pin % places[place] + burn + text], limit).code, time.monotonic() - at
+    others = [subprocess.Popen([sys.executable, "-c", pin % place + "while True:\n    pass"], start_new_session=True) for place in places for _ in range(6)]
+    try:
+        with contextlib.redirect_stderr(said), ThreadPoolExecutor(len(tries)) as pool:
+            list(pool.map(check, tries))
+    finally:
+        for other in others:
+            other.kill()
+            other.wait()
+    for name, (_, limit, _, passes, (least, most)) in tries.items():
+        code, took = found[name]
+        if code != (0 if passes else None) or not least <= took <= most or passes and name in said.getvalue():
+            wrong.append(f"a check beside busy programs, {name}: exit {code} after {took:.1f} s, its limit is {limit} s: {said.getvalue()}")
+    if sys.platform == "linux" and len(re.findall(r"^never ends: other work held it back, so its limit of 2 s came after \d+ s$", said.getvalue(), re.M)) != 1:
+        wrong.append(f"a check that was held back and ended does not say so: {said.getvalue()!r}")
+    return wrong
+
+
 def sets_up(folder: Path) -> list[str]:
     """What is wrong with how `setup` gets everystate, tried on a stand-in: only the pinned bytes are kept, and `setup --check`
     names it when it is missing."""
@@ -4927,7 +5006,7 @@ def self_test() -> int:
                     failures.append("download: only the pinned bytes may be kept")
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
             + shares_memory(Path(folder, "memory")) + spares_the_processor(Path(folder, "processor")) + runs_again_alone(Path(folder, "again")) \
-            + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) \
+            + stops(Path(folder, "stops")) + counts_fairly(Path(folder, "fairly")) + remembers(Path(folder, "remembers")) \
             + same_run(Path(folder, "same")) + helps() + runs_small() \
             + builds_in_the_copy(Path(folder, "copy")) + ends_when_noticed(Path(folder, "ends")) + ends_all_of_it(Path(folder, "all"))
     for style, good, bad, other in (
