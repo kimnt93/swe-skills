@@ -52,7 +52,7 @@ answer and no failure, and the last line of its log says so.
 git says: the list of files, the head, what changed since the base. So nothing but the tools has to be there (`setup`, once,
 as the user of the builds). Its copy of the project lies in the copy that `@PLUGIN@-build-slot --there` clears when another
 worktree comes. It runs as many checks at once as the job has room for, and shows the end of the log of each failed one. What
-cannot go there, or cannot be there as it is here, runs here, and one line says why.
+cannot go there, or cannot be there as it is here, runs here, and one line says why. So does a check of which a test did not run there.
 
 A `run --full` that a repetition cannot make better (exit 0, or exit 2 only for assumptions without a guard) is remembered for 24 hours on
 the computer where it was called (<cache>/passed), also when it ran on another one. For the same files, neighbours, --rule, --kind, --seed,
@@ -95,7 +95,7 @@ import urllib.request
 import zipfile
 import zlib
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -388,6 +388,12 @@ RESULTS = {  # how a runner prints one test, {test} being its name; a skipped or
               "fail": r"^test (?:\S*::)?{test}(?: - should panic)? \.\.\. FAILED$"},
     "go": {"pass": r"^\s*--- PASS: {test}(?:/\S+)? \(", "fail": r"^\s*--- FAIL: {test}(?:/\S+)? \("},
     "tap": {"pass": r"^\s*ok \d+ - (?!.*# (?:SKIP|TODO)).*{test}(?!\w).*$", "fail": r"^\s*not ok \d+ - .*{test}(?!\w).*$"},
+}
+REASONS = {  # how it prints why one was skipped, when it does. The summary of pytest names a file and no test, so there each line counts
+    "pytest": r"^(?:\S+::{test}\S* )?(SKIPPED (?:\[\d+\] .+|\(.+\)))",
+    "cargo": r"^test (?:\S*::)?{test} \.\.\. ignored, (.+)$",
+    "go": r"^=== (?:RUN|CONT|NAME) +{test}\n((?: {4,}(?! *--- ).*\n)+)",
+    "tap": r"^\s*ok \d+ - .*{test}(?!\w).*# SKIP (\S.*)$",
 }
 COMMANDS = {"list of commands", "command"}
 # field: (what it is, whether it must be there)
@@ -1392,6 +1398,15 @@ def test_state(text: str, results, name: str) -> str:
     return HOLDS if lines_with(text, results, "pass", name) else UNFINISHED
 
 
+def why_not(ran: list[tuple[Done, object]], name: str) -> str:
+    """Why this test ran in none of these suites, each with its `results`: the reasons that they give, and the last line of the first one
+    when there is none or something failed, too."""
+    found = [reason for done, results in ran if isinstance(results, str)
+             for reason in re.findall(REASONS[results].replace("{test}", re.escape(name)), done.out, re.M)]
+    failed = any(done.code for done, _ in ran)
+    return "; ".join([*([short("; ".join(dict.fromkeys(found)))] if found else []), *([ran[0][0].tail()] if failed or not found else [])])
+
+
 def small(command, holds: list[str], others: list[str], cases: int, spread: bool = False):
     """The command of a suite with no more than a run of one test needs. `holds` are the test files that hold it, `others` those
     that do not. `cases` is how many cases it has where pytest runs it, else 0; `spread`: pytest takes several processes by itself."""
@@ -1821,7 +1836,11 @@ class Gate:
         return self.pool.submit(what).result()
 
     def each(self, work, items) -> list:
-        return [f.result() for f in [self.pool.submit(work, item) for item in items]]
+        """An error of one comes at once, and not after those before it."""
+        jobs = [self.pool.submit(work, item) for item in items]
+        for job in as_completed(jobs):
+            job.result()
+        return [job.result() for job in jobs]
 
     def run(self) -> None:
         lean = [r for r in self.rules if "lean" in r]
@@ -1917,6 +1936,21 @@ class Gate:
         suite = self.m.tests[n]
         say(f"property tests: {suite['files'][0]}")
         self.suites[n] = self.runner.run(f"tests-{n + 1}", suite["command"], suite.get("timeout", 600))
+        if self.there:
+            self.ran_there(n)
+
+    def ran_there(self, n: int) -> None:
+        """A test that did not run there may run here, as when it needs a variable, which does not go along. That is known as soon as the
+        last suite that holds it has ended. One that ran out of time counts there as here."""
+        tests = [t for rule in self.rules for t in rule["tests"]] + [k.test for k in self.keeps]
+        if not self.args.rule:
+            tests += [a["guard"]["test"] for a in self.m.assumptions if "test" in a.get("guard", {})]
+        for test in tests:
+            homes = [m for m in range(len(self.m.tests)) if self.holds_test(m, test)]
+            ran = [(self.suites[m], self.m.tests[m]["results"]) for m in homes if m in self.suites]
+            if n in homes and len(ran) == len(homes) and not any(
+                    done.late or test_state(done.out, results, test) != UNFINISHED for done, results in ran):
+                raise NotThere(f"the test {test} did not run there: {why_not(ran, test)}")
 
     def tests_of(self, rule: dict, suites: list[tuple[int, Done]]) -> Result:
         """What the finished runs, each with the number of its suite, say about the tests of one rule."""
@@ -3296,15 +3330,20 @@ def gate_in(home: Path, env: dict[str, str], *words: str, gate: Path | None = No
 ELSEWHERE = " on another computer"
 
 
-def same_there(here: subprocess.CompletedProcess, far: subprocess.CompletedProcess) -> list[str]:
-    """What is wrong with a run on another computer: it says what the run here says, but for the time and the place."""
+def same_there(here: subprocess.CompletedProcess, far: subprocess.CompletedProcess, back: bool | None = None) -> list[str]:
+    """What is wrong with a run on another computer: it says what the run here says, but for the time and the place. It came `back` here
+    when a test did not run there; None: when it did not run here, too."""
+    back = bool(re.search(r"the test \S+ did not run: ", here.stdout)) if back is None else back
+
     def report(done: subprocess.CompletedProcess) -> str:
         text = re.sub(r"(: exit \d), (\d+ min )?\d+ s", r"\1", done.stdout).replace(ELSEWHERE, "")
         return text.replace(" on that computer, as the user of the builds", "")
 
     if (here.returncode, report(here)) != (far.returncode, report(far)):
         return [f"with --there: exit {far.returncode}\n{far.stdout}{far.stderr[-1500:]}\nand here"]
-    return ["it did not run on another computer"] if here.stdout and ELSEWHERE not in far.stdout else []
+    if here.stdout and (ELSEWHERE in far.stdout) == back:
+        return [f"it {'ran' if back else 'did not run'} on another computer\n{far.stderr[-1500:]}"]
+    return []
 
 
 SAVES_BOTH = "save: both, when code and model agree"
@@ -3669,9 +3708,8 @@ def goes_there(folder: Path) -> list[str]:
     if (far / "copy/.@PLUGIN@-logic").exists():
         wrong.append("--there, a program that is missing there: a check ran there before it was found")
     (folder / "only/only-here").unlink()
-    done = gate(home, env, "--there", "--kind", "property")
-    if done.returncode != 1 or ELSEWHERE not in done.stdout or "the check runs here" in done.stderr or not re.search(r"only-here'?: No such file", done.stderr):
-        wrong.append(f"--there, a program that is missing here, too: exit {done.returncode}\n{done.stdout}{done.stderr[-1500:]}")
+    expect("a program that is missing here, too", gate(home, env, "--there", "--kind", "property"), 1, "the test test_pay_r1 did not run there: env: ",
+           "the check runs here\n", far=False)
     # an environment that somebody made by hand, and only here
     home, env, far = project("prepare", {"pyproject.toml": "", "made.py": "import os\nassert 'FAR' in os.environ, 'no environment'\n"},
                              lambda manifest: manifest.update(prepare=[{"command": ["python3", "made.py"], "inputs": ["pyproject.toml"]}]))
@@ -3693,6 +3731,67 @@ def goes_there(folder: Path) -> list[str]:
         wrong.append("--there: a check goes on over there when the gate has ended")
     except (OSError, ValueError):
         wrong += [] if pid.exists() and running.returncode == 143 else [f"--there, ended: exit {running.returncode}: {said.decode()}"]
+    return wrong
+
+
+def comes_back(folder: Path) -> list[str]:
+    """What is wrong when a test does not run over there: the check runs here, before a planted fault, and one line says why. Only here is
+    there a variable FAR. Two suites run side by side, however busy this computer is."""
+    case, wrong, main_ = Case("back", 0), [], '\n\nif __name__ == "__main__":'
+    write(folder, {"logic_gate.py": Path(__file__).read_text(encoding="utf-8").replace(main_, f"\n\nwaited = lambda _: None{main_}")})
+    skips = "if name == {!r} and {}:\n        return print('SKIPPED [57] tests/browser/conftest.py:27: no browser') or True\n    if len(sys.argv)"
+
+    def tried(what: str, back: str | None, *words: str, code: int = 0, tests: str = FAKE_TESTS, more: dict | None = None, change=None) -> None:
+        """`back` is the test that is named, and None when the report has to be the one from there."""
+        case.files, case.change = {"t.py": tests, **(more or {})}, change
+        place = folder / what.replace(" ", "-")
+        env, home = case.lay(place), place / "project"
+        case.commit(home, env)
+        with ThreadPoolExecutor(1) as pool:  # each has its own cache; nobody waits for the other
+            alone = pool.submit(gate_in, home, {**env, "LOGIC_TOOLS": str(shutil.copytree(place / "cache", place / "cache-2"))},
+                                "run", "--base", "HEAD", "--seed", "7", *words, gate=folder / "logic_gate.py")
+            far = gate_in(home, env, "run", "--base", "HEAD", "--seed", "7", "--there", *words, gate=folder / "logic_gate.py")
+            here = alone.result()
+        said = [line for line in far.stderr.splitlines() if line.startswith("logic_gate: ") or "runs here" in line]
+        if back is not None:
+            found = same_there(here, far, True)
+            found += [] if said == [f"logic_gate: the test {back}", "the check runs here"] else [f"it says {said}"]
+        else:
+            found = [] if ELSEWHERE in far.stdout and "runs here" not in far.stderr else ["the report is not the one from there"]
+        found += [] if far.returncode == code else [f"exit {far.returncode}, not {code}"]
+        logs = [path.name for path in place.glob("far/copy/.@PLUGIN@-logic/*/logs/*.log")]
+        if not logs or back is not None and any("fault" in name or "damaged" in name for name in logs):
+            found.append(f"over there ran {logs}")
+        wrong.extend(f"--there, {what}: {text}\n{far.stdout}{far.stderr[-1500:]}" for text in found)
+
+    def skipping(test: str, when: str = "'FAR' not in os.environ") -> str:
+        return FAKE_TESTS.replace("if len(sys.argv)", skips.format(test, when), 1)
+    reason = "did not run there: SKIPPED [57] tests/browser/conftest.py:27: no browser"
+    tried("a test that is skipped there", f"test_pay_r1 {reason}", "--full", tests=skipping("test_pay_r1"))
+    tried("one that is skipped here too", f"test_pay_r1 {reason}", "--full", code=2, tests=skipping("test_pay_r1", "True"))
+    quick = ("--kind", "property")
+    tried("the test of saved answers", f"test_saved_pay {reason}", *quick, tests=skipping("test_saved_pay"))
+    tried("the guard of an assumption", f"test_contract {reason}", *quick, tests=skipping("test_contract"))
+    tried("a test of a rule that is not picked", None, *quick, "--rule", "OUT-R1", tests=skipping("test_pay_r1"))
+    tried("a test that fails there", None, *quick, code=1, tests=FAKE_TESTS.replace("got <= 5", "got <= 5 and 'FAR' in os.environ"))
+    tried("a suite that is late there", None, *quick, code=2, tests=FAKE_TESTS.replace("if code_.SLOW:", "if 'FAR' not in os.environ:"),
+          change=edit("tests", 0, "timeout", to=2))
+
+    # two suites: the slow one, which is asked first, holds the same test, or another one
+    def two(name: str):
+        return lambda manifest: manifest["tests"].insert(0, {"command": ["python3", "slow.py"], "results": "pytest", "files": ["slow.py"]}) \
+            or manifest["rules"][1].update(tests=["test_out_r1", name])
+    began, over = folder / "began", folder / "over"
+    slow = f"import os, pathlib, time\nif 'FAR' not in os.environ:\n    pathlib.Path({str(began)!r}).write_text(str(os.getpid()))\n    time.sleep(%s)\n" \
+           f"    pathlib.Path({str(over)!r}).touch()\nprint('PASSED slow.py::%s')\n"
+    waits = f"import os, pathlib, time\nwhile 'FAR' not in os.environ and not pathlib.Path({str(began)!r}).exists():\n    time.sleep(0.05)\n"
+    tried("a slow suite beside it", f"test_pay_r1 {reason}", *quick, tests=waits + skipping("test_pay_r1"), more={"slow.py": slow % (15, "test_slow")},
+          change=two("test_slow"))
+    if over.exists() or not began.exists() or int(began.read_text()) in processes():
+        wrong.append(f"--there, a slow suite beside it: it waited for that one, or that one goes on: {over.exists()}")
+    began.unlink(missing_ok=True)
+    tried("another suite that holds the test", None, *quick, tests=waits + skipping("test_out_r1"), more={"slow.py": slow % (1, "test_out_r1")},
+          change=two("test_out_r1"))
     return wrong
 
 
@@ -4812,7 +4911,7 @@ def self_test() -> int:
             groups.add(group)
         with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 2) // 2))) as pool:
             jobs = [pool.submit(case.play, Path(folder, f"{n:02}")) for n, case in enumerate(cases)]
-            others = [pool.submit(goes_there, Path(folder, "there")), pool.submit(beside_it, Path(folder, "beside")),
+            others = [pool.submit(goes_there, Path(folder, "there")), pool.submit(comes_back, Path(folder, "back")), pool.submit(beside_it, Path(folder, "beside")),
                       pool.submit(plants_cheaply, Path(folder, "cheap")), pool.submit(passes_once, Path(folder, "once")), pool.submit(runs_what_lies_there, Path(folder, "lies"))]
             failures = [text for text in (job.result() for job in jobs) if text] + [text for job in others for text in job.result()]
         url = Path(folder, "file")
@@ -4838,6 +4937,21 @@ def self_test() -> int:
             ("pytest", "PASSED tests/t.py::pay_r1", "FAILED tests/t.py::pay_r1 - x", "SKIPPED [1] tests/t.py:3: pay_r1")):
         if [test_state(x, style, "pay_r1") for x in (good, bad, f"{good}\n{bad}", other)] != [HOLDS, BROKEN, BROKEN, UNFINISHED]:
             failures.append(f"results of {style} are misread")
+    many = "SKIPPED [57] tests/conftest.py:27: no browser\nSKIPPED [1] t.py:3: only on macOS\n"
+    for style, code, text, reason in (
+            ("pytest", 0, f"PASSED t.py::other\n{many}1 passed, 58 skipped", "; ".join(many.splitlines())),
+            ("pytest", 1, f"{many}1 failed, 58 skipped", "; ".join([*many.splitlines(), "1 failed, 58 skipped"])),
+            ("pytest", 0, "t.py::pay_r1[1] SKIPPED (no browser)   [ 50%]\nt.py::pay_r1[2] SKIPPED (no browser)   [100%]\nt.py::pay_r2 SKIPPED (x) [100%]\n2 skipped",
+             "SKIPPED (no browser)"),
+            ("cargo", 0, "test a::pay_r1 ... ignored, no database\ntest pay_r2 ... ignored, x\nok", "no database"), ("cargo", 0, "test pay_r1 ... ignored\nok", "ok"),
+            ("go", 0, "=== RUN   pay_r1\n    a_test.go:3: no database:\n        set PAY_DB\n--- SKIP: pay_r1 (0.00s)\n=== RUN   pay_r2\n    a_test.go:4: x\n--- SKIP: "
+             "pay_r2 (0.00s)\nPASS\nok", "a_test.go:3: no database: set PAY_DB"),
+            ("go", 0, "=== RUN   pay_r1\n=== PAUSE pay_r1\n=== CONT  pay_r1\n    a_test.go:3: no database\n--- SKIP: pay_r1 (0.00s)\nok", "a_test.go:3: no database"),
+            ("go", 0, "=== RUN   pay_r1\n    --- SKIP: pay_r1/one (0.00s)\nok", "ok"),
+            ("tap", 0, "ok 1 - t > pay_r1 # SKIP no database\nok 2 - pay_r2 # SKIP x\n1..2", "no database"), ("tap", 0, "ok 1 - pay_r1 # SKIP\n1..1", "1..1"),
+            ({"pass": "x", "fail": "y"}, 0, "SKIPPED [1] t.py: x\nend", "end"), ("go", 1, "", "it printed nothing")):
+        if (found := why_not([(Done(code, text), style)], "pay_r1")) != reason:
+            failures.append(f"why a test of {style} did not run: {found!r}, wanted {reason!r}")
     for command, slot in ((["cargo", "test", "--no-run"], True), (["env", "-i", "GOFLAGS=-p=2", "/usr/bin/go", "vet"], True),
                           ({"run": ["make", "all"], "dir": "x"}, True), (["uv", "run", "ruff", "check", "go"], False),
                           (["npx", "tsc"], False), (["env", "A=1"], False)):
