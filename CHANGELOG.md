@@ -182,6 +182,12 @@ Builds on a shared machine:
 - `swe-logic-gate run` starts a further suite or build beside its own only while the computer has a processor to spare, by the rule that
   `swe-build-slot` has for one more build (Linux). So several gates at once no longer fill it. One always runs, a wait does not
   count for a time limit, and a long one is said. With `--there` the builds on that computer count.
+- `swe-logic-gate run` always runs the code of the file as it lies there. Python could take what it had kept of a planted fault for the right
+  code, or the other way round, when both had the same length and second: rules of right code were "Broken", or a fault counted as noticed
+  or not noticed when it was not so. Run `run --full` once more where a report surprised you.
+- The same for other tools: go shows no old result for a changed file that only a program started by a test reads, and cargo builds in the
+  copy also when your settings name one folder for all builds. A gate whose terminal is closed takes its planted fault out and
+  ends its checks, and on Linux the next run ends what a killed gate left running.
 - A `swe-logic-gate run` that is stopped starts no other check any more. Those that waited for a turn or for memory began then.
 
 Services, data and frontends:
