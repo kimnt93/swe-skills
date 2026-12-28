@@ -3798,6 +3798,7 @@ def runs_what_lies_there(folder: Path) -> list[str]:
     for name, sign, code in (("killed", signal.SIGKILL, -signal.SIGKILL), ("hung up", signal.SIGHUP, 129)):
         pid = folder / f"{name}.pid"
         home, env = project(name, [first], f"if code_.LIMIT != 5:\n    child('import code_')\n    open({str(pid)!r}, 'w').write(str(os.getpid()))\n"
+                                           "    while str(os.getpid()) not in pathlib.Path('../running').read_text().split():\n        time.sleep(0.01)\n"
                                            f"    os.kill(os.getppid(), {int(sign)})\n    time.sleep(60)")
         done = gate_in(home, env, "run", "--base", "HEAD", "--full", gate=folder / "gate.py")
         left = next((folder / name / "cache/work").glob("*/tree/code_.py")).read_text(encoding="utf-8")
