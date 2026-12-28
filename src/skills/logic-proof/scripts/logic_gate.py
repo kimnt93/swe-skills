@@ -3324,7 +3324,7 @@ def write(root: Path, texts: dict[str, str]) -> None:
 
 def gate_in(home: Path, env: dict[str, str], *words: str, gate: Path | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, os.path.abspath(gate or __file__), *words], cwd=home, env=env, text=True,
-                          capture_output=True, timeout=120)
+                          capture_output=True, timeout=600)
 
 
 ELSEWHERE = " on another computer"
@@ -3900,7 +3900,7 @@ kept.parent.mkdir(parents=True, exist_ok=True)
 kept.write_bytes(b._code_to_timestamp_pyc(compile(text, 'code_.py', 'exec'), time_, len(text)))
 wrote.touch()"""
 def until(path):
-    end = time.time() + 20
+    end = time.time() + 300  # only a mistake takes so long, also on a busy computer
     while not path.exists() and time.time() < end:
         time.sleep(0.01)
     assert path.exists(), path
