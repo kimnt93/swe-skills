@@ -178,7 +178,9 @@ Builds on a shared machine:
 - A planted fault ends as soon as it is noticed, also the first time: once each rule that has to notice it has a failed test, the other test
   runs of this fault end with all that they started, and those that wait do not start. The report is the same.
 - A `swe-logic-gate run --full` that passed does not run again for the same files: for 24 hours, on the computer where it was called, the next
-  one prints the same section at once, also for the reviewer in another worktree. The line `Run` says when it ran. `--again` runs it.
+  one prints the same section at once, also for the reviewer in another worktree. The line `Run` says when it ran. That is the own check of
+  whoever reviews or accepts the work: `--again` is only for doubt about that run itself, and `run --help` says what each option is for.
+  How many jobs a build has, where it goes, how the output looks and what `uv run` sets make no other run.
 - `swe-logic-gate run` starts a further suite or build beside its own only while the computer has a processor to spare, by the rule that
   `swe-build-slot` has for one more build (Linux). So several gates at once no longer fill it. One always runs, a wait does not
   count for a time limit, and a long one is said. With `--there` the builds on that computer count.

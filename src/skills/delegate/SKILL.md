@@ -64,4 +64,5 @@ git diff origin/main...HEAD --stat
 <the check the brief named>        # the full check runs in the CI of the pull request
 ```
 
+With a `logic.json`, also run the full check of [logic-proof](../logic-proof/SKILL.md), never with `--again`: a pass for these files on this computer is your own check.
 Report what you verified, then release the worker.
