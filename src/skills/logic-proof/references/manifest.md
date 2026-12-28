@@ -102,11 +102,24 @@ on several lines, still one JSON array.
 | `run` | property tests at 100,000 cases, Lean build and audit, 200,000 fresh shared cases, the small model with each protection off, the recorded runs and their damaged copies. TLA+ is checked by everystate; no Java starts |
 | `run --full` | the same, and the large model; TLC on what everystate passed (the small and the large world, each recorded run; not the damaged copies, the switched-off protections or the planted faults); every planted fault, one damaged saved answer and run, a second check of the proofs by `leanchecker` |
 | `run --full --there` | the same on another computer of the team's list, else here: [below](#on-another-computer) |
-| `run --full --again` | runs it, although it has passed. Without `--again` a `run --full` that a repetition cannot make better (exit 0, or 2 only for assumptions without a guard) counts for 24 hours on the computer where you called it: with the same files, neighbours, `--rule`, `--kind`, `--seed`, gate and tools the section comes at once, in every worktree and at every commit, and `Run` says when it ran |
+| `run --full --again` | runs it, although it has passed: only when you doubt that run itself, [never to accept work](#a-run-that-passed-counts) |
 | `save` | writes the saved answers and runs into the project; the only command that writes there. The seed is fixed: saving twice changes nothing |
 | `run --rule PAY-R1 --kind property` | one part while you work; both may be repeated. Kinds: `property`, `lean`, `cases`, `tla`, `runs`, `faults` |
 | `run --seed 7` | the shared cases of an earlier report again |
 | `run --base <ref>` | compares the rules with another commit; default: the merge base with `origin/main`. Nothing to compare with is exit 2: in a repository without that branch name one, such as `--base HEAD` |
+
+### A run that passed counts
+
+A `run --full` that a repetition cannot make better (exit 0, or 2 only for assumptions without a guard) counts for 24 hours on the computer
+where you called it. For the same files, neighbours, `--rule`, `--kind`, `--seed`, gate and tools the section comes at once, in every
+worktree and at every commit, and `Run` says when it ran. It is what this computer ran itself on exactly these files, and nobody's word. So
+**whoever reviews or accepts work calls `run --full` without `--again`, and that is their own check.** For other random cases take the quick
+`run`: minutes, not half an hour.
+
+A variable that can change whether a test passes, such as `PYTEST_ADDOPTS`, `RUSTFLAGS` or `TZ`, makes it another run. How many jobs a build
+has, where builds and caches go, how the output looks, and what `uv run` or `@PLUGIN@-build-slot` sets by itself do not.
+
+### What a run does
 
 A run works in one copy of the repository in the per-user cache, never in your checkout, so uncommitted changes are included and
 planted faults leave no trace. The first line on stderr names the folder with the full output of each step. A `prepare` or `compile` step
@@ -166,7 +179,7 @@ crates that cargo cannot load there for a command with `--offline`.
 ## The report
 
 These labels, once each, in this order; `package_lint.py` refuses another shape when the section is there. A project with
-[neighbours](#runs) has one more before `Run`: ``- **Neighbours:** `library` at <40-character sha> plus uncommitted changes``.
+[neighbours](#what-a-run-does) has one more before `Run`: ``- **Neighbours:** `library` at <40-character sha> plus uncommitted changes``.
 
 ```text
 ## Logic proof
