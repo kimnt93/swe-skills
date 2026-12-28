@@ -132,6 +132,13 @@ A container that a test starts is no process of its own and goes on when the tes
 testcontainers does and `docker run` on the command line does not.
 So give a suite with many files one command that names them, and name in `files` each file that holds a test.
 
+**What runs is the file as it lies there**, with a fault, after it and in the next run, whatever a tool keeps of an older text. Python goes
+by the length of a file and the whole second of its time. So a planted Python file gets empty lines at its end until it is as long as no
+other text it had in this run, and its `__pycache__` is deleted. A project with a `go.mod` runs with `-count=1` in `GOFLAGS`, since go shows
+an old result when only a file has changed that a program started by the test reads. Cargo builds in the copy, also when your settings name
+one folder for all builds. Cargo, make and `tsc -b` go by which file is newer: when somebody sets the clock back while a fault is planted,
+delete the copy, which holds the folder of the logs. A gate that is ended, also with its terminal, takes the fault out; on Linux the next run ends what one that was killed left.
+
 **Neighbours.** What `Cargo.toml`, `pyproject.toml`, `package.json`, `go.mod` or `go.work` names by path in another repository
 (`../library`), and what that one names, is copied too. It lies beside the project as it does here, and the copy of the project
 is called like its repository. The gate only reads neighbours, and refuses a planted fault in one. The line `Neighbours` of the
