@@ -10,7 +10,7 @@
     @PLUGIN@-logic-gate run --base <ref>              compare the rules with <ref> (default: the merge base with origin/main)
     @PLUGIN@-logic-gate run --seed 7                  repeat the shared cases of an earlier run (default: a fresh seed)
     @PLUGIN@-logic-gate run --full --there            the same run on another computer of the team's list, else here
-    @PLUGIN@-logic-gate run --full --again            run it, although it has passed for the same files
+    @PLUGIN@-logic-gate run --full --again            only when you doubt the run that passed for these files; never to accept work
     @PLUGIN@-logic-gate save                          write the answers of the proved model and the accepted runs into the project
     @PLUGIN@-logic-gate changed [--base <ref>]        which covered files a diff touches; none: it needs no gate
     @PLUGIN@-logic-gate check                         read the manifest only
@@ -58,6 +58,8 @@ A `run --full` that a repetition cannot make better (exit 0, or exit 2 only for 
 the computer where it was called (<cache>/passed), also when it ran on another one. For the same files, neighbours, --rule, --kind, --seed,
 gate, tools and platform the next one prints the same section at once, in any worktree. The head, uncommitted changes, `Rules changed` and
 `Neighbours` are made new, so --base may differ, and where it runs makes no other report, so --there may, too. The line `Run` says when it ran.
+That is this computer's own run and nobody's word, so it is also the check of whoever reviews or accepts the work. A setting of the
+environment that cannot change whether a test passes makes no other run (IDLE).
 
 Exit: 0 every rule holds and every safeguard passed; 1 a rule is broken or a safeguard failed; 2 not finished (a time
 limit, a missing tool, a bad manifest, another computer that was lost). LOGIC_TOOLS=<dir> moves the cache (default ~/.cache/@PLUGIN@-logic).
@@ -162,6 +164,11 @@ PYTHON = (".py", ".pyi", ".pyw")  # the files of which Python and mypy keep what
 KEEP = 24 * 3600  # seconds that a full run which passed counts for the same files
 LASTS = "logic_gate: a repetition cannot make this better"  # the program over there says so to the one here; nobody else sees it
 STEERS = re.compile(r"PYTEST_|HYPOTHESIS_|PYTHON|PROPTEST_|RAPID_|RUST|CARGO_|GO[A-Z0-9]*$|NODE_|VITEST_|JEST_|UV_|JAVA_|JDK_JAVA_|_JAVA_|TZ$|LANG$|LC_")
+# Of those, what cannot change whether a test passes: how many jobs a build has, where builds and caches go, how the output looks, what
+# `uv run` sets by itself and what the gate sets for each check. How many tests run at once can (RUST_TEST_THREADS, GOMAXPROCS), so it counts.
+IDLE = re.compile("|".join((r"CARGO_BUILD_JOBS|UV_CONCURRENT_\w+", *TARGETS, "GOCACHE|UV_CACHE_DIR", r"CARGO_TERM_\w+|PYTEST_THEME\w*|UV_NO_PROGRESS",
+                            "UV_RUN_RECURSION_DEPTH", "PYTHONDONTWRITEBYTECODE|PYTHONPYCACHEPREFIX")))
+IDLE_WORDS = {"GOFLAGS": r"--?p=\d+|--?count=1", "PYTEST_ADDOPTS": r"-o tmp_path_retention_policy=\w+"}  # and what `@PLUGIN@-build-slot` adds to these
 SAVE = "A bug: fix the code. Changed on purpose: change the rule and the model, then run `@PLUGIN@-logic-gate save`"
 
 
@@ -2697,7 +2704,7 @@ class Passed:
         key = [content(tree, names), [name for name in names if os.access(tree / name, os.X_OK)], facts.place,
                os.path.relpath(manifest.path, root), args.rule, args.kind, args.seed, digest(Path(__file__)), tools, platform.platform(),
                platform.python_version(), sorted(filter(None, map(program, programs))),
-               sorted(x for x in os.environ.items() if STEERS.match(x[0]))]
+               steering(os.environ)]
         self.path = cache() / "passed" / f"{hashlib.sha256(json.dumps(key).encode('utf-8', 'surrogatepass')).hexdigest()[:32]}.json"
 
     def keep(self, text: str, code: int) -> None:
@@ -2711,8 +2718,8 @@ class Passed:
             part.write_text(json.dumps({"at": time.time(), "code": code, "text": text}), encoding="utf-8")
             part.replace(self.path)
 
-    def again(self) -> tuple[str, int] | None:
-        """The section and its exit code, with what is new today; None when it has to run."""
+    def again(self) -> tuple[str, int, str] | None:
+        """The section, its exit code, with what is new today, and when it ran; None when it has to run."""
         try:
             found = json.loads(self.path.read_text(encoding="utf-8"))
             at, code, lines = found["at"], found["code"], found["text"].split("\n")
@@ -2725,7 +2732,18 @@ class Passed:
         when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at))
         lines = [line for line in lines[:-1] if not line.startswith(("- **Rules changed:** ", "- **Neighbours:** "))]
         return "\n".join([*lines, *today(self.facts), f"{ran[1]}{self.facts.at()}{ran[2]}; it ran at {when} on the same files, "
-                          "and nothing ran again"]), code
+                          "and nothing ran again"]), code, when
+
+
+def steering(env) -> list[tuple[str, str]]:
+    """The settings that make a full run another one: with another value a test may pass or fail."""
+    found = {name: value for name, value in env.items() if STEERS.match(name) and not IDLE.fullmatch(name)}
+    for name, idle in IDLE_WORDS.items():
+        if name in found:
+            found[name] = re.sub(rf"(?<!\S)({idle})(\s+|$)", "", found[name]).strip()
+            if not found[name]:
+                del found[name]
+    return sorted(found.items())
 
 
 def java_version() -> str:
@@ -2747,7 +2765,8 @@ def full(args: argparse.Namespace) -> int:
     facts = facts_of(manifest, root, args.base)
     found = Passed(manifest, root, root, facts, args).again()
     if found:
-        say("the same files have passed: nothing runs. `--again` runs it")
+        say(f"a run that this computer made at {found[2]} passed on exactly these files: that counts as your own check, and nothing runs. "
+            "For other random cases take the quick `run`")
         print(found[0])
         return found[1]
     return there(args, facts) if args.there else run(args, asked=facts)
@@ -2906,26 +2925,35 @@ def covered(args: argparse.Namespace) -> int:
     return 0
 
 
+def parser_of() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    setup_ = sub.add_parser("setup", help="put the pinned Lean, everystate and TLC into the per-user cache, once")
+    setup_.add_argument("--check", action="store_true", help="only say what is there and what is missing")
+    for name, does in (("run", "check the rules and print the report"), ("save", "write what the proved model answers into the project"),
+                       ("changed", "which covered files a diff touches"), ("check", "read the manifest only")):
+        command = sub.add_parser(name, help=does, description=does)
+        command.add_argument("--manifest", default="logic.json", help="the manifest (default: ./logic.json)")
+        command.add_argument("--root", help="the folder to copy (default: the git repository around the manifest)")
+        if name in ("run", "changed"):
+            command.add_argument("--base", help="the commit to compare with (default: the merge base with origin/main)")
+        if name == "run":
+            command.add_argument("--full", action="store_true", help="also the large TLA+ model, TLC, every planted fault and a second kernel "
+                                 "check. Whoever reviews or accepts work calls it just like this: what passed on this computer for exactly these "
+                                 "files in the last 24 hours is shown again and counts as their own check")
+            command.add_argument("--rule", action="append", help="only this rule; may be repeated")
+            command.add_argument("--kind", action="append", choices=KINDS, help="only this kind of check; may be repeated")
+            command.add_argument("--seed", type=int, help="the shared cases of an earlier report again (default: fresh ones)")
+            command.add_argument("--there", action="store_true", help="on another computer of the team's list, else here")
+            command.add_argument("--again", action="store_true", help="only when you doubt the run that passed for these files: it runs once "
+                                 "more. Not for accepting work, and not for other random cases: the quick `run` has those in minutes")
+    return parser
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--self-test"]:
         return self_test()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("setup").add_argument("--check", action="store_true")
-    for name in ("run", "save", "changed", "check"):
-        command = sub.add_parser(name)
-        command.add_argument("--manifest", default="logic.json")
-        command.add_argument("--root")
-        if name in ("run", "changed"):
-            command.add_argument("--base")
-        if name == "run":
-            command.add_argument("--full", action="store_true")
-            command.add_argument("--rule", action="append")
-            command.add_argument("--kind", action="append", choices=KINDS)
-            command.add_argument("--seed", type=int)
-            command.add_argument("--there", action="store_true")
-            command.add_argument("--again", action="store_true")
-    args = parser.parse_args(argv)
+    args = parser_of().parse_args(argv)
     ends_in_order()
     try:
         if args.cmd == "setup":
@@ -4211,8 +4239,9 @@ def passes_once(folder: Path) -> list[str]:
         head = (git(where, "rev-parse", "HEAD") or "").strip()
         ran, again = log.read_text(encoding="utf-8") == "x", re.search(
             r" at " + head + r"( plus uncommitted changes)?: exit \d, \d+ s.*; it ran at \d{4}-\d\d-\d\d \d\d:\d\d UTC on the same files, and nothing ran again\n$", done.stdout)
+        told = re.search(r"^a run that this computer made at \d{4}-\d\d-\d\d \d\d:\d\d UTC passed on exactly these files: that counts as your own check, and nothing runs", done.stderr, re.M)
         if ran != runs or bool(again) == runs or done.returncode != code or f": exit {code}, " not in done.stdout or said not in done.stdout \
-                or runs == ("nothing runs. `--again`" in done.stderr):
+                or runs == bool(told) or "--again" in done.stderr:
             wrong.append(f"a full run, {what}: exit {done.returncode}, it ran {ran}, not {runs}\n{done.stdout}{done.stderr[-1500:]}")
         return done.stdout.partition("- **Run:**")[0]
 
@@ -4292,10 +4321,17 @@ def same_run(folder: Path) -> list[str]:
         changed("a file that became a program", False, key())
         (home / "code_.py").chmod(0o664)
         changed("a file that the group may write", True, key())
-        for name, value, same in (("PYTEST_ADDOPTS", "-x", False), ("GOFLAGS", "-tags=other", False), ("GOOGLE_KEY", "x", True), ("ANY_SESSION", "x", True)):
+        for name, value, same in (
+                ("PYTEST_ADDOPTS", "-x", False), ("GOFLAGS", "-tags=other", False), ("GOOGLE_KEY", "x", True), ("ANY_SESSION", "x", True),
+                ("CARGO_BUILD_JOBS", "4", True), ("GOFLAGS", "-p=4 -count=1", True), ("GOFLAGS", "-count=12", False), ("GOFLAGS", "-tags=p -p=4", False),
+                ("UV_CONCURRENT_BUILDS", "4", True), *((name, "/other", True) for name in TARGETS), ("GOCACHE", "/other", True), ("UV_CACHE_DIR", "/other", True),
+                ("CARGO_TERM_VERBOSE", "true", True), ("PYTEST_THEME", "x", True), ("UV_NO_PROGRESS", "1", True), ("UV_RUN_RECURSION_DEPTH", "1", True),
+                ("PYTEST_ADDOPTS", "-o tmp_path_retention_policy=failed", True), ("PYTEST_ADDOPTS", "-o tmp_path_retention_policy=failed -x", False),
+                ("PYTHONDONTWRITEBYTECODE", "1", True), ("PYTHONPYCACHEPREFIX", "/other", True), ("PYTHONHASHSEED", "1", False), ("RUST_TEST_THREADS", "1", False),
+                ("GOMAXPROCS", "1", False), ("CARGO_BUILD_TARGET", "x", False), ("RUSTFLAGS", "", False), ("UV_PROJECT_ENVIRONMENT", "/other", False), ("LC_ALL", "C", False)):
             old = os.environ.pop(name, None)  # the build queue sets GOFLAGS
             os.environ[name] = value
-            changed(f"the variable {name}", same, key())
+            changed(f"the variable {name}={value}", same, key())
             os.environ.pop(name) if old is None else os.environ.update({name: old})
         for path in ("cache/tla2tools.jar", "cache/lean.ok", f"cache/everystate-{EVERYSTATE}", "bin/java", "bin/compiler"):
             old = (folder / path).read_bytes() if (folder / path).exists() else None
@@ -4317,6 +4353,15 @@ def same_run(folder: Path) -> list[str]:
         os.environ.clear()
         os.environ.update(before)
     return wrong
+
+
+def helps() -> list[str]:
+    """What is wrong with `--help`: every option says what it is for, and `--again` that it is not for accepting work."""
+    commands = next(action for action in parser_of()._actions if action.dest == "cmd").choices
+    bare = [f"{name} {action.option_strings[-1]}" for name, command in commands.items() for action in command._actions if not action.help]
+    text = " ".join(commands["run"].format_help().split())
+    return [f"--help says nothing of {', '.join(bare)}"] * bool(bare) + (
+        [] if "only when you doubt the run that passed for these files" in text and "counts as their own check" in text else ["run --help does not say when --again is wrong"])
 
 
 def sizes_there(folder: Path) -> list[str]:
@@ -4748,7 +4793,7 @@ def self_test() -> int:
         failures += sets_up(Path(folder, "setup")) + sizes_there(Path(folder, "groups")) + waits_aloud(Path(folder, "waits")) \
             + shares_memory(Path(folder, "memory")) + spares_the_processor(Path(folder, "processor")) + runs_again_alone(Path(folder, "again")) \
             + stops(Path(folder, "stops")) + remembers(Path(folder, "remembers")) \
-            + same_run(Path(folder, "same")) + runs_small() \
+            + same_run(Path(folder, "same")) + helps() + runs_small() \
             + builds_in_the_copy(Path(folder, "copy")) + ends_when_noticed(Path(folder, "ends")) + ends_all_of_it(Path(folder, "all"))
     for style, good, bad, other in (
             ("cargo", "test rules::pay_r1 ... ok", "test rules::pay_r1 ... FAILED", "test rules::pay_r10 ... ok"),
