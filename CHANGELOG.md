@@ -188,6 +188,9 @@ Builds on a shared machine:
 - `swe-logic-gate run` starts a further suite or build beside its own only while the computer has a processor to spare, by the rule that
   `swe-build-slot` has for one more build (Linux). So several gates at once no longer fill it. One always runs, a wait does not
   count for a time limit, and a long one is said. With `--there` the builds on that computer count.
+- A `timeout` of the logic check does not count what other work takes from the check (Linux, also with `--there`). Before, a suite on a busy
+  computer ran into its limit, and its rules were "not proved". One that hangs ends at its limit as before, and an endless one after four
+  times its limit on the clock at the latest. When a check that was held back reaches its limit, a line says how long that took.
 - `swe-logic-gate run` always runs the code of the file as it lies there. Python could take what it had kept of a planted fault for the right
   code, or the other way round, when both had the same length and second: rules of right code were "Broken", or a fault counted as noticed
   or not noticed when it was not so. Run `run --full` once more where a report surprised you.

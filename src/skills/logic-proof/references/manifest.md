@@ -50,7 +50,8 @@ Do not copy the gate into the project: run the installed `@PLUGIN@-logic-gate`, 
 ## Fields
 
 A **command** is a list of words, `["go", "test", "./payout"]`, or `{"run": [...], "dir": "../other"}` for another folder. No shell:
-no pipes, no variables. `timeout` is in seconds. A test command goes on after a failure: no `-x`, no `-failfast`, and `--no-fail-fast` for
+no pipes, no variables. `timeout` is in seconds, and counts only the time in which other work on the computer did not hold the command
+back (Linux), up to four times as long on the clock. A test command goes on after a failure: no `-x`, no `-failfast`, and `--no-fail-fast` for
 cargo with several test files. Else the first broken rule hides the others.
 
 | Field | What it says |
