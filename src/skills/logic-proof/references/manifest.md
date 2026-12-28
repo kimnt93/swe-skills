@@ -166,7 +166,13 @@ skill, and the report is the one you would get here, but for the time and "on an
 one line says why, when there is no list of computers, no remote `origin` (the list goes by its address) or no free place, and also
 when something would not be the same there: a program that your manifest starts and that only this computer has, such as `go`; a file that
 is never sent; a file that changed meanwhile; a `prepare` that fails there; crates that cargo cannot load there for a command with
-`--offline`. All programs of the manifest count, also with `--rule` those that only another rule needs.
+`--offline`; a test that did not run there. All programs of the manifest count, also with `--rule` those that only another rule needs.
+
+**A test that did not run there**, because it was skipped or is gone, may run here. That goes for the tests of the rules, of the saved answers
+and runs, and of the assumptions. The check comes back before any planted fault, as soon as the suites that hold the test have ended, and does
+not wait for the others. The line names the test and the reason that its suite gives. A test that fails or runs out of time there counts as it
+does here. **So that the whole check runs there,** let `prepare` make what the tests need, such as the browser, and let the tests find it
+without a variable that is set only in your shell.
 
 - **The tools** have to be there once: `setup`, as the user of the builds, and Java. A missing one ends as it does here, with exit 2.
 - **Fewer checks run at once** there, as many as the job has processors and memory for, and as the other builds there leave
@@ -174,7 +180,7 @@ is never sent; a file that changed meanwhile; a `prepare` that fails there; crat
   A `timeout` counts there as here.
 - **The logs stay there.** The last lines of each failed check come back on stderr, before the report.
 - **Every worktree starts clean:** what another one had built there is gone, so its first run builds all again. Variables that you
-  set here do not go along.
+  set here do not go along: an adapter or a recorder that needs one fails there, and that reads like a fault of the code.
 - Do not wrap this call, or any other of the gate, in `@PLUGIN@-build-slot`: the gate calls it.
 
 ## The report
