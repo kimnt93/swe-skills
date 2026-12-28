@@ -151,7 +151,7 @@ class LogicThereTest(there.ThereTest):
         return path
 
     def test_a_program_that_is_missing_there(self) -> None:
-        """The check runs here and says so, before any check ran there; missing here too, it is as ever."""
+        """The check runs here and says so, before any check ran there; missing here too, that is said here."""
         self.only_tests(1, "")
         manifest = json.loads((self.root / "logic.json").read_text())
         manifest["tests"][0]["command"] = ["env", "A=1", "only-here", "t0.py"]
@@ -168,7 +168,41 @@ class LogicThereTest(there.ThereTest):
         self.assertFalse(self.work().exists(), "a check ran there")
         run = self.check("--there")
         self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
-        self.assertIn("on another computer", run.stdout)
+        self.assertNotIn("another computer", run.stdout)
+        self.assertRegex(run.stderr, r"(?m)^logic_gate: the test test_a did not run there: env: .*(\n.*)*\nthe check runs here$")
+
+    def test_a_test_that_is_skipped_there(self) -> None:
+        """The check runs here and says why, before any planted fault ran there; it waits for no other suite, and ends it."""
+        self.words = [sys.executable, str(self.gate_that_sees(None)), *self.words[-5:]]  # both suites start, however busy this computer is
+        nap = self.nap()
+        self.only_tests(2, "")
+        (self.root / "code_.py").write_text("LIMIT = 1\n")
+        (self.root / "t0.py").write_text(  # asked first; without the variable it does not end in time
+            f"import os, subprocess\nif 'PAGE' not in os.environ:\n    subprocess.run(['sleep', '{nap}'], start_new_session=True)\n"
+            "print('PASSED t0.py::test_b')\n")
+        (self.root / "t1.py").write_text(
+            f"import os, subprocess, sys, time\nfrom code_ import LIMIT\nuntil = time.time() + 60\n"
+            f"while 'PAGE' not in os.environ and subprocess.run(['pgrep', '-f', '^sleep {nap}$'], stdout=-3).returncode and time.time() < until:\n"
+            "    time.sleep(0.1)\nif not os.environ.get('PAGE'):\n    sys.exit(print('SKIPPED [1] t1.py:3: no browser'))\n"
+            "print('PASSED' if LIMIT == 1 else 'FAILED', 't1.py::test_a')\nsys.exit(LIMIT == 2)\n")
+        manifest = json.loads((self.root / "logic.json").read_text())
+        manifest["compile"] = [["true"]]
+        manifest["rules"].append({**manifest["rules"][0], "id": "A-R2", "tests": ["test_b"]})
+        manifest["faults"] = [{"id": "A-F1", "file": "code_.py", "find": "1", "replace": "2", "noticed_by": ["A-R1"]}]
+        (self.root / "logic.json").write_text(json.dumps(manifest))
+        self.commit(self.root)
+        for page, code, said in (("1", 0, "1 of 1 noticed"), ("", 2, "`A-R1` property: the test test_a did not run: SKIPPED [1] t1.py:3: no browser")):
+            with self.subTest(page=page):
+                run, here = self.check("--full", "--there", "--again", PAGE=page), self.check("--full", "--again", PAGE=page)
+                self.assertEqual((run.returncode, here.returncode), (code, code), run.stdout + run.stderr)
+                self.assertIn(said, run.stdout)
+                self.assertEqual(self.gate.same_there(here, run, True), [])
+                self.assertRegex(run.stderr, r"(?m)^logic_gate: the test test_a did not run there: SKIPPED \[1\] t1\.py:3: no browser$"
+                                             r"(\n.*)*\nthe check runs here$")
+                self.assertEqual(run.stderr.count("logic_gate: "), 1, run.stderr)
+                self.assertEqual(self.alive(nap), 0)
+                logs = [path.name for path in self.work().glob("*/logs/*.log")]
+                self.assertTrue(logs and not [name for name in logs if "fault" in name], logs)
 
     def test_as_many_checks_at_once_as_the_job_has_room_for(self) -> None:
         self.only_tests(6, "import os, time\nlog = open(os.path.expanduser('~/times'), 'a')\n"
